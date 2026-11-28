@@ -13,18 +13,20 @@ export const VendorHeaderBar: React.FC<VendorHeaderBarProps> = ({
   pendingCount = 0,
 }) => {
   const { vendor } = useAppSelector((state) => state.vendorAuth);
+  const { tierProgress } = useAppSelector((state) => state.vendorPortal);
 
   const displayName = vendor
     ? `${vendor.firstName}${vendor.lastName ? ` ${vendor.lastName}` : ""}`.trim()
-    : "Margarette";
+    : "Vendor";
   const shortCode = vendor?.id
     ? `#${vendor.id.replace(/-/g, "").slice(0, 6).toUpperCase()}`
-    : "#876567";
-  const tierLabel = vendor?.currentTier || "Bronze";
+    : "#—";
+  const tierLabel =
+    tierProgress?.currentTierName || vendor?.currentTier || "Bronze V";
   const initials = vendor
     ? `${vendor.firstName?.[0] || ""}${vendor.lastName?.[0] || ""}`.toUpperCase() ||
-      "M"
-    : "M";
+      "V"
+    : "V";
 
   const handleOpenNotifications = () => {
     Alert.alert(
@@ -64,7 +66,7 @@ export const VendorHeaderBar: React.FC<VendorHeaderBarProps> = ({
       <View style={styles.rightActions}>
         <Pressable
           style={styles.tierPill}
-          onPress={() => router.navigate("/(vendor)/commission")}
+          onPress={() => router.push("/vendor/tiers")}
         >
           <View style={styles.tierCoin}>
             <MaterialCommunityIcons

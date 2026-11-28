@@ -1,176 +1,118 @@
-import { Feather, Ionicons } from "@expo/vector-icons";
-import React, { useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
-import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import {
-  addQuickTransaction,
-  type TransactionType,
-} from "@/store/slices/vendorWalletSlice";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { router } from "expo-router";
+import React from "react";
+import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 
 interface QuickActionModalProps {
-  actionType: TransactionType | null;
+  visible: boolean;
   onClose: () => void;
 }
 
-const ACTION_META: Record<
-  TransactionType,
-  { title: string; subtitle: string; color: string; buttonLabel: string }
-> = {
-  topup: {
-    title: "New Top-up",
-    subtitle: "Add funds directly into your local dashboard wallet preview.",
+const HUB_ITEMS = [
+  {
+    title: "Company Top-Up & Proof",
+    subtitle: "Request top-up and submit UTR / payment screenshots",
+    route: "/vendor/topups" as const,
+    icon: "arrow-up-circle-outline" as const,
     color: "#15803D",
-    buttonLabel: "Submit Top-up",
+    bg: "#DCFCE7",
   },
-  deposit: {
-    title: "New Deposit Request",
-    subtitle: "Creates a pending deposit entry with Approve/Reject actions.",
-    color: "#1D4ED8",
-    buttonLabel: "Create Deposit",
-  },
-  withdraw: {
-    title: "New Withdraw Request",
-    subtitle: "Creates a pending withdrawal entry with Approve/Reject actions.",
+  {
+    title: "Commission Withdrawals",
+    subtitle: "Request commission payouts (Min ₹25,000) & confirm",
+    route: "/vendor/withdrawals" as const,
+    icon: "cash-outline" as const,
     color: "#7E22CE",
-    buttonLabel: "Request Withdraw",
+    bg: "#F3E8FF",
   },
-  transfer: {
-    title: "Wallet Transfer",
-    subtitle: "Record a quick wallet-to-wallet transfer locally.",
+  {
+    title: "Bank Accounts",
+    subtitle: "Manage settlement banks & set default account",
+    route: "/vendor/bank-accounts" as const,
+    icon: "business-outline" as const,
+    color: "#1D4ED8",
+    bg: "#DBEAFE",
+  },
+  {
+    title: "Payment Wallets & UPI QR",
+    subtitle: "Add UPI VPAs, QR images & default wallet",
+    route: "/vendor/wallets" as const,
+    icon: "qr-code-outline" as const,
     color: "#EA580C",
-    buttonLabel: "Send Transfer",
+    bg: "#FFEDD5",
   },
-};
+  {
+    title: "Verification Documents",
+    subtitle: "Upload KYC files and view verification status",
+    route: "/vendor/documents" as const,
+    icon: "document-text-outline" as const,
+    color: "#0F766E",
+    bg: "#CCFBF1",
+  },
+  {
+    title: "31 Tier Levels & Progress",
+    subtitle: "Monthly top-up volume, movement log & commission rate",
+    route: "/vendor/tiers" as const,
+    icon: "trophy-outline" as const,
+    color: "#2621F3",
+    bg: "#EEF2FF",
+  },
+];
 
 export const QuickActionModal: React.FC<QuickActionModalProps> = ({
-  actionType,
+  visible,
   onClose,
 }) => {
-  const dispatch = useAppDispatch();
-  const commissionRate = useAppSelector(
-    (state) => state.vendorAuth.vendor?.effectiveCommissionRate ?? 1
-  );
-
-  const [partyName, setPartyName] = useState("");
-  const [amountInput, setAmountInput] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
-  if (!actionType) return null;
-  const meta = ACTION_META[actionType];
-
-  const handleClose = () => {
-    setPartyName("");
-    setAmountInput("");
-    setError(null);
-    onClose();
-  };
-
-  const handleSubmit = () => {
-    const parsedAmount = Number.parseFloat(amountInput.replace(/,/g, "").trim());
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      setError("Please enter a valid positive USD amount.");
-      return;
-    }
-
-    dispatch(
-      addQuickTransaction({
-        type: actionType,
-        partyName: partyName.trim() || "John Dow",
-        amountUsd: Number(parsedAmount.toFixed(2)),
-        commissionRate,
-      })
-    );
-    handleClose();
-  };
+  if (!visible) return null;
 
   return (
-    <Modal
-      visible
-      transparent
-      animationType="fade"
-      onRequestClose={handleClose}
-    >
-      <KeyboardAvoidingView
-        style={styles.backdrop}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.header}>
-            <View style={[styles.iconBadge, { backgroundColor: meta.color }]}>
-              {actionType === "transfer" ? (
-                <Ionicons name="swap-horizontal" size={18} color="#FFFFFF" />
-              ) : (
-                <Feather
-                  name={
-                    actionType === "topup"
-                      ? "arrow-up"
-                      : actionType === "deposit"
-                        ? "arrow-down"
-                        : "arrow-up-right"
-                  }
+            <View style={styles.headerLeft}>
+              <View style={styles.hubBadge}>
+                <MaterialCommunityIcons
+                  name="view-grid-outline"
                   size={18}
                   color="#FFFFFF"
                 />
-              )}
+              </View>
+              <View>
+                <Text style={styles.title}>Vendor Operations Hub</Text>
+                <Text style={styles.subtitle}>
+                  Select a workspace module to open
+                </Text>
+              </View>
             </View>
-            <View style={styles.titleWrap}>
-              <Text style={styles.title}>{meta.title}</Text>
-              <Text style={styles.subtitle}>{meta.subtitle}</Text>
-            </View>
-            <Pressable onPress={handleClose} hitSlop={8}>
+            <Pressable onPress={onClose} hitSlop={8}>
               <Ionicons name="close" size={22} color="#6B7280" />
             </Pressable>
           </View>
 
-          <Text style={styles.inputLabel}>Party / Reference Name</Text>
-          <TextInput
-            style={styles.input}
-            value={partyName}
-            onChangeText={(text) => {
-              setPartyName(text);
-              if (error) setError(null);
-            }}
-            placeholder="e.g. John Dow"
-            placeholderTextColor="#9CA3AF"
-          />
-
-          <Text style={styles.inputLabel}>Amount (USD)</Text>
-          <TextInput
-            style={styles.input}
-            value={amountInput}
-            onChangeText={(text) => {
-              setAmountInput(text);
-              if (error) setError(null);
-            }}
-            placeholder="e.g. 456.98"
-            placeholderTextColor="#9CA3AF"
-            keyboardType="decimal-pad"
-          />
-
-          {error ? <Text style={styles.errorText}>{error}</Text> : null}
-
-          <View style={styles.footerButtons}>
-            <Pressable style={styles.cancelBtn} onPress={handleClose}>
-              <Text style={styles.cancelText}>Cancel</Text>
-            </Pressable>
-            <Pressable
-              style={[styles.submitBtn, { backgroundColor: meta.color }]}
-              onPress={handleSubmit}
-            >
-              <Text style={styles.submitText}>{meta.buttonLabel}</Text>
-            </Pressable>
+          <View style={styles.list}>
+            {HUB_ITEMS.map((item) => (
+              <Pressable
+                key={item.route}
+                style={styles.rowCard}
+                onPress={() => {
+                  onClose();
+                  router.push(item.route);
+                }}
+              >
+                <View style={[styles.iconBox, { backgroundColor: item.bg }]}>
+                  <Ionicons name={item.icon} size={20} color={item.color} />
+                </View>
+                <View style={styles.rowTextWrap}>
+                  <Text style={styles.rowTitle}>{item.title}</Text>
+                  <Text style={styles.rowSubtitle}>{item.subtitle}</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color="#9CA3AF" />
+              </Pressable>
+            ))}
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 };
@@ -180,7 +122,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "rgba(15, 23, 42, 0.45)",
     justifyContent: "center",
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
   },
   sheet: {
     backgroundColor: "#FFFFFF",
@@ -189,19 +131,22 @@ const styles = StyleSheet.create({
   },
   header: {
     flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 12,
-    marginBottom: 16,
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 14,
   },
-  iconBadge: {
-    width: 38,
-    height: 38,
+  headerLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  hubBadge: {
+    width: 36,
+    height: 36,
     borderRadius: 10,
+    backgroundColor: "#2621F3",
     justifyContent: "center",
     alignItems: "center",
-  },
-  titleWrap: {
-    flex: 1,
   },
   title: {
     fontSize: 16,
@@ -211,55 +156,38 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: 12,
     color: "#6B7280",
-    marginTop: 2,
   },
-  inputLabel: {
-    fontSize: 12.5,
-    fontWeight: "600",
-    color: "#374151",
-    marginBottom: 6,
+  list: {
+    gap: 9,
   },
-  input: {
-    backgroundColor: "#F3F4F6",
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    fontSize: 14.5,
-    color: "#111827",
-    marginBottom: 12,
-  },
-  errorText: {
-    color: "#DC2626",
-    fontSize: 12.5,
-    fontWeight: "500",
-    marginBottom: 10,
-  },
-  footerButtons: {
+  rowCard: {
     flexDirection: "row",
-    gap: 10,
-    marginTop: 4,
+    alignItems: "center",
+    gap: 12,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: "#F9FAFB",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
   },
-  cancelBtn: {
+  iconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 9,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  rowTextWrap: {
     flex: 1,
-    backgroundColor: "#F3F4F6",
-    borderRadius: 10,
-    paddingVertical: 12,
-    alignItems: "center",
   },
-  cancelText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#374151",
-  },
-  submitBtn: {
-    flex: 1.4,
-    borderRadius: 10,
-    paddingVertical: 12,
-    alignItems: "center",
-  },
-  submitText: {
-    fontSize: 14,
+  rowTitle: {
+    fontSize: 13.5,
     fontWeight: "700",
-    color: "#FFFFFF",
+    color: "#111827",
+  },
+  rowSubtitle: {
+    fontSize: 11.5,
+    color: "#6B7280",
+    marginTop: 1,
   },
 });

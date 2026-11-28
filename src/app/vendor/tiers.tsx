@@ -1,0 +1,269 @@
+import React, { useEffect, useState } from "react";
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { VendorSubScreenHeader } from "@/components/vendor/VendorSubScreenHeader";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { fetchTiersBundleThunk } from "@/store/slices/vendorPortalSlice";
+import { formatDateTimeLabel } from "@/utils/walletMetrics";
+
+export default function VendorTiersScreen() {
+  const dispatch = useAppDispatch();
+  const token = useAppSelector((state) => state.vendorAuth.token);
+  const { tiers, tierProgress, monthlyHistory, tierMovements } = useAppSelector(
+    (state) => state.vendorPortal
+  );
+
+  const [refreshing, setRefreshing] = useState(false);
+  const [section, setSection] = useState<"tiers" | "history" | "movements">(
+    "tiers"
+  );
+
+  useEffect(() => {
+    if (token) {
+      void dispatch(fetchTiersBundleThunk());
+    }
+  }, [dispatch, token]);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await dispatch(fetchTiersBundleThunk());
+    setRefreshing(false);
+  };
+
+  const pct = Math.min(
+    100,
+    Math.max(0, tierProgress?.progressPercentage ?? 0)
+  );
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+        }
+      >
+        <VendorSubScreenHeader
+          title="Tiers & Commission"
+          subtitle="31 division levels & monthly reset cycle"
+        />
+
+        <View style={styles.heroCard}>
+          <Text style={styles.heroOverline}>
+            {tierProgress?.monthLabel || "Current Month"} •{" "}
+            {tierProgress?.commissionMode === "MANUAL"
+              ? "MANUAL COMMISSION"
+              : "AUTO TIER ENGINE"}
+          </Text>
+          <Text style={styles.heroTitle}>
+            {tierProgress?.currentTierName || "Bronze V"} —{" "}
+            {tierProgress?.effectiveCommissionRate ?? 1}%
+          </Text>
+
+          {tierProgress?.manualCommissionReason ? (
+            <Text style={styles.manualNote}>
+              Override: {tierProgress.manualCommissionReason}
+            </Text>
+          ) : null}
+
+          <View style={styles.progressTrack}>
+            <View style={[styles.progressFill, { width: `${pct}%` }]} />
+          </View>
+
+          <View style={styles.heroFooter}>
+            <Text style={styles.heroMeta}>
+              Monthly Top-up: ₹{" "}
+              {(tierProgress?.totalMonthlyTopUp ?? 0).toLocaleString("en-IN")}
+            </Text>
+            <Text style={styles.heroMeta}>
+              {tierProgress?.nextTierName
+                ? `₹ ${(tierProgress.amountToNextTier ?? 0).toLocaleString("en-IN")} to ${tierProgress.nextTierName}`
+                : "Max Tier Reached"}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.tabRow}>
+          {[
+            { key: "tiers" as const, label: `All Tiers (${tiers.length})` },
+            { key: "history" as const, label: "Monthly" },
+            { key: "movements" as const, label: "Promotions" },
+          ].map((tab) => (
+            <Pressable
+              key={tab.key}
+              style={[
+                styles.tabBtn,
+                section === tab.key ? styles.tabBtnActive : null,
+              ]}
+              onPress={() => setSection(tab.key)}
+            >
+              <Text
+                style={[
+                  styles.tabText,
+                  section === tab.key ? styles.tabTextActive : null,
+                ]}
+              >
+                {tab.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
+        {section === "tiers"
+          ? tiers.map((tier) => {
+              const isCurrent =
+                tierProgress?.currentTierName === tier.displayName;
+              return (
+                <View
+                  key={tier.id}
+                  style={[
+                    styles.itemCard,
+                    isCurrent ? styles.currentTierCard : null,
+                  ]}
+                >
+                  <View style={styles.itemRowTop}>
+                    <Text style={styles.itemTitle}>
+                      #{tier.orderPriority} {tier.displayName}
+                    </Text>
+                    <Text style={styles.rateText}>{tier.commissionRate}%</Text>
+                  </View>
+                  <Text style={styles.itemMeta}>
+                    {tier.divisionGroup} • Range: ₹
+                    {tier.minTopUp.toLocaleString("en-IN")} – ₹
+                    {tier.maxTopUp.toLocaleString("en-IN")}
+                  </Text>
+                </View>
+              );
+            })
+          : section === "history"
+            ? monthlyHistory.map((m) => (
+                <View key={m.id} style={styles.itemCard}>
+                  <View style={styles.itemRowTop}>
+                    <Text style={styles.itemTitle}>
+                      {m.monthLabel || `${m.year}-${m.month}`}
+                    </Text>
+                    <Text style={styles.rateText}>
+                      {m.currentTierDisplayName} ({m.effectiveCommissionRate}%)
+                    </Text>
+                  </View>
+                  <Text style={styles.itemMeta}>
+                    Top-Up Volume: ₹{m.totalTopUp.toLocaleString("en-IN")} •{" "}
+                    {m.isClosed ? "Closed Cycle" : "Active Month"}
+                  </Text>
+                </View>
+              ))
+            : tierMovements.length === 0
+              ? (
+                <View style={styles.emptyBox}>
+                  <Text style={styles.emptyText}>
+                    No tier transitions recorded yet.
+                  </Text>
+                </View>
+              )
+              : tierMovements.map((mv) => (
+                  <View key={mv.id} style={styles.itemCard}>
+                    <View style={styles.itemRowTop}>
+                      <Text style={styles.itemTitle}>
+                        {mv.previousTierName} → {mv.newTierName}
+                      </Text>
+                      <Text style={styles.rateText}>
+                        {mv.previousCommission}% → {mv.newCommission}%
+                      </Text>
+                    </View>
+                    <Text style={styles.itemMeta}>
+                      {mv.reason} • {formatDateTimeLabel(mv.changedAt)}
+                    </Text>
+                  </View>
+                ))}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: "#F9FAFB" },
+  scrollContent: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 32 },
+  heroCard: {
+    backgroundColor: "#2621F3",
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 14,
+  },
+  heroOverline: { fontSize: 11, fontWeight: "700", color: "#DBEAFE" },
+  heroTitle: {
+    fontSize: 19,
+    fontWeight: "800",
+    color: "#FFFFFF",
+    marginTop: 4,
+    marginBottom: 10,
+  },
+  manualNote: {
+    fontSize: 11.5,
+    color: "#FEF08A",
+    marginBottom: 8,
+    fontWeight: "600",
+  },
+  progressTrack: {
+    height: 8,
+    backgroundColor: "rgba(255,255,255,0.28)",
+    borderRadius: 999,
+    overflow: "hidden",
+    marginBottom: 8,
+  },
+  progressFill: { height: "100%", backgroundColor: "#22D3EE", borderRadius: 999 },
+  heroFooter: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
+  heroMeta: { fontSize: 11.5, color: "#E0E7FF", fontWeight: "600" },
+  tabRow: {
+    flexDirection: "row",
+    backgroundColor: "#E5E7EB",
+    borderRadius: 10,
+    padding: 3,
+    marginBottom: 12,
+  },
+  tabBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 8,
+    alignItems: "center",
+  },
+  tabBtnActive: { backgroundColor: "#FFFFFF" },
+  tabText: { fontSize: 12, fontWeight: "600", color: "#4B5563" },
+  tabTextActive: { color: "#111827", fontWeight: "700" },
+  itemCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    padding: 13,
+    marginBottom: 9,
+  },
+  currentTierCard: {
+    borderColor: "#2621F3",
+    backgroundColor: "#EEF2FF",
+  },
+  itemRowTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 3,
+  },
+  itemTitle: { fontSize: 14, fontWeight: "700", color: "#111827" },
+  rateText: { fontSize: 13.5, fontWeight: "800", color: "#2621F3" },
+  itemMeta: { fontSize: 12, color: "#6B7280" },
+  emptyBox: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    padding: 24,
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    alignItems: "center",
+  },
+  emptyText: { fontSize: 13, color: "#6B7280" },
+});

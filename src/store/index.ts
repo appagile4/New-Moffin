@@ -1,11 +1,13 @@
 import { configureStore } from "@reduxjs/toolkit";
 import vendorAuthReducer from "./slices/vendorAuthSlice";
+import vendorPortalReducer from "./slices/vendorPortalSlice";
 import vendorWalletReducer from "./slices/vendorWalletSlice";
 
 export const store = configureStore({
   reducer: {
     vendorAuth: vendorAuthReducer,
     vendorWallet: vendorWalletReducer,
+    vendorPortal: vendorPortalReducer,
   },
 });
 

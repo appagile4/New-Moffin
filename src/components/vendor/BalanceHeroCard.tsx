@@ -15,18 +15,18 @@ import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   cycleCurrency,
   formatAmountForCurrency,
-  formatInrEquivalent,
+  formatSecondaryEquivalent,
 } from "@/store/slices/vendorWalletSlice";
 
 interface BalanceHeroCardProps {
-  totalBalanceUsd: number;
+  totalBalanceInr: number;
   variant?: "hero" | "compact";
 }
 
 const HERO_WALLET_IMAGE = require("@/assets/images/hero-wallet.png");
 
 export const BalanceHeroCard: React.FC<BalanceHeroCardProps> = ({
-  totalBalanceUsd,
+  totalBalanceInr,
   variant = "hero",
 }) => {
   const dispatch = useAppDispatch();
@@ -94,10 +94,10 @@ export const BalanceHeroCard: React.FC<BalanceHeroCardProps> = ({
 
         <View style={[styles.amountBlock, isHero ? styles.amountBlockHero : null]}>
           <Text style={isHero ? styles.balanceValueHero : styles.balanceValueCompact}>
-            {formatAmountForCurrency(totalBalanceUsd, currency)}
+            {formatAmountForCurrency(totalBalanceInr, currency)}
           </Text>
           <Text style={styles.inrApprox}>
-            {formatInrEquivalent(totalBalanceUsd)}
+            {formatSecondaryEquivalent(totalBalanceInr, currency)}
           </Text>
         </View>
 

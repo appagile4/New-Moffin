@@ -1,14 +1,16 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import React from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -20,19 +22,81 @@ import {
   signOutVendorThunk,
   updateVendorProfilePhotoThunk,
 } from "@/store/slices/vendorAuthSlice";
+import {
+  fetchDashboardBundleThunk,
+  updateVendorProfileThunk,
+} from "@/store/slices/vendorPortalSlice";
 import { pickProfilePhotoAsset } from "@/utils/imagePickerHelper";
+
+const MANAGEMENT_LINKS = [
+  {
+    title: "Top-Up Requests & Proofs",
+    route: "/vendor/topups" as const,
+    icon: "arrow-up-circle-outline" as const,
+    color: "#15803D",
+  },
+  {
+    title: "Commission Withdrawals (Min ₹25,000)",
+    route: "/vendor/withdrawals" as const,
+    icon: "cash-outline" as const,
+    color: "#7E22CE",
+  },
+  {
+    title: "Bank Accounts",
+    route: "/vendor/bank-accounts" as const,
+    icon: "business-outline" as const,
+    color: "#1D4ED8",
+  },
+  {
+    title: "Payment Wallets & UPI QR",
+    route: "/vendor/wallets" as const,
+    icon: "qr-code-outline" as const,
+    color: "#EA580C",
+  },
+  {
+    title: "KYC Verification Documents",
+    route: "/vendor/documents" as const,
+    icon: "document-text-outline" as const,
+    color: "#0F766E",
+  },
+  {
+    title: "31 Tier Levels & Monthly Progress",
+    route: "/vendor/tiers" as const,
+    icon: "trophy-outline" as const,
+    color: "#2621F3",
+  },
+];
 
 export default function VendorProfileScreen() {
   const dispatch = useAppDispatch();
   const {
     vendor,
+    token,
     isRefreshing: refreshing,
     isUploadingPhoto,
     error: statusError,
   } = useAppSelector((state) => state.vendorAuth);
+  const { fcfsStatus, tierProgress, isSaving } = useAppSelector(
+    (state) => state.vendorPortal
+  );
+
+  const [editOpen, setEditOpen] = useState(false);
+  const [firstNameInput, setFirstNameInput] = useState("");
+  const [lastNameInput, setLastNameInput] = useState("");
+  const [mobileInput, setMobileInput] = useState("");
+  const [whatsappInput, setWhatsappInput] = useState("");
+  const [telegramInput, setTelegramInput] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (token && !fcfsStatus) {
+      void dispatch(fetchDashboardBundleThunk());
+    }
+  }, [dispatch, token, fcfsStatus]);
 
   const handleRefresh = () => {
     void dispatch(refreshVendorProfileThunk());
+    if (token) void dispatch(fetchDashboardBundleThunk());
   };
 
   const handlePickAndUploadPhoto = async () => {
@@ -40,6 +104,45 @@ export default function VendorProfileScreen() {
     const asset = await pickProfilePhotoAsset();
     if (asset) {
       await dispatch(updateVendorProfilePhotoThunk(asset));
+    }
+  };
+
+  const openEditModal = () => {
+    if (!vendor) return;
+    setFirstNameInput(vendor.firstName || "");
+    setLastNameInput(vendor.lastName || "");
+    setMobileInput(vendor.localMobileNumber || vendor.mobileNumber || "");
+    setWhatsappInput(
+      vendor.localWhatsappNumber || vendor.whatsappNumber || ""
+    );
+    setTelegramInput(vendor.telegramId || "");
+    setEditError(null);
+    setEditOpen(true);
+  };
+
+  const handleSaveProfile = async () => {
+    if (!firstNameInput.trim() || !lastNameInput.trim()) {
+      setEditError("First and last name cannot be empty.");
+      return;
+    }
+
+    try {
+      await dispatch(
+        updateVendorProfileThunk({
+          payload: {
+            firstName: firstNameInput.trim(),
+            lastName: lastNameInput.trim(),
+            mobileNumber: mobileInput.trim() || undefined,
+            whatsappNumber: whatsappInput.trim(),
+            telegramId: telegramInput.trim(),
+          },
+        })
+      ).unwrap();
+      setEditOpen(false);
+    } catch (err) {
+      setEditError(
+        typeof err === "string" ? err : "Could not update profile."
+      );
     }
   };
 
@@ -140,31 +243,62 @@ export default function VendorProfileScreen() {
                   KYC: {vendor.verificationStatus.toUpperCase()}
                 </Text>
               </View>
-              <View style={[styles.badge, styles.tierBadge]}>
-                <Text style={[styles.badgeText, styles.tierText]}>
-                  {vendor.currentTier} ({vendor.effectiveCommissionRate}%)
-                </Text>
-              </View>
               <Pressable
-                style={styles.photoUploadPill}
-                onPress={handlePickAndUploadPhoto}
-                disabled={isUploadingPhoto}
+                style={[styles.badge, styles.tierBadge]}
+                onPress={() => router.push("/vendor/tiers")}
               >
-                <Ionicons
-                  name="cloud-upload-outline"
-                  size={12}
-                  color="#2621F3"
-                />
-                <Text style={styles.photoUploadPillText}>
-                  {isUploadingPhoto
-                    ? "Uploading..."
-                    : vendor.profilePhoto
-                      ? "Change Photo"
-                      : "Upload Photo"}
+                <Text style={[styles.badgeText, styles.tierText]}>
+                  {tierProgress?.currentTierName || vendor.currentTier} (
+                  {tierProgress?.effectiveCommissionRate ??
+                    vendor.effectiveCommissionRate}
+                  %)
                 </Text>
+              </Pressable>
+              <Pressable style={styles.photoUploadPill} onPress={openEditModal}>
+                <Ionicons name="create-outline" size={12} color="#2621F3" />
+                <Text style={styles.photoUploadPillText}>Edit Profile</Text>
               </Pressable>
             </View>
           </View>
+        </View>
+
+        {fcfsStatus ? (
+          <View style={styles.fcfsCard}>
+            <View style={styles.fcfsTop}>
+              <Text style={styles.fcfsTitle}>FCFS Allocation Queue</Text>
+              <View style={styles.fcfsPill}>
+                <Text style={styles.fcfsPillText}>
+                  Priority #{fcfsStatus.priorityPosition} of{" "}
+                  {fcfsStatus.totalVendorsInQueue}
+                </Text>
+              </View>
+            </View>
+            <Text style={styles.fcfsMeta}>
+              Ahead: {fcfsStatus.aheadInQueue} • Allocated Txns:{" "}
+              {fcfsStatus.totalAllocatedTransactions} • Vol: ₹
+              {fcfsStatus.totalAllocatedVolume.toLocaleString("en-IN")}
+            </Text>
+          </View>
+        ) : null}
+
+        <View style={styles.menuCard}>
+          <Text style={styles.sectionTitle}>Vendor Workspace Modules</Text>
+          {MANAGEMENT_LINKS.map((link, index) => (
+            <Pressable
+              key={link.route}
+              style={[
+                styles.menuRow,
+                index === MANAGEMENT_LINKS.length - 1 ? styles.detailRowLast : null,
+              ]}
+              onPress={() => router.push(link.route)}
+            >
+              <View style={styles.menuLeft}>
+                <Ionicons name={link.icon} size={18} color={link.color} />
+                <Text style={styles.menuTitle}>{link.title}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color="#9CA3AF" />
+            </Pressable>
+          ))}
         </View>
 
         <View style={styles.detailsCard}>
@@ -200,25 +334,6 @@ export default function VendorProfileScreen() {
             </Text>
           </View>
 
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Email Verification</Text>
-            <Text
-              style={[
-                styles.detailValue,
-                { color: vendor.isEmailVerified ? "#15803D" : "#B45309" },
-              ]}
-            >
-              {vendor.isEmailVerified ? "Verified" : "Pending OTP"}
-            </Text>
-          </View>
-
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Profile Photo URL</Text>
-            <Text style={styles.detailValue} numberOfLines={1}>
-              {vendor.profilePhoto ? "Saved on Cloudinary" : "Not uploaded"}
-            </Text>
-          </View>
-
           <View style={[styles.detailRow, styles.detailRowLast]}>
             <Text style={styles.detailLabel}>Account Status</Text>
             <Text
@@ -232,6 +347,77 @@ export default function VendorProfileScreen() {
           </View>
         </View>
       </ScrollView>
+
+      <Modal
+        visible={editOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditOpen(false)}
+      >
+        <View style={styles.backdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Edit Vendor Profile</Text>
+              <Pressable onPress={() => setEditOpen(false)}>
+                <Ionicons name="close" size={22} color="#6B7280" />
+              </Pressable>
+            </View>
+
+            <TextInput
+              style={styles.input}
+              placeholder="First Name"
+              placeholderTextColor="#9CA3AF"
+              value={firstNameInput}
+              onChangeText={setFirstNameInput}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder="Last Name"
+              placeholderTextColor="#9CA3AF"
+              value={lastNameInput}
+              onChangeText={setLastNameInput}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder="Mobile Number"
+              placeholderTextColor="#9CA3AF"
+              keyboardType="phone-pad"
+              value={mobileInput}
+              onChangeText={setMobileInput}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder="WhatsApp Number (optional)"
+              placeholderTextColor="#9CA3AF"
+              keyboardType="phone-pad"
+              value={whatsappInput}
+              onChangeText={setWhatsappInput}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder="Telegram Handle (optional)"
+              placeholderTextColor="#9CA3AF"
+              autoCapitalize="none"
+              value={telegramInput}
+              onChangeText={setTelegramInput}
+            />
+
+            {editError ? <Text style={styles.errorText}>{editError}</Text> : null}
+
+            <Pressable
+              style={styles.saveBtn}
+              onPress={handleSaveProfile}
+              disabled={isSaving}
+            >
+              {isSaving ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text style={styles.saveBtnText}>Save Changes</Text>
+              )}
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -242,7 +428,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
   },
   scrollContent: {
-    paddingHorizontal: 22,
+    paddingHorizontal: 20,
     paddingTop: 12,
     paddingBottom: 32,
   },
@@ -296,6 +482,7 @@ const styles = StyleSheet.create({
   errorText: {
     color: "#B91C1C",
     fontSize: 13,
+    marginBottom: 8,
   },
   profileCard: {
     flexDirection: "row",
@@ -304,7 +491,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: 16,
     gap: 14,
-    marginBottom: 18,
+    marginBottom: 14,
   },
   avatarTapTarget: {
     position: "relative",
@@ -343,40 +530,19 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: "700",
   },
-  profileMeta: {
-    flex: 1,
-  },
-  vendorName: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#111827",
-  },
-  vendorEmail: {
-    fontSize: 13.5,
-    color: "#6B7280",
-    marginTop: 2,
-  },
+  profileMeta: { flex: 1 },
+  vendorName: { fontSize: 18, fontWeight: "700", color: "#111827" },
+  vendorEmail: { fontSize: 13.5, color: "#6B7280", marginTop: 2 },
   badgeRow: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
     marginTop: 8,
   },
-  badge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  badgeText: {
-    fontSize: 11.5,
-    fontWeight: "700",
-  },
-  tierBadge: {
-    backgroundColor: "#EEF2FF",
-  },
-  tierText: {
-    color: "#3730A3",
-  },
+  badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
+  badgeText: { fontSize: 11.5, fontWeight: "700" },
+  tierBadge: { backgroundColor: "#EEF2FF" },
+  tierText: { color: "#3730A3" },
   photoUploadPill: {
     flexDirection: "row",
     alignItems: "center",
@@ -388,11 +554,48 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#C7D2FE",
   },
-  photoUploadPillText: {
-    fontSize: 11.5,
-    fontWeight: "600",
-    color: "#2621F3",
+  photoUploadPillText: { fontSize: 11.5, fontWeight: "600", color: "#2621F3" },
+  fcfsCard: {
+    backgroundColor: "#EEF2FF",
+    borderColor: "#C7D2FE",
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 13,
+    marginBottom: 14,
   },
+  fcfsTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 4,
+  },
+  fcfsTitle: { fontSize: 13.5, fontWeight: "700", color: "#1E1B4B" },
+  fcfsPill: {
+    backgroundColor: "#2621F3",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  fcfsPillText: { fontSize: 11, fontWeight: "700", color: "#FFFFFF" },
+  fcfsMeta: { fontSize: 12, color: "#3730A3", fontWeight: "500" },
+  menuCard: {
+    backgroundColor: "#F9FAFB",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 14,
+  },
+  menuRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: "#E5E7EB",
+  },
+  menuLeft: { flexDirection: "row", alignItems: "center", gap: 10, flex: 1 },
+  menuTitle: { fontSize: 13.5, fontWeight: "600", color: "#111827" },
   detailsCard: {
     backgroundColor: "#F9FAFB",
     borderWidth: 1,
@@ -404,7 +607,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "700",
     color: "#111827",
-    marginBottom: 12,
+    marginBottom: 10,
   },
   detailRow: {
     flexDirection: "row",
@@ -419,11 +622,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 0,
     paddingBottom: 2,
   },
-  detailLabel: {
-    fontSize: 13,
-    color: "#6B7280",
-    fontWeight: "500",
-  },
+  detailLabel: { fontSize: 13, color: "#6B7280", fontWeight: "500" },
   detailValue: {
     fontSize: 13.5,
     color: "#111827",
@@ -431,4 +630,34 @@ const styles = StyleSheet.create({
     textAlign: "right",
     flexShrink: 1,
   },
+  backdrop: {
+    flex: 1,
+    backgroundColor: "rgba(15,23,42,0.45)",
+    justifyContent: "center",
+    paddingHorizontal: 18,
+  },
+  modalCard: { backgroundColor: "#FFFFFF", borderRadius: 16, padding: 18 },
+  modalHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 14,
+  },
+  modalTitle: { fontSize: 16, fontWeight: "700", color: "#111827" },
+  input: {
+    backgroundColor: "#F3F4F6",
+    borderRadius: 10,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    fontSize: 14,
+    color: "#111827",
+    marginBottom: 10,
+  },
+  saveBtn: {
+    backgroundColor: "#2621F3",
+    borderRadius: 10,
+    paddingVertical: 13,
+    alignItems: "center",
+  },
+  saveBtnText: { color: "#FFFFFF", fontSize: 14.5, fontWeight: "700" },
 });

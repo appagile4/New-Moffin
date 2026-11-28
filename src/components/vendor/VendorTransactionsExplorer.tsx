@@ -1,13 +1,19 @@
 import { Feather, Ionicons } from "@expo/vector-icons";
-import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useMemo, useState } from "react";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { TransactionRowCard } from "@/components/vendor/TransactionRowCard";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
-  approveTransaction,
-  rejectTransaction,
-  type TransactionStatus,
+  approveIncomingPaymentThunk,
+  approveWithdrawalThunk,
+  rejectIncomingPaymentThunk,
+  rejectWithdrawalThunk,
+} from "@/store/slices/vendorPortalSlice";
+import type {
+  TransactionStatus,
+  VendorTransaction,
 } from "@/store/slices/vendorWalletSlice";
+import { buildUnifiedVendorTransactions } from "@/utils/walletMetrics";
 
 export type LedgerTabCategory = "topup" | "deposit" | "withdraw";
 type StatusFilter = "all" | TransactionStatus;
@@ -60,18 +66,27 @@ export const VendorTransactionsExplorer: React.FC<
   VendorTransactionsExplorerProps
 > = ({ initialCategory = "deposit", allowApprovalOnPending = true }) => {
   const dispatch = useAppDispatch();
-  const transactions = useAppSelector(
-    (state) => state.vendorWallet.transactions
-  );
+  const { topUps, incomingPayments, withdrawals, actionPendingId } =
+    useAppSelector((state) => state.vendorPortal);
 
   const [selectedCategory, setSelectedCategory] =
     useState<LedgerTabCategory>(initialCategory);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 
+  const unifiedTransactions = useMemo(
+    () =>
+      buildUnifiedVendorTransactions({
+        topUps,
+        incomingPayments,
+        withdrawals,
+      }),
+    [topUps, incomingPayments, withdrawals]
+  );
+
   const activeTabMeta =
     CATEGORY_TABS.find((t) => t.key === selectedCategory) ?? CATEGORY_TABS[0];
 
-  const filteredTransactions = transactions.filter((txn) => {
+  const filteredTransactions = unifiedTransactions.filter((txn) => {
     if (txn.type !== selectedCategory) return false;
     if (statusFilter !== "all" && txn.status !== statusFilter) return false;
     return true;
@@ -82,13 +97,46 @@ export const VendorTransactionsExplorer: React.FC<
     setStatusFilter(STATUS_FILTER_ORDER[(idx + 1) % STATUS_FILTER_ORDER.length]);
   };
 
+  const handleApprove = async (txn: VendorTransaction) => {
+    try {
+      if (txn.sourceKind === "client_payment") {
+        await dispatch(approveIncomingPaymentThunk(txn.txnCode)).unwrap();
+      } else if (txn.sourceKind === "withdrawal") {
+        await dispatch(approveWithdrawalThunk(txn.txnCode)).unwrap();
+      }
+    } catch (err) {
+      Alert.alert(
+        "Action Failed",
+        typeof err === "string" ? err : "Could not approve transaction."
+      );
+    }
+  };
+
+  const handleReject = async (txn: VendorTransaction) => {
+    try {
+      if (txn.sourceKind === "client_payment") {
+        await dispatch(
+          rejectIncomingPaymentThunk({ paymentId: txn.txnCode })
+        ).unwrap();
+      } else if (txn.sourceKind === "withdrawal") {
+        await dispatch(
+          rejectWithdrawalThunk({ withdrawalId: txn.txnCode })
+        ).unwrap();
+      }
+    } catch (err) {
+      Alert.alert(
+        "Action Failed",
+        typeof err === "string" ? err : "Could not reject transaction."
+      );
+    }
+  };
+
   const showApprovalButtons =
     allowApprovalOnPending &&
     (selectedCategory === "deposit" || selectedCategory === "withdraw");
 
   return (
     <View>
-      {/* Top 3 Category Pills matching Screenshot 2 */}
       <View style={styles.categoryRow}>
         {CATEGORY_TABS.map((tab) => {
           const isActive = tab.key === selectedCategory;
@@ -122,7 +170,6 @@ export const VendorTransactionsExplorer: React.FC<
         })}
       </View>
 
-      {/* Section Title + Status Legend + Filter Toggle */}
       <View style={styles.sectionHeaderRow}>
         <View style={styles.sectionLeft}>
           <Ionicons name="time-outline" size={16} color="#111827" />
@@ -133,15 +180,30 @@ export const VendorTransactionsExplorer: React.FC<
 
         <View style={styles.legendRow}>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: "#22C55E", borderColor: "#15803D" }]} />
+            <View
+              style={[
+                styles.legendDot,
+                { backgroundColor: "#22C55E", borderColor: "#15803D" },
+              ]}
+            />
             <Text style={styles.legendText}>Approved</Text>
           </View>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: "#FDE047", borderColor: "#CA8A04" }]} />
+            <View
+              style={[
+                styles.legendDot,
+                { backgroundColor: "#FDE047", borderColor: "#CA8A04" },
+              ]}
+            />
             <Text style={styles.legendText}>Pending</Text>
           </View>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: "#FDA4AF", borderColor: "#DC2626" }]} />
+            <View
+              style={[
+                styles.legendDot,
+                { backgroundColor: "#FDA4AF", borderColor: "#DC2626" },
+              ]}
+            />
             <Text style={styles.legendText}>Rejected</Text>
           </View>
 
@@ -177,17 +239,20 @@ export const VendorTransactionsExplorer: React.FC<
       {filteredTransactions.length === 0 ? (
         <View style={styles.emptyBox}>
           <Text style={styles.emptyText}>
-            No {selectedCategory} transactions match the current filter.
+            No {selectedCategory} transactions found yet.
           </Text>
         </View>
       ) : (
         filteredTransactions.map((txn) => (
           <TransactionRowCard
-            key={txn.id}
+            key={`${txn.sourceKind}-${txn.id}`}
             transaction={txn}
             showApprovalActions={showApprovalButtons}
-            onApprove={(id) => dispatch(approveTransaction(id))}
-            onReject={(id) => dispatch(rejectTransaction(id))}
+            isBusy={
+              actionPendingId === txn.txnCode || actionPendingId === txn.id
+            }
+            onApprove={handleApprove}
+            onReject={handleReject}
           />
         ))
       )}

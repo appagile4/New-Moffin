@@ -397,6 +397,13 @@ const vendorAuthSlice = createSlice({
       state.pendingVerification = null;
       state.error = null;
     },
+    syncVendorProfileLocally: (state, action: PayloadAction<VendorProfile>) => {
+      state.vendor = action.payload;
+      void AsyncStorage.setItem(
+        VENDOR_STORAGE_KEY,
+        JSON.stringify(action.payload)
+      );
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -608,6 +615,9 @@ const vendorAuthSlice = createSlice({
   },
 });
 
-export const { clearAuthError, clearPendingVerification } =
-  vendorAuthSlice.actions;
+export const {
+  clearAuthError,
+  clearPendingVerification,
+  syncVendorProfileLocally,
+} = vendorAuthSlice.actions;
 export default vendorAuthSlice.reducer;

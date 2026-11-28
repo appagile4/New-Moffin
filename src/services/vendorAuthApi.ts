@@ -91,7 +91,7 @@ interface ApiEnvelope<T> {
   data?: T;
 }
 
-const parseApiResponse = async <T>(response: Response): Promise<T> => {
+export const parseApiResponse = async <T>(response: Response): Promise<T> => {
   const rawText = await response.text();
   let parsed: ApiEnvelope<T> | null = null;
 
@@ -122,7 +122,7 @@ const parseApiResponse = async <T>(response: Response): Promise<T> => {
   return parsed.data;
 };
 
-const wrapNetworkCall = async <T>(fn: () => Promise<T>): Promise<T> => {
+export const wrapNetworkCall = async <T>(fn: () => Promise<T>): Promise<T> => {
   try {
     return await fn();
   } catch (error) {

@@ -1,6 +1,6 @@
 import { Feather, Ionicons } from "@expo/vector-icons";
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAppSelector } from "@/store/hooks";
 import {
   formatAmountForCurrency,
@@ -12,8 +12,9 @@ import {
 interface TransactionRowCardProps {
   transaction: VendorTransaction;
   showApprovalActions?: boolean;
-  onApprove?: (id: string) => void;
-  onReject?: (id: string) => void;
+  isBusy?: boolean;
+  onApprove?: (txn: VendorTransaction) => void;
+  onReject?: (txn: VendorTransaction) => void;
 }
 
 const STATUS_BAR_COLORS: Record<TransactionStatus, string> = {
@@ -55,6 +56,7 @@ const TYPE_ICON_STYLES: Record<
 export const TransactionRowCard: React.FC<TransactionRowCardProps> = ({
   transaction,
   showApprovalActions = false,
+  isBusy = false,
   onApprove,
   onReject,
 }) => {
@@ -63,10 +65,12 @@ export const TransactionRowCard: React.FC<TransactionRowCardProps> = ({
   const isInflow =
     transaction.type === "topup" || transaction.type === "deposit";
   const showPendingButtons =
-    showApprovalActions && transaction.status === "pending";
+    showApprovalActions &&
+    transaction.status === "pending" &&
+    transaction.canVendorAct;
 
   const formattedAmount = formatAmountForCurrency(
-    transaction.amountUsd,
+    transaction.amountInr,
     currency
   );
 
@@ -104,6 +108,7 @@ export const TransactionRowCard: React.FC<TransactionRowCardProps> = ({
           </Text>
           <Text style={styles.txnCode} numberOfLines={1}>
             {transaction.txnCode}
+            {transaction.subtitle ? ` • ${transaction.subtitle}` : ""}
           </Text>
         </View>
 
@@ -126,17 +131,23 @@ export const TransactionRowCard: React.FC<TransactionRowCardProps> = ({
             <View style={styles.actionButtonsRow}>
               <Pressable
                 style={[styles.actionBtn, styles.approveBtn]}
-                onPress={() => onApprove?.(transaction.id)}
+                disabled={isBusy}
+                onPress={() => onApprove?.(transaction)}
                 hitSlop={4}
                 accessibilityRole="button"
                 accessibilityLabel={`Approve ${transaction.txnCode}`}
               >
-                <Ionicons name="checkmark" size={16} color="#FFFFFF" />
+                {isBusy ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Ionicons name="checkmark" size={16} color="#FFFFFF" />
+                )}
               </Pressable>
 
               <Pressable
                 style={[styles.actionBtn, styles.rejectBtn]}
-                onPress={() => onReject?.(transaction.id)}
+                disabled={isBusy}
+                onPress={() => onReject?.(transaction)}
                 hitSlop={4}
                 accessibilityRole="button"
                 accessibilityLabel={`Reject ${transaction.txnCode}`}
