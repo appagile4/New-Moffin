@@ -1,0 +1,57 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum VendorVerificationStatus {
+  pending
+  approved
+  rejected
+}
+
+enum CommissionMode {
+  AUTO
+  MANUAL
+}
+
+model Vendor {
+  id                      String                   @id @default(uuid()) @db.Uuid
+  firstName               String                   @map("first_name")
+  lastName                String                   @map("last_name")
+  email                   String                   @unique
+  passwordHash            String                   @map("password_hash")
+  mobileNumber            String                   @unique @map("mobile_number")
+  localMobileNumber       String?                  @map("local_mobile_number")
+  countryCode             String?                  @map("country_code")
+  countryIso              String?                  @map("country_iso")
+  countryName             String?                  @map("country_name")
+  whatsappNumber          String?                  @map("whatsapp_number")
+  localWhatsappNumber     String?                  @map("local_whatsapp_number")
+  whatsappCountryCode     String?                  @map("whatsapp_country_code")
+  whatsappCountryIso      String?                  @map("whatsapp_country_iso")
+  telegramId              String?                  @map("telegram_id")
+  profilePhoto            String?                  @map("profile_photo")
+  document                String?
+  verificationStatus      VendorVerificationStatus @default(pending) @map("verification_status")
+  rejectionReason         String?                  @map("rejection_reason")
+  isActive                Boolean                  @default(true) @map("is_active")
+  isEmailVerified         Boolean                  @default(false) @map("is_email_verified")
+  emailVerifiedAt         DateTime?                @map("email_verified_at")
+  otpCodeHash             String?                  @map("otp_code_hash")
+  otpExpiresAt            DateTime?                @map("otp_expires_at")
+  otpAttempts             Int                      @default(0) @map("otp_attempts")
+  otpLastSentAt           DateTime?                @map("otp_last_sent_at")
+  currentTier             String                   @default("Bronze V") @map("current_tier")
+  commissionMode          CommissionMode           @default(AUTO) @map("commission_mode")
+  effectiveCommissionRate Float                    @default(1.0) @map("effective_commission_rate")
+  createdAt               DateTime                 @default(now()) @map("created_at")
+  updatedAt               DateTime                 @updatedAt @map("updated_at")
+
+  @@index([verificationStatus, isActive])
+  @@map("vendors")
+}

@@ -1,0 +1,7 @@
+{
+  "watch": ["src", ".env"],
+  "ext": "ts,json",
+  "ignore": ["src/**/*.test.ts", "dist", "node_modules"],
+  "exec": "node --import tsx src/server.ts",
+  "delay": "400ms"
+}
