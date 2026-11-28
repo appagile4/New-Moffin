@@ -1,0 +1,322 @@
+import { Feather, Ionicons } from "@expo/vector-icons";
+import React, { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { TransactionRowCard } from "@/components/vendor/TransactionRowCard";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import {
+  approveTransaction,
+  rejectTransaction,
+  type TransactionStatus,
+} from "@/store/slices/vendorWalletSlice";
+
+export type LedgerTabCategory = "topup" | "deposit" | "withdraw";
+type StatusFilter = "all" | TransactionStatus;
+
+interface VendorTransactionsExplorerProps {
+  initialCategory?: LedgerTabCategory;
+  allowApprovalOnPending?: boolean;
+}
+
+interface CategoryTabOption {
+  key: LedgerTabCategory;
+  label: string;
+  sectionTitle: string;
+  badgeColor: string;
+  iconName: "arrow-up" | "arrow-down" | "arrow-up-right";
+}
+
+const CATEGORY_TABS: CategoryTabOption[] = [
+  {
+    key: "topup",
+    label: "Top-up",
+    sectionTitle: "Top-up Transaction",
+    badgeColor: "#15803D",
+    iconName: "arrow-up",
+  },
+  {
+    key: "deposit",
+    label: "Deposit",
+    sectionTitle: "Deposit Transaction",
+    badgeColor: "#1D4ED8",
+    iconName: "arrow-down",
+  },
+  {
+    key: "withdraw",
+    label: "Withdraw",
+    sectionTitle: "Withdraw Transaction",
+    badgeColor: "#7E22CE",
+    iconName: "arrow-up-right",
+  },
+];
+
+const STATUS_FILTER_ORDER: StatusFilter[] = [
+  "all",
+  "approved",
+  "pending",
+  "rejected",
+];
+
+export const VendorTransactionsExplorer: React.FC<
+  VendorTransactionsExplorerProps
+> = ({ initialCategory = "deposit", allowApprovalOnPending = true }) => {
+  const dispatch = useAppDispatch();
+  const transactions = useAppSelector(
+    (state) => state.vendorWallet.transactions
+  );
+
+  const [selectedCategory, setSelectedCategory] =
+    useState<LedgerTabCategory>(initialCategory);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+
+  const activeTabMeta =
+    CATEGORY_TABS.find((t) => t.key === selectedCategory) ?? CATEGORY_TABS[0];
+
+  const filteredTransactions = transactions.filter((txn) => {
+    if (txn.type !== selectedCategory) return false;
+    if (statusFilter !== "all" && txn.status !== statusFilter) return false;
+    return true;
+  });
+
+  const handleCycleStatusFilter = () => {
+    const idx = STATUS_FILTER_ORDER.indexOf(statusFilter);
+    setStatusFilter(STATUS_FILTER_ORDER[(idx + 1) % STATUS_FILTER_ORDER.length]);
+  };
+
+  const showApprovalButtons =
+    allowApprovalOnPending &&
+    (selectedCategory === "deposit" || selectedCategory === "withdraw");
+
+  return (
+    <View>
+      {/* Top 3 Category Pills matching Screenshot 2 */}
+      <View style={styles.categoryRow}>
+        {CATEGORY_TABS.map((tab) => {
+          const isActive = tab.key === selectedCategory;
+          return (
+            <Pressable
+              key={tab.key}
+              style={[
+                styles.categoryPill,
+                isActive ? styles.categoryPillActive : null,
+              ]}
+              onPress={() => setSelectedCategory(tab.key)}
+            >
+              <View
+                style={[
+                  styles.categoryIconBox,
+                  { backgroundColor: tab.badgeColor },
+                ]}
+              >
+                <Feather name={tab.iconName} size={13} color="#FFFFFF" />
+              </View>
+              <Text
+                style={[
+                  styles.categoryLabel,
+                  isActive ? styles.categoryLabelActive : null,
+                ]}
+              >
+                {tab.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {/* Section Title + Status Legend + Filter Toggle */}
+      <View style={styles.sectionHeaderRow}>
+        <View style={styles.sectionLeft}>
+          <Ionicons name="time-outline" size={16} color="#111827" />
+          <Text style={styles.sectionTitle} numberOfLines={1}>
+            {activeTabMeta.sectionTitle}
+          </Text>
+        </View>
+
+        <View style={styles.legendRow}>
+          <View style={styles.legendItem}>
+            <View style={[styles.legendDot, { backgroundColor: "#22C55E", borderColor: "#15803D" }]} />
+            <Text style={styles.legendText}>Approved</Text>
+          </View>
+          <View style={styles.legendItem}>
+            <View style={[styles.legendDot, { backgroundColor: "#FDE047", borderColor: "#CA8A04" }]} />
+            <Text style={styles.legendText}>Pending</Text>
+          </View>
+          <View style={styles.legendItem}>
+            <View style={[styles.legendDot, { backgroundColor: "#FDA4AF", borderColor: "#DC2626" }]} />
+            <Text style={styles.legendText}>Rejected</Text>
+          </View>
+
+          <Pressable
+            style={[
+              styles.filterButton,
+              statusFilter !== "all" ? styles.filterButtonActive : null,
+            ]}
+            onPress={handleCycleStatusFilter}
+            accessibilityRole="button"
+            accessibilityLabel="Filter transactions by status"
+          >
+            <Ionicons
+              name="options-outline"
+              size={15}
+              color={statusFilter !== "all" ? "#2621F3" : "#111827"}
+            />
+          </Pressable>
+        </View>
+      </View>
+
+      {statusFilter !== "all" ? (
+        <View style={styles.activeFilterRow}>
+          <Text style={styles.activeFilterText}>
+            Filter: {statusFilter.toUpperCase()}
+          </Text>
+          <Pressable onPress={() => setStatusFilter("all")}>
+            <Text style={styles.clearFilterText}>Reset</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {filteredTransactions.length === 0 ? (
+        <View style={styles.emptyBox}>
+          <Text style={styles.emptyText}>
+            No {selectedCategory} transactions match the current filter.
+          </Text>
+        </View>
+      ) : (
+        filteredTransactions.map((txn) => (
+          <TransactionRowCard
+            key={txn.id}
+            transaction={txn}
+            showApprovalActions={showApprovalButtons}
+            onApprove={(id) => dispatch(approveTransaction(id))}
+            onReject={(id) => dispatch(rejectTransaction(id))}
+          />
+        ))
+      )}
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  categoryRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginBottom: 16,
+  },
+  categoryPill: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    gap: 7,
+  },
+  categoryPillActive: {
+    backgroundColor: "#2621F3",
+    borderColor: "#2621F3",
+  },
+  categoryIconBox: {
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  categoryLabel: {
+    fontSize: 12.5,
+    fontWeight: "600",
+    color: "#1F2937",
+  },
+  categoryLabelActive: {
+    color: "#FFFFFF",
+    fontWeight: "700",
+  },
+  sectionHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 12,
+    gap: 6,
+  },
+  sectionLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    flexShrink: 1,
+  },
+  sectionTitle: {
+    fontSize: 13.5,
+    fontWeight: "700",
+    color: "#111827",
+  },
+  legendRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+  },
+  legendItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+  },
+  legendDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 2.5,
+    borderWidth: 1,
+  },
+  legendText: {
+    fontSize: 10,
+    fontWeight: "500",
+    color: "#6B7280",
+  },
+  filterButton: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: "#F9FAFB",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  filterButtonActive: {
+    backgroundColor: "#EEF2FF",
+    borderColor: "#6366F1",
+  },
+  activeFilterRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    backgroundColor: "#EEF2FF",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginBottom: 10,
+  },
+  activeFilterText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#3730A3",
+  },
+  clearFilterText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#2621F3",
+  },
+  emptyBox: {
+    backgroundColor: "#F9FAFB",
+    borderRadius: 12,
+    paddingVertical: 26,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+  },
+  emptyText: {
+    fontSize: 13,
+    color: "#6B7280",
+  },
+});

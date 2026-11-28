@@ -1,0 +1,195 @@
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { Image } from "expo-image";
+import { router } from "expo-router";
+import React from "react";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { useAppSelector } from "@/store/hooks";
+
+interface VendorHeaderBarProps {
+  pendingCount?: number;
+}
+
+export const VendorHeaderBar: React.FC<VendorHeaderBarProps> = ({
+  pendingCount = 0,
+}) => {
+  const { vendor } = useAppSelector((state) => state.vendorAuth);
+
+  const displayName = vendor
+    ? `${vendor.firstName}${vendor.lastName ? ` ${vendor.lastName}` : ""}`.trim()
+    : "Margarette";
+  const shortCode = vendor?.id
+    ? `#${vendor.id.replace(/-/g, "").slice(0, 6).toUpperCase()}`
+    : "#876567";
+  const tierLabel = vendor?.currentTier || "Bronze";
+  const initials = vendor
+    ? `${vendor.firstName?.[0] || ""}${vendor.lastName?.[0] || ""}`.toUpperCase() ||
+      "M"
+    : "M";
+
+  const handleOpenNotifications = () => {
+    Alert.alert(
+      "Notifications",
+      pendingCount > 0
+        ? `You have ${pendingCount} pending transaction request${pendingCount === 1 ? "" : "s"} awaiting review in Statement.`
+        : "You are all caught up. No unread alerts."
+    );
+  };
+
+  return (
+    <View style={styles.headerRow}>
+      <Pressable
+        style={styles.userLeft}
+        onPress={() => router.navigate("/(vendor)/profile")}
+      >
+        {vendor?.profilePhoto ? (
+          <Image
+            source={{ uri: vendor.profilePhoto }}
+            style={styles.avatarImage}
+            contentFit="cover"
+          />
+        ) : (
+          <View style={styles.avatarFallback}>
+            <Text style={styles.avatarInitials}>{initials}</Text>
+          </View>
+        )}
+
+        <View style={styles.userMeta}>
+          <Text style={styles.userName} numberOfLines={1}>
+            {displayName}
+          </Text>
+          <Text style={styles.userCode}>{shortCode}</Text>
+        </View>
+      </Pressable>
+
+      <View style={styles.rightActions}>
+        <Pressable
+          style={styles.tierPill}
+          onPress={() => router.navigate("/(vendor)/commission")}
+        >
+          <View style={styles.tierCoin}>
+            <MaterialCommunityIcons
+              name="star-four-points"
+              size={11}
+              color="#FFFFFF"
+            />
+          </View>
+          <Text style={styles.tierLabel} numberOfLines={1}>
+            {tierLabel}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          style={styles.bellButton}
+          onPress={handleOpenNotifications}
+          accessibilityRole="button"
+          accessibilityLabel="Notifications"
+        >
+          <Ionicons name="notifications-outline" size={20} color="#111827" />
+          {pendingCount > 0 ? <View style={styles.bellDot} /> : null}
+        </Pressable>
+      </View>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 6,
+    marginBottom: 14,
+    gap: 10,
+  },
+  userLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    flex: 1,
+    gap: 11,
+  },
+  avatarImage: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: "#FDE047",
+  },
+  avatarFallback: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: "#FACC15",
+    borderWidth: 2,
+    borderColor: "#FEF08A",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  avatarInitials: {
+    fontSize: 16,
+    fontWeight: "800",
+    color: "#1E1B4B",
+  },
+  userMeta: {
+    flex: 1,
+  },
+  userName: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#111827",
+  },
+  userCode: {
+    fontSize: 12.5,
+    fontWeight: "500",
+    color: "#9CA3AF",
+    marginTop: 1,
+  },
+  rightActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  tierPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FAFAFA",
+    borderWidth: 1,
+    borderColor: "#F1F5F9",
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    gap: 6,
+  },
+  tierCoin: {
+    width: 19,
+    height: 19,
+    borderRadius: 10,
+    backgroundColor: "#B46936",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  tierLabel: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#1F2937",
+    maxWidth: 88,
+  },
+  bellButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#F1F5F9",
+    justifyContent: "center",
+    alignItems: "center",
+    position: "relative",
+  },
+  bellDot: {
+    position: "absolute",
+    top: 9,
+    right: 10,
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: "#EF4444",
+  },
+});

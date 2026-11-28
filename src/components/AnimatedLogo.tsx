@@ -1,9 +1,9 @@
-import React from 'react';
-import { StyleSheet, View, StyleProp, ViewStyle } from 'react-native';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { useVideoPlayer, VideoView } from "expo-video";
+import React from "react";
+import { StyleProp, StyleSheet, View, ViewStyle } from "react-native";
 
 // Local Video Asset Path
-const videoSource = require('../../assets/Video/logo.mp4');
+const videoSource = require("../../assets/Video/logo.mp4");
 
 interface AnimatedLogoProps {
   style?: StyleProp<ViewStyle>;
@@ -38,11 +38,11 @@ export default AnimatedLogo;
 
 const styles = StyleSheet.create({
   container: {
-    justifyContent: 'center',
-    alignItems: 'center',
-    overflow: 'hidden',
+    justifyContent: "center",
+    alignItems: "center",
+    overflow: "hidden",
   },
   video: {
-    backgroundColor: 'transparent',
+    backgroundColor: "transparent",
   },
 });

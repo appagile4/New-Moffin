@@ -1,5 +1,24 @@
 import { Stack } from "expo-router";
+import { useEffect } from "react";
+import { Provider } from "react-redux";
+import { store } from "@/store";
+import { useAppDispatch } from "@/store/hooks";
+import { hydrateVendorSession } from "@/store/slices/vendorAuthSlice";
+
+function RootLayoutNav() {
+  const dispatch = useAppDispatch();
+
+  useEffect(() => {
+    void dispatch(hydrateVendorSession());
+  }, [dispatch]);
+
+  return <Stack screenOptions={{ headerShown: false }} />;
+}
 
 export default function RootLayout() {
-  return <Stack screenOptions={{ headerShown: false }} />;
+  return (
+    <Provider store={store}>
+      <RootLayoutNav />
+    </Provider>
+  );
 }

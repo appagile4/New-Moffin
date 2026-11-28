@@ -1,0 +1,13 @@
+import { configureStore } from "@reduxjs/toolkit";
+import vendorAuthReducer from "./slices/vendorAuthSlice";
+import vendorWalletReducer from "./slices/vendorWalletSlice";
+
+export const store = configureStore({
+  reducer: {
+    vendorAuth: vendorAuthReducer,
+    vendorWallet: vendorWalletReducer,
+  },
+});
+
+export type RootState = ReturnType<typeof store.getState>;
+export type AppDispatch = typeof store.dispatch;
