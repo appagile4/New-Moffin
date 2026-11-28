@@ -6,21 +6,29 @@ export interface CloudinaryUploadResult {
   public_id: string;
 }
 
-export const uploadBufferToCloudinary = (
+export const uploadAssetToCloudinary = (
   fileBuffer: Buffer,
-  folder = "moffin_vendors/profile_photos"
+  folder: string,
+  mimetype?: string | null
 ): Promise<CloudinaryUploadResult> => {
+  const isPdf = (mimetype || "").toLowerCase().includes("pdf");
+
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
-      {
-        folder,
-        resource_type: "image",
-        format: "jpg",
-        transformation: [
-          { width: 600, height: 600, crop: "limit" },
-          { quality: "auto" },
-        ],
-      },
+      isPdf
+        ? {
+            folder,
+            resource_type: "auto",
+          }
+        : {
+            folder,
+            resource_type: "image",
+            format: "jpg",
+            transformation: [
+              { width: 600, height: 600, crop: "limit" },
+              { quality: "auto" },
+            ],
+          },
       (error, result) => {
         if (error || !result?.secure_url || !result.public_id) {
           return reject(
@@ -37,6 +45,13 @@ export const uploadBufferToCloudinary = (
   });
 };
 
+export const uploadBufferToCloudinary = (
+  fileBuffer: Buffer,
+  folder = "moffin_vendors/profile_photos"
+): Promise<CloudinaryUploadResult> => {
+  return uploadAssetToCloudinary(fileBuffer, folder);
+};
+
 export const extractCloudinaryPublicId = (
   imageUrl?: string | null
 ): string | null => {
@@ -46,10 +61,16 @@ export const extractCloudinaryPublicId = (
     if (!parsed.hostname.includes("cloudinary.com")) {
       return null;
     }
-    const marker = `/${env.cloudinaryCloudName}/image/upload/`;
-    const idx = parsed.pathname.indexOf(marker);
-    if (idx === -1) return null;
+    const imageMarker = `/${env.cloudinaryCloudName}/image/upload/`;
+    const rawMarker = `/${env.cloudinaryCloudName}/raw/upload/`;
+    const marker = parsed.pathname.includes(imageMarker)
+      ? imageMarker
+      : parsed.pathname.includes(rawMarker)
+        ? rawMarker
+        : null;
+    if (!marker) return null;
 
+    const idx = parsed.pathname.indexOf(marker);
     let remainder = parsed.pathname.slice(idx + marker.length);
     remainder = remainder.replace(/^v\d+\//, "");
     const lastDot = remainder.lastIndexOf(".");
@@ -69,6 +90,6 @@ export const destroyCloudinaryAsset = async (
   try {
     await cloudinary.uploader.destroy(publicId, { resource_type: "image" });
   } catch {
-    // Best-effort cleanup for replaced/rolled-back profile photos.
+    // Best-effort cleanup for replaced/rolled-back uploaded assets.
   }
 };

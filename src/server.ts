@@ -8,6 +8,11 @@ import {
 } from "./config/database.js";
 import { env } from "./config/env.js";
 import { getSupabaseStatus } from "./config/supabase.js";
+import {
+  startMonthlyTierScheduler,
+  stopMonthlyTierScheduler,
+} from "./jobs/monthlyTierReset.job.js";
+import { seedDefaultTiers } from "./services/tier.service.js";
 
 let server: Server | null = null;
 let isShuttingDown = false;
@@ -19,6 +24,7 @@ const shutdown = async (signal: string, exitCode = 0): Promise<void> => {
   console.log(`\nReceived ${signal}. Starting graceful shutdown...`);
 
   try {
+    stopMonthlyTierScheduler();
     if (server && server.listening) {
       await new Promise<void>((resolve, reject) => {
         server?.close((err) => {
@@ -59,6 +65,9 @@ const startServer = async (): Promise<void> => {
   try {
     await verifyDatabaseConnection();
     console.log("PostgreSQL connectivity verified via Prisma.");
+
+    await seedDefaultTiers();
+    startMonthlyTierScheduler();
 
     const supabaseStatus = getSupabaseStatus();
     const cloudinaryStatus = getCloudinaryStatus();

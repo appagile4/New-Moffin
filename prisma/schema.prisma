@@ -19,6 +19,99 @@ enum CommissionMode {
   MANUAL
 }
 
+enum VendorDocumentStatus {
+  pending
+  approved
+  rejected
+}
+
+enum WalletTransactionType {
+  CREDIT_TOPUP
+  DEBIT_CLIENT_TRANSACTION
+  COMMISSION_CREDIT
+  WITHDRAWAL
+  ADJUSTMENT
+}
+
+enum WalletReferenceType {
+  TopUpRequest
+  PaymentConfirmation
+  ClientTransaction
+  Withdrawal
+  ManualAdjustment
+}
+
+enum PaymentMethodType {
+  bank
+  wallet
+  both
+}
+
+enum DestinationType {
+  bank
+  wallet
+}
+
+enum TopUpRequestStatus {
+  PENDING_ADMIN_RESPONSE
+  AWAITING_PAYMENT
+  PAYMENT_SUBMITTED
+  COMPLETED
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum PaymentConfirmationStatus {
+  PAYMENT_SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+enum VendorWithdrawalStatus {
+  PENDING_ADMIN_PAYMENT
+  PAYMENT_SENT_BY_ADMIN
+  APPROVED
+  REJECTED
+}
+
+enum ClientTransactionStatus {
+  PENDING
+  ASSIGNED
+  ALLOCATED
+  PAYMENT_PENDING
+  PAYMENT_SUBMITTED
+  AWAITING_VENDOR_VERIFICATION
+  VERIFICATION
+  APPROVED
+  REJECTED
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+enum ClientAllocationStatus {
+  PENDING
+  ASSIGNED
+  ALLOCATED
+  PAYMENT_SUBMITTED
+  AWAITING_VENDOR_VERIFICATION
+  APPROVED
+  REJECTED
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+enum AuditActorRole {
+  super_admin
+  admin
+  staff
+  vendor
+  client
+  system
+}
+
 model Vendor {
   id                      String                   @id @default(uuid()) @db.Uuid
   firstName               String                   @map("first_name")
@@ -46,12 +139,478 @@ model Vendor {
   otpExpiresAt            DateTime?                @map("otp_expires_at")
   otpAttempts             Int                      @default(0) @map("otp_attempts")
   otpLastSentAt           DateTime?                @map("otp_last_sent_at")
+  currentTierId           String?                  @map("current_tier_id") @db.Uuid
   currentTier             String                   @default("Bronze V") @map("current_tier")
+  currentTierName         String                   @default("Bronze V") @map("current_tier_name")
+  currentTierDisplayName  String                   @default("Bronze V") @map("current_tier_display_name")
   commissionMode          CommissionMode           @default(AUTO) @map("commission_mode")
+  manualCommissionRate    Float?                   @map("manual_commission_rate")
+  manualCommissionReason  String?                  @map("manual_commission_reason")
   effectiveCommissionRate Float                    @default(1.0) @map("effective_commission_rate")
   createdAt               DateTime                 @default(now()) @map("created_at")
   updatedAt               DateTime                 @updatedAt @map("updated_at")
 
+  tier                 VendorTier?            @relation("VendorCurrentTier", fields: [currentTierId], references: [id], onDelete: SetNull)
+  bankAccounts         VendorBankAccount[]
+  wallets              VendorPaymentWallet[]
+  documents            VendorDocument[]
+  financialWallet      VendorWallet?
+  walletTransactions   WalletTransaction[]
+  monthlyTiers         VendorMonthlyTier[]
+  tierMovements        TierMovementLog[]
+  topUpRequests        TopUpRequest[]
+  paymentConfirmations PaymentConfirmation[]
+  fcfsQueue            FcfsQueue?
+  clientTransactions   ClientTransaction[]
+  withdrawals          VendorWithdrawal[]
+
   @@index([verificationStatus, isActive])
   @@map("vendors")
+}
+
+model VendorBankAccount {
+  id                String   @id @default(uuid()) @db.Uuid
+  vendorId          String   @map("vendor_id") @db.Uuid
+  accountNumber     String   @map("account_number")
+  ifscCode          String   @map("ifsc_code")
+  bankName          String   @map("bank_name")
+  accountHolderName String   @map("account_holder_name")
+  branchName        String   @map("branch_name")
+  isDefault         Boolean  @default(false) @map("is_default")
+  isActive          Boolean  @default(true) @map("is_active")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, isActive])
+  @@map("vendor_bank_accounts")
+}
+
+model VendorPaymentWallet {
+  id         String   @id @default(uuid()) @db.Uuid
+  vendorId   String   @map("vendor_id") @db.Uuid
+  walletName String   @map("wallet_name")
+  walletId   String   @map("wallet_id")
+  qrCode     String?  @map("qr_code")
+  isDefault  Boolean  @default(false) @map("is_default")
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, isActive])
+  @@map("vendor_payment_wallets")
+}
+
+model VendorDocument {
+  id           String               @id @default(uuid()) @db.Uuid
+  vendorId     String               @map("vendor_id") @db.Uuid
+  documentType String               @map("document_type")
+  title        String
+  fileUrl      String               @map("file_url")
+  publicId     String?              @map("public_id")
+  status       VendorDocumentStatus @default(pending)
+  notes        String?
+  reviewedAt   DateTime?            @map("reviewed_at")
+  reviewedBy   String?              @map("reviewed_by")
+  createdAt    DateTime             @default(now()) @map("created_at")
+  updatedAt    DateTime             @updatedAt @map("updated_at")
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, status])
+  @@map("vendor_documents")
+}
+
+model VendorWallet {
+  id                    String   @id @default(uuid()) @db.Uuid
+  vendorId              String   @unique @map("vendor_id") @db.Uuid
+  balance               Float    @default(0)
+  lockedBalance         Float    @default(0) @map("locked_balance")
+  totalDeposited        Float    @default(0) @map("total_deposited")
+  totalWithdrawn        Float    @default(0) @map("total_withdrawn")
+  totalCommissionEarned Float    @default(0) @map("total_commission_earned")
+  commissionBalance     Float    @default(0) @map("commission_balance")
+  totalClientTransacted Float    @default(0) @map("total_client_transacted")
+  currency              String   @default("INR")
+  isActive              Boolean  @default(true) @map("is_active")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  vendor       Vendor              @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  transactions WalletTransaction[]
+
+  @@index([isActive])
+  @@map("vendor_wallets")
+}
+
+model WalletTransaction {
+  id                String                @id @default(uuid()) @db.Uuid
+  transactionNumber String                @unique @map("transaction_number")
+  vendorId          String                @map("vendor_id") @db.Uuid
+  walletId          String                @map("wallet_id") @db.Uuid
+  transactionType   WalletTransactionType @map("transaction_type")
+  amount            Float
+  balanceBefore     Float                 @map("balance_before")
+  balanceAfter      Float                 @map("balance_after")
+  referenceType     WalletReferenceType   @map("reference_type")
+  referenceId       String                @map("reference_id")
+  description       String?
+  createdBy         String                @default("system") @map("created_by")
+  createdAt         DateTime              @default(now()) @map("created_at")
+  updatedAt         DateTime              @updatedAt @map("updated_at")
+
+  vendor Vendor       @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  wallet VendorWallet @relation(fields: [walletId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, createdAt])
+  @@index([walletId])
+  @@index([transactionType])
+  @@index([referenceType, referenceId])
+  @@map("wallet_transactions")
+}
+
+model VendorTier {
+  id             String   @id @default(uuid()) @db.Uuid
+  name           String
+  divisionGroup  String   @map("division_group")
+  level          String?
+  displayName    String   @unique @map("display_name")
+  minTopUp       Float    @default(0) @map("min_top_up")
+  maxTopUp       Float    @map("max_top_up")
+  commissionRate Float    @default(1.0) @map("commission_rate")
+  orderPriority  Int      @default(1) @map("order_priority")
+  icon           String?
+  description    String?
+  isActive       Boolean  @default(true) @map("is_active")
+  createdBy      String?  @map("created_by")
+  updatedBy      String?  @map("updated_by")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  vendors             Vendor[]            @relation("VendorCurrentTier")
+  monthlyCurrentTiers VendorMonthlyTier[] @relation("MonthlyCurrentTier")
+  monthlyNextTiers    VendorMonthlyTier[] @relation("MonthlyNextTier")
+  previousMovements   TierMovementLog[]   @relation("TierMovementPreviousTier")
+  nextMovements       TierMovementLog[]   @relation("TierMovementNewTier")
+
+  @@index([divisionGroup])
+  @@index([orderPriority])
+  @@index([isActive])
+  @@index([minTopUp, maxTopUp])
+  @@map("vendor_tiers")
+}
+
+model VendorMonthlyTier {
+  id                         String         @id @default(uuid()) @db.Uuid
+  vendorId                   String         @map("vendor_id") @db.Uuid
+  year                       Int
+  month                      Int
+  monthLabel                 String?        @map("month_label")
+  totalTopUp                 Float          @default(0) @map("total_top_up")
+  currentTierId              String?        @map("current_tier_id") @db.Uuid
+  currentTierName            String         @default("Bronze V") @map("current_tier_name")
+  currentTierDisplayName     String         @default("Bronze V") @map("current_tier_display_name")
+  commissionMode             CommissionMode @default(AUTO) @map("commission_mode")
+  manualCommissionRate       Float?         @map("manual_commission_rate")
+  manualCommissionReason     String?        @map("manual_commission_reason")
+  manualCommissionAssignedBy String?        @map("manual_commission_assigned_by")
+  manualCommissionAssignedAt DateTime?      @map("manual_commission_assigned_at")
+  effectiveCommissionRate    Float          @default(1.0) @map("effective_commission_rate")
+  nextTierId                 String?        @map("next_tier_id") @db.Uuid
+  nextTierName               String?        @map("next_tier_name")
+  amountToNextTier           Float          @default(0) @map("amount_to_next_tier")
+  progressPercentage         Float          @default(0) @map("progress_percentage")
+  isClosed                   Boolean        @default(false) @map("is_closed")
+  startedAt                  DateTime       @default(now()) @map("started_at")
+  lastUpdatedAt              DateTime       @default(now()) @map("last_updated_at")
+  closedAt                   DateTime?      @map("closed_at")
+  createdAt                  DateTime       @default(now()) @map("created_at")
+  updatedAt                  DateTime       @updatedAt @map("updated_at")
+
+  vendor      Vendor      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  currentTier VendorTier? @relation("MonthlyCurrentTier", fields: [currentTierId], references: [id], onDelete: SetNull)
+  nextTier    VendorTier? @relation("MonthlyNextTier", fields: [nextTierId], references: [id], onDelete: SetNull)
+
+  @@unique([vendorId, year, month])
+  @@index([vendorId])
+  @@index([commissionMode])
+  @@index([isClosed])
+  @@index([year, month, totalTopUp])
+  @@map("vendor_monthly_tiers")
+}
+
+model TierMovementLog {
+  id                  String   @id @default(uuid()) @db.Uuid
+  vendorId            String   @map("vendor_id") @db.Uuid
+  year                Int
+  month               Int
+  previousTierId      String?  @map("previous_tier_id") @db.Uuid
+  previousTierName    String   @default("None") @map("previous_tier_name")
+  newTierId           String   @map("new_tier_id") @db.Uuid
+  newTierName         String   @map("new_tier_name")
+  topUpAmountAtChange Float    @default(0) @map("top_up_amount_at_change")
+  totalMonthlyTopUp   Float    @default(0) @map("total_monthly_top_up")
+  previousCommission  Float    @default(0) @map("previous_commission")
+  newCommission       Float    @default(0) @map("new_commission")
+  changedAt           DateTime @default(now()) @map("changed_at")
+  reason              String   @default("Top-up volume threshold reached")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  vendor       Vendor      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  previousTier VendorTier? @relation("TierMovementPreviousTier", fields: [previousTierId], references: [id], onDelete: SetNull)
+  newTier      VendorTier  @relation("TierMovementNewTier", fields: [newTierId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, changedAt])
+  @@index([year, month, changedAt])
+  @@map("tier_movement_logs")
+}
+
+model PaymentDestination {
+  id                String          @id @default(uuid()) @db.Uuid
+  type              DestinationType
+  name              String
+  bankName          String?         @map("bank_name")
+  accountNumber     String?         @map("account_number")
+  branchName        String?         @map("branch_name")
+  ifscCode          String?         @map("ifsc_code")
+  accountHolderName String?         @map("account_holder_name")
+  walletName        String?         @map("wallet_name")
+  walletId          String?         @map("wallet_id")
+  qrCode            String?         @map("qr_code")
+  minAmount         Float           @default(100) @map("min_amount")
+  maxAmount         Float           @default(5000000) @map("max_amount")
+  dailyLimit        Float           @default(10000000) @map("daily_limit")
+  todayCollected    Float           @default(0) @map("today_collected")
+  instructions      String?
+  countryName       String?         @map("country_name")
+  countryIso        String?         @map("country_iso")
+  countryCode       String?         @map("country_code")
+  dialCodeDisplay   String?         @map("dial_code_display")
+  sourceTag         String          @default("manual") @map("source_tag")
+  isActive          Boolean         @default(true) @map("is_active")
+  createdBy         String?         @map("created_by")
+  updatedBy         String?         @map("updated_by")
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  confirmations PaymentConfirmation[]
+
+  @@index([countryName])
+  @@index([countryIso, type, isActive])
+  @@index([countryCode, type, isActive])
+  @@index([type, isActive])
+  @@map("payment_destinations")
+}
+
+model TopUpRequest {
+  id                            String             @id @default(uuid()) @db.Uuid
+  topUpId                       String             @unique @map("top_up_id")
+  vendorId                      String             @map("vendor_id") @db.Uuid
+  requestedAmount               Float              @map("requested_amount")
+  preferredPaymentMethod        PaymentMethodType  @default(bank) @map("preferred_payment_method")
+  selectedBankAccountId         String?            @map("selected_bank_account_id") @db.Uuid
+  selectedBankAccountIds        Json               @default("[]") @map("selected_bank_account_ids")
+  selectedWalletId              String?            @map("selected_wallet_id") @db.Uuid
+  selectedWalletIds             Json               @default("[]") @map("selected_wallet_ids")
+  vendorBankDetails             Json               @default("[]") @map("vendor_bank_details")
+  vendorWalletDetails           Json               @default("[]") @map("vendor_wallet_details")
+  countryName                   String?            @map("country_name")
+  countryIso                    String?            @map("country_iso")
+  countryCode                   String?            @map("country_code")
+  requestedDestinationIds       Json               @default("[]") @map("requested_destination_ids")
+  requestedDestinationsSnapshot Json               @default("[]") @map("requested_destinations_snapshot")
+  notes                         String?
+  status                        TopUpRequestStatus @default(PENDING_ADMIN_RESPONSE)
+  adminResponse                 Json?              @map("admin_response")
+  paymentConfirmationId         String?            @map("payment_confirmation_id") @db.Uuid
+  createdAt                     DateTime           @default(now()) @map("created_at")
+  updatedAt                     DateTime           @updatedAt @map("updated_at")
+
+  vendor        Vendor                @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  confirmations PaymentConfirmation[]
+
+  @@index([vendorId, status])
+  @@index([countryIso])
+  @@index([status])
+  @@index([createdAt])
+  @@map("top_up_requests")
+}
+
+model PaymentConfirmation {
+  id                   String                    @id @default(uuid()) @db.Uuid
+  confirmationId       String                    @unique @map("confirmation_id")
+  topUpRequestId       String                    @map("top_up_request_id") @db.Uuid
+  vendorId             String                    @map("vendor_id") @db.Uuid
+  amountPaid           Float                     @map("amount_paid")
+  paymentDestinationId String                    @map("payment_destination_id") @db.Uuid
+  paymentMethod        DestinationType           @map("payment_method")
+  transactionId        String                    @unique @map("transaction_id")
+  transactionDate      DateTime                  @default(now()) @map("transaction_date")
+  paymentProof         String                    @map("payment_proof")
+  note                 String?
+  status               PaymentConfirmationStatus @default(PAYMENT_SUBMITTED)
+  verifiedBy           String?                   @map("verified_by")
+  verifiedAt           DateTime?                 @map("verified_at")
+  rejectionReason      String?                   @map("rejection_reason")
+  createdAt            DateTime                  @default(now()) @map("created_at")
+  updatedAt            DateTime                  @updatedAt @map("updated_at")
+
+  topUpRequest TopUpRequest       @relation(fields: [topUpRequestId], references: [id], onDelete: Cascade)
+  vendor       Vendor             @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  destination  PaymentDestination @relation(fields: [paymentDestinationId], references: [id], onDelete: Restrict)
+
+  @@index([topUpRequestId])
+  @@index([vendorId, status])
+  @@index([status])
+  @@map("payment_confirmations")
+}
+
+model FcfsQueue {
+  id                         String    @id @default(uuid()) @db.Uuid
+  vendorId                   String    @unique @map("vendor_id") @db.Uuid
+  priorityPosition           Int       @map("priority_position")
+  isActive                   Boolean   @default(true) @map("is_active")
+  lastAllocatedAt            DateTime? @map("last_allocated_at")
+  consecutiveSkips           Int       @default(0) @map("consecutive_skips")
+  totalAllocatedTransactions Int       @default(0) @map("total_allocated_transactions")
+  totalAllocatedVolume       Float     @default(0) @map("total_allocated_volume")
+  createdAt                  DateTime  @default(now()) @map("created_at")
+  updatedAt                  DateTime  @updatedAt @map("updated_at")
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([priorityPosition, isActive])
+  @@map("fcfs_queues")
+}
+
+model VendorWithdrawal {
+  id                  String                 @id @default(uuid()) @db.Uuid
+  withdrawalId        String                 @unique @map("withdrawal_id")
+  vendorId            String                 @map("vendor_id") @db.Uuid
+  amount              Float
+  destinationType     DestinationType        @map("destination_type")
+  isManualDestination Boolean                @default(false) @map("is_manual_destination")
+  selectedAccountId   String?                @map("selected_account_id") @db.Uuid
+  destinationDetails  Json                   @default("{}") @map("destination_details")
+  notes               String?
+  status              VendorWithdrawalStatus @default(PENDING_ADMIN_PAYMENT)
+  adminPaymentDetails Json?                  @map("admin_payment_details")
+  vendorConfirmation  Json?                  @map("vendor_confirmation")
+  financialSettlement Json?                  @map("financial_settlement")
+  createdAt           DateTime               @default(now()) @map("created_at")
+  updatedAt           DateTime               @updatedAt @map("updated_at")
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, createdAt])
+  @@index([status, createdAt])
+  @@map("vendor_withdrawals")
+}
+
+model ClientAccount {
+  id        String   @id @default(uuid()) @db.Uuid
+  firstName String   @map("first_name")
+  lastName  String   @map("last_name")
+  email     String   @unique
+  mobile    String   @unique
+  balance   Float    @default(0)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  transactions       ClientTransaction[]
+  walletTransactions ClientWalletTransaction[]
+
+  @@map("clients")
+}
+
+model ClientTransaction {
+  id                    String                  @id @default(uuid()) @db.Uuid
+  transactionId         String                  @unique @map("transaction_id")
+  clientId              String                  @map("client_id") @db.Uuid
+  vendorId              String?                 @map("vendor_id") @db.Uuid
+  requestedAmount       Float                   @map("requested_amount")
+  allocatedAmount       Float                   @default(0) @map("allocated_amount")
+  submittedAmount       Float                   @default(0) @map("submitted_amount")
+  approvedAmount        Float                   @default(0) @map("approved_amount")
+  paymentMethod         PaymentMethodType       @default(wallet) @map("payment_method")
+  status                ClientTransactionStatus @default(ASSIGNED)
+  allocationStatus      ClientAllocationStatus  @default(ASSIGNED) @map("allocation_status")
+  paymentDetails        Json?                   @map("payment_details")
+  externalTransactionId String?                 @map("external_transaction_id")
+  submittedWalletId     String?                 @map("submitted_wallet_id")
+  submittedBankId       String?                 @map("submitted_bank_id")
+  submittedAt           DateTime?               @map("submitted_at")
+  approvedAt            DateTime?               @map("approved_at")
+  approvedBy            String?                 @map("approved_by") @db.Uuid
+  rejectedAt            DateTime?               @map("rejected_at")
+  rejectedBy            String?                 @map("rejected_by") @db.Uuid
+  rejectionReason       String?                 @map("rejection_reason")
+  financialSettlement   Json?                   @map("financial_settlement")
+  vendorBalanceBefore   Float?                  @map("vendor_balance_before")
+  vendorBalanceAfter    Float?                  @map("vendor_balance_after")
+  tierAtTransaction     String?                 @map("tier_at_transaction")
+  commissionPercentage  Float                   @default(0) @map("commission_percentage")
+  commissionAmount      Float                   @default(0) @map("commission_amount")
+  priorityPosition      Int?                    @map("priority_position")
+  clientReference       String?                 @map("client_reference")
+  idempotencyKey        String?                 @map("idempotency_key")
+  ipAddress             String?                 @map("ip_address")
+  allocationTimestamp   DateTime?               @map("allocation_timestamp")
+  createdAt             DateTime                @default(now()) @map("created_at")
+  updatedAt             DateTime                @updatedAt @map("updated_at")
+
+  client             ClientAccount             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  vendor             Vendor?                   @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  walletTransactions ClientWalletTransaction[]
+
+  @@index([vendorId, status])
+  @@index([clientId, status])
+  @@index([externalTransactionId])
+  @@index([idempotencyKey])
+  @@map("client_transactions")
+}
+
+model ClientWalletTransaction {
+  id                String   @id @default(uuid()) @db.Uuid
+  transactionNumber String   @unique @map("transaction_number")
+  clientId          String   @map("client_id") @db.Uuid
+  clientTxId        String?  @map("client_tx_id") @db.Uuid
+  transactionType   String   @map("transaction_type")
+  amount            Float
+  balanceBefore     Float    @map("balance_before")
+  balanceAfter      Float    @map("balance_after")
+  description       String?
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  client   ClientAccount      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientTx ClientTransaction? @relation(fields: [clientTxId], references: [id], onDelete: SetNull)
+
+  @@index([clientId, createdAt])
+  @@map("client_wallet_transactions")
+}
+
+model AuditLog {
+  id         String         @id @default(uuid()) @db.Uuid
+  actor      String
+  actorRole  AuditActorRole @default(system) @map("actor_role")
+  action     String
+  targetType String         @map("target_type")
+  targetId   String         @map("target_id")
+  metadata   Json           @default("{}")
+  ipAddress  String?        @map("ip_address")
+  timestamp  DateTime       @default(now())
+  createdAt  DateTime       @default(now()) @map("created_at")
+  updatedAt  DateTime       @updatedAt @map("updated_at")
+
+  @@index([actorRole])
+  @@index([action])
+  @@index([targetType, targetId])
+  @@index([timestamp])
+  @@map("audit_logs")
 }

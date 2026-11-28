@@ -2,7 +2,7 @@ import type { RequestHandler } from "express";
 import multer from "multer";
 import { AppError } from "./errorHandler.js";
 
-const ALLOWED_MIME_TYPES = new Set([
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
   "image/jpeg",
   "image/jpg",
   "image/pjpeg",
@@ -16,47 +16,77 @@ const ALLOWED_MIME_TYPES = new Set([
   "image/avif",
 ]);
 
-const ALLOWED_EXTENSION_REGEX = /\.(jpe?g|png|webp|heic|heif|gif|avif)$/i;
+const ALLOWED_IMAGE_EXTENSION_REGEX = /\.(jpe?g|png|webp|heic|heif|gif|avif)$/i;
+const ALLOWED_DOCUMENT_EXTENSION_REGEX =
+  /\.(jpe?g|png|webp|heic|heif|gif|avif|pdf)$/i;
 
-const isSupportedImageFile = (file: Express.Multer.File): boolean => {
+const isSupportedUploadFile = (
+  file: Express.Multer.File,
+  allowPdf: boolean
+): boolean => {
   const mime = (file.mimetype || "").split(";")[0].trim().toLowerCase();
-  if (ALLOWED_MIME_TYPES.has(mime)) {
+  if (ALLOWED_IMAGE_MIME_TYPES.has(mime)) {
     return true;
   }
-  if (mime === "application/octet-stream" || mime === "image" || mime === "image/*") {
-    return ALLOWED_EXTENSION_REGEX.test(file.originalname || "");
+  if (allowPdf && mime === "application/pdf") {
+    return true;
+  }
+  if (
+    mime === "application/octet-stream" ||
+    mime === "image" ||
+    mime === "image/*"
+  ) {
+    const extRegex = allowPdf
+      ? ALLOWED_DOCUMENT_EXTENSION_REGEX
+      : ALLOWED_IMAGE_EXTENSION_REGEX;
+    return extRegex.test(file.originalname || "");
   }
   return false;
 };
 
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: {
-    fileSize: 10 * 1024 * 1024,
-  },
-  fileFilter: (_req, file, cb) => {
-    if (isSupportedImageFile(file)) {
-      cb(null, true);
-      return;
-    }
-    cb(
-      new AppError(
-        "Only JPEG, PNG, WEBP, HEIC, HEIF, GIF, and AVIF image files are allowed",
-        400
-      )
-    );
-  },
-});
-
-export const uploadOptionalProfilePhoto: RequestHandler = (req, res, next) => {
-  const middleware = upload.single("profilePhoto");
-  middleware(req, res, (err) => {
-    if (err instanceof multer.MulterError) {
-      return next(new AppError(err.message, 400));
-    }
-    if (err) {
-      return next(err);
-    }
-    next();
+const createOptionalUploadMiddleware = (
+  fieldName: string,
+  allowPdf = false
+): RequestHandler => {
+  const uploader = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+      fileSize: 10 * 1024 * 1024,
+    },
+    fileFilter: (_req, file, cb) => {
+      if (isSupportedUploadFile(file, allowPdf)) {
+        cb(null, true);
+        return;
+      }
+      cb(
+        new AppError(
+          allowPdf
+            ? "Only JPEG, PNG, WEBP, HEIC, HEIF, GIF, AVIF, and PDF files are allowed"
+            : "Only JPEG, PNG, WEBP, HEIC, HEIF, GIF, and AVIF image files are allowed",
+          400
+        )
+      );
+    },
   });
+
+  return (req, res, next) => {
+    uploader.single(fieldName)(req, res, (err) => {
+      if (err instanceof multer.MulterError) {
+        return next(new AppError(err.message, 400));
+      }
+      if (err) {
+        return next(err);
+      }
+      next();
+    });
+  };
 };
+
+export const uploadOptionalProfilePhoto =
+  createOptionalUploadMiddleware("profilePhoto", false);
+export const uploadOptionalWalletQr =
+  createOptionalUploadMiddleware("qrCode", false);
+export const uploadOptionalPaymentProof =
+  createOptionalUploadMiddleware("paymentProof", true);
+export const uploadOptionalVendorDocument =
+  createOptionalUploadMiddleware("document", true);

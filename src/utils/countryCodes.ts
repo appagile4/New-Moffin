@@ -14,7 +14,7 @@ export interface FormattedPhone {
   country: CountryEntry;
 }
 
-const isoToFlag = (iso2: string): string => {
+export const isoToFlag = (iso2: string): string => {
   if (!iso2 || iso2.length !== 2) return "🌐";
   return String.fromCodePoint(
     ...iso2
@@ -425,6 +425,127 @@ export const resolvePhoneWithCountry = ({
     localDigits,
     country: activeCountry,
   };
+};
+
+export const TIMEZONE_TO_COUNTRY: Record<string, string> = {
+  "Asia/Kolkata": "IN",
+  "Asia/Calcutta": "IN",
+  "Asia/Dubai": "AE",
+  "Asia/Muscat": "OM",
+  "Asia/Riyadh": "SA",
+  "Asia/Qatar": "QA",
+  "Asia/Kuwait": "KW",
+  "Asia/Bahrain": "BH",
+  "Asia/Singapore": "SG",
+  "Asia/Kuala_Lumpur": "MY",
+  "Asia/Bangkok": "TH",
+  "Asia/Jakarta": "ID",
+  "Asia/Manila": "PH",
+  "Asia/Ho_Chi_Minh": "VN",
+  "Asia/Saigon": "VN",
+  "Asia/Tokyo": "JP",
+  "Asia/Seoul": "KR",
+  "Asia/Shanghai": "CN",
+  "Asia/Hong_Kong": "HK",
+  "Asia/Taipei": "TW",
+  "Asia/Dhaka": "BD",
+  "Asia/Karachi": "PK",
+  "Asia/Kathmandu": "NP",
+  "Asia/Colombo": "LK",
+  "Asia/Tehran": "IR",
+  "Asia/Baghdad": "IQ",
+  "Asia/Jerusalem": "IL",
+  "Asia/Tel_Aviv": "IL",
+  "Asia/Amman": "JO",
+  "Asia/Beirut": "LB",
+  "Asia/Almaty": "KZ",
+  "Asia/Tashkent": "UZ",
+  "Europe/London": "GB",
+  "Europe/Dublin": "IE",
+  "Europe/Paris": "FR",
+  "Europe/Berlin": "DE",
+  "Europe/Madrid": "ES",
+  "Europe/Rome": "IT",
+  "Europe/Amsterdam": "NL",
+  "Europe/Brussels": "BE",
+  "Europe/Zurich": "CH",
+  "Europe/Vienna": "AT",
+  "Europe/Stockholm": "SE",
+  "Europe/Oslo": "NO",
+  "Europe/Copenhagen": "DK",
+  "Europe/Helsinki": "FI",
+  "Europe/Warsaw": "PL",
+  "Europe/Prague": "CZ",
+  "Europe/Athens": "GR",
+  "Europe/Lisbon": "PT",
+  "Europe/Bucharest": "RO",
+  "Europe/Budapest": "HU",
+  "Europe/Kiev": "UA",
+  "Europe/Kyiv": "UA",
+  "Europe/Moscow": "RU",
+  "Europe/Istanbul": "TR",
+  "Asia/Istanbul": "TR",
+  "America/New_York": "US",
+  "America/Chicago": "US",
+  "America/Denver": "US",
+  "America/Los_Angeles": "US",
+  "America/Phoenix": "US",
+  "America/Anchorage": "US",
+  "Pacific/Honolulu": "US",
+  "America/Toronto": "CA",
+  "America/Vancouver": "CA",
+  "America/Edmonton": "CA",
+  "America/Winnipeg": "CA",
+  "America/Halifax": "CA",
+  "America/Mexico_City": "MX",
+  "America/Sao_Paulo": "BR",
+  "America/Argentina/Buenos_Aires": "AR",
+  "America/Bogota": "CO",
+  "America/Lima": "PE",
+  "America/Santiago": "CL",
+  "Africa/Cairo": "EG",
+  "Africa/Johannesburg": "ZA",
+  "Africa/Lagos": "NG",
+  "Africa/Nairobi": "KE",
+  "Africa/Casablanca": "MA",
+  "Africa/Accra": "GH",
+  "Australia/Sydney": "AU",
+  "Australia/Melbourne": "AU",
+  "Australia/Brisbane": "AU",
+  "Australia/Perth": "AU",
+  "Australia/Adelaide": "AU",
+  "Pacific/Auckland": "NZ",
+};
+
+export const findCountryByTimezone = (
+  timezone?: string | null
+): CountryEntry | null => {
+  if (!timezone || typeof timezone !== "string") return null;
+  const iso = TIMEZONE_TO_COUNTRY[timezone.trim()];
+  return iso ? findCountryByIso(iso) : null;
+};
+
+export const resolveVendorCountry = (
+  vendor?: {
+    countryIso?: string | null;
+    countryCode?: string | null;
+    mobileNumber?: string | null;
+  } | null
+): CountryEntry => {
+  if (!vendor) return DEFAULT_COUNTRY;
+  if (vendor.countryIso) {
+    const byIso = findCountryByIso(vendor.countryIso);
+    if (byIso) return byIso;
+  }
+  if (vendor.countryCode) {
+    const byDial = findCountryByDialCode(vendor.countryCode);
+    if (byDial) return byDial;
+  }
+  if (vendor.mobileNumber) {
+    const byPhone = findCountryFromPhone(vendor.mobileNumber);
+    if (byPhone) return byPhone;
+  }
+  return DEFAULT_COUNTRY;
 };
 
 export const searchCountries = (search?: string | null): CountryEntry[] => {
