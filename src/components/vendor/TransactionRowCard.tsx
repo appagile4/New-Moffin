@@ -64,6 +64,7 @@ export const TransactionRowCard: React.FC<TransactionRowCardProps> = ({
   const typeVisual = TYPE_ICON_STYLES[transaction.type];
   const isInflow =
     transaction.type === "topup" || transaction.type === "deposit";
+  const isApproved = transaction.status === "approved";
   const showPendingButtons =
     showApprovalActions &&
     transaction.status === "pending" &&
@@ -73,6 +74,21 @@ export const TransactionRowCard: React.FC<TransactionRowCardProps> = ({
     transaction.amountInr,
     currency
   );
+  const amountPrefix = isInflow
+    ? isApproved
+      ? "+ "
+      : ""
+    : isApproved
+      ? "- "
+      : "";
+  const amountToneStyle =
+    transaction.status === "pending"
+      ? styles.pendingText
+      : transaction.status === "rejected"
+        ? styles.outflowText
+        : isInflow
+          ? styles.inflowText
+          : styles.outflowText;
 
   return (
     <View style={styles.card}>
@@ -114,13 +130,8 @@ export const TransactionRowCard: React.FC<TransactionRowCardProps> = ({
 
         <View style={styles.rightSection}>
           <View style={styles.amountDateCol}>
-            <Text
-              style={[
-                styles.amountText,
-                isInflow ? styles.inflowText : styles.outflowText,
-              ]}
-            >
-              {isInflow ? `+ ${formattedAmount}` : `- ${formattedAmount}`}
+            <Text style={[styles.amountText, amountToneStyle]}>
+              {`${amountPrefix}${formattedAmount}`}
             </Text>
             <Text style={styles.dateText} numberOfLines={1}>
               {transaction.createdAtLabel}
@@ -224,6 +235,9 @@ const styles = StyleSheet.create({
   },
   inflowText: {
     color: "#16A34A",
+  },
+  pendingText: {
+    color: "#B45309",
   },
   outflowText: {
     color: "#EF4444",

@@ -166,7 +166,7 @@ export default function VendorDashboardScreen() {
         <View style={styles.quickActionsRow}>
           <Pressable
             style={styles.quickActionCard}
-            onPress={() => router.push("/vendor/topups")}
+            onPress={() => router.push("/Screens/vendor/topups")}
           >
             <View style={[styles.quickIconBox, { backgroundColor: "#15803D" }]}>
               <Feather name="arrow-up" size={21} color="#FFFFFF" />
@@ -186,7 +186,7 @@ export default function VendorDashboardScreen() {
 
           <Pressable
             style={styles.quickActionCard}
-            onPress={() => router.push("/vendor/withdrawals")}
+            onPress={() => router.push("/Screens/vendor/withdrawals")}
           >
             <View style={[styles.quickIconBox, { backgroundColor: "#7E22CE" }]}>
               <Feather name="arrow-up-right" size={21} color="#FFFFFF" />

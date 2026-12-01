@@ -1,6 +1,7 @@
 import { getApiBaseUrl } from "@/config/api";
 import {
   parseApiResponse,
+  sendMultipartRequest,
   wrapNetworkCall,
   type ProfilePhotoAsset,
   type VendorProfile,
@@ -12,6 +13,7 @@ export interface PaginationMeta {
   page: number;
   limit: number;
   totalPages: number;
+  hasMore?: boolean;
 }
 
 export interface VendorBankAccount {
@@ -114,6 +116,45 @@ export interface WalletLedgerTransaction {
   createdAt: string;
 }
 
+export type CommissionTimeframe =
+  | "all"
+  | "today"
+  | "week"
+  | "month"
+  | "last_month"
+  | "year";
+
+export type CommissionFilterType = "all" | "earned" | "withdrawn";
+
+export interface CommissionTransactionItem extends WalletLedgerTransaction {
+  kind: "earned" | "withdrawn";
+  clientName: string | null;
+  orderAmount: number | null;
+  commissionPercentage: number | null;
+  tierName: string | null;
+  externalUtr: string | null;
+  withdrawalDestination: string | null;
+  withdrawalStatus: string | null;
+}
+
+export interface CommissionTransactionsSummary {
+  periodEarned: number;
+  periodWithdrawn: number;
+  periodNet: number;
+  commissionBalance: number;
+  totalCommissionEarned: number;
+  totalWithdrawn: number;
+}
+
+export interface CommissionTransactionQuery {
+  page?: number;
+  limit?: number;
+  type?: CommissionFilterType;
+  timeframe?: CommissionTimeframe;
+  month?: number | null;
+  year?: number | null;
+}
+
 export interface CompanyPaymentDestination {
   id: string;
   type: "bank" | "wallet";
@@ -139,9 +180,11 @@ export interface CompanyPaymentDestination {
 export interface DestinationAllocationItem {
   destinationId: string;
   destinationName?: string;
+  name?: string;
   type?: "bank" | "wallet";
+  amount?: number;
   assignedAmount?: number;
-  instructions?: string;
+  instructions?: string | null;
   destination?: Partial<CompanyPaymentDestination>;
 }
 
@@ -158,7 +201,9 @@ export interface PaymentConfirmationItem {
   note: string | null;
   status: "PAYMENT_SUBMITTED" | "APPROVED" | "REJECTED";
   rejectionReason: string | null;
+  verifiedAt?: string | null;
   createdAt: string;
+  updatedAt?: string;
   destination?: CompanyPaymentDestination;
 }
 
@@ -181,6 +226,7 @@ export interface TopUpRequestItem {
   adminResponse?: {
     approvedAmount?: number;
     selectedDestinations?: string[];
+    assignedDestinations?: CompanyPaymentDestination[];
     destinationAllocations?: DestinationAllocationItem[];
     adminMessage?: string;
     respondedAt?: string;
@@ -385,12 +431,12 @@ export const updateVendorProfileApi = async (
       }
     });
     await appendProfilePhotoToFormData(formData, "profilePhoto", photo);
-    const res = await fetch(`${getApiBaseUrl()}/vendors/profile`, {
+    const data = await sendMultipartRequest<{ vendor: ExtendedVendorProfile }>({
+      endpoint: `${getApiBaseUrl()}/vendors/profile`,
       method: "PUT",
-      headers: { Authorization: `Bearer ${token}` },
-      body: formData,
+      token,
+      formData,
     });
-    const data = await parseApiResponse<{ vendor: ExtendedVendorProfile }>(res);
     return data.vendor;
   });
 };
@@ -415,12 +461,12 @@ export const uploadVendorDocumentApi = async (
     }
     await appendProfilePhotoToFormData(formData, "document", asset);
 
-    const res = await fetch(`${getApiBaseUrl()}/vendors/documents`, {
+    const data = await sendMultipartRequest<{ document: VendorDocumentItem }>({
+      endpoint: `${getApiBaseUrl()}/vendors/documents`,
       method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-      body: formData,
+      token,
+      formData,
     });
-    const data = await parseApiResponse<{ document: VendorDocumentItem }>(res);
     return data.document;
   });
 };
@@ -527,15 +573,15 @@ export const addWalletApi = async (
     }
     await appendProfilePhotoToFormData(formData, "qrCode", qrAsset);
 
-    const res = await fetch(`${getApiBaseUrl()}/vendors/wallets`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-      body: formData,
-    });
-    return parseApiResponse<{
+    return sendMultipartRequest<{
       wallet: VendorPaymentWallet;
       wallets: VendorPaymentWallet[];
-    }>(res);
+    }>({
+      endpoint: `${getApiBaseUrl()}/vendors/wallets`,
+      method: "POST",
+      token,
+      formData,
+    });
   });
 };
 
@@ -568,18 +614,15 @@ export const updateWalletApi = async (
     }
     await appendProfilePhotoToFormData(formData, "qrCode", qrAsset);
 
-    const res = await fetch(
-      `${getApiBaseUrl()}/vendors/wallets/${walletSubId}`,
-      {
-        method: "PUT",
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
-      }
-    );
-    return parseApiResponse<{
+    return sendMultipartRequest<{
       wallet: VendorPaymentWallet;
       wallets: VendorPaymentWallet[];
-    }>(res);
+    }>({
+      endpoint: `${getApiBaseUrl()}/vendors/wallets/${walletSubId}`,
+      method: "PUT",
+      token,
+      formData,
+    });
   });
 };
 
@@ -630,6 +673,25 @@ export const getVendorWalletTransactionsApi = (
     transactions: WalletLedgerTransaction[];
     pagination: PaginationMeta;
   }>(token, `/vendors/wallet/transactions${suffix}`);
+};
+
+export const getVendorCommissionTransactionsApi = (
+  token: string,
+  params: CommissionTransactionQuery = {}
+) => {
+  const qs = new URLSearchParams();
+  if (params.page) qs.set("page", String(params.page));
+  if (params.limit) qs.set("limit", String(params.limit));
+  if (params.type) qs.set("type", params.type);
+  if (params.timeframe) qs.set("timeframe", params.timeframe);
+  if (params.month) qs.set("month", String(params.month));
+  if (params.year) qs.set("year", String(params.year));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return authedJsonRequest<{
+    transactions: CommissionTransactionItem[];
+    summary: CommissionTransactionsSummary;
+    pagination: PaginationMeta;
+  }>(token, `/vendors/commission-transactions${suffix}`);
 };
 
 export const getFcfsStatusApi = (token: string) =>
@@ -744,22 +806,19 @@ export const submitPaymentConfirmationApi = async (
     }
     await appendProfilePhotoToFormData(formData, "paymentProof", proofAsset);
 
-    const res = await fetch(
-      `${getApiBaseUrl()}/vendors/topups/${topUpRequestId}/confirm-payment`,
-      {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
-      }
-    );
-    return parseApiResponse<{
+    return sendMultipartRequest<{
       confirmationId: string;
       id: string;
       status: string;
       amountPaid: number;
       transactionId: string;
       paymentProof: string;
-    }>(res);
+    }>({
+      endpoint: `${getApiBaseUrl()}/vendors/topups/${topUpRequestId}/confirm-payment`,
+      method: "POST",
+      token,
+      formData,
+    });
   });
 };
 

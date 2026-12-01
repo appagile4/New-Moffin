@@ -66,21 +66,90 @@ export const buildUnifiedVendorTransactions = ({
   incomingPayments: ClientPaymentRequestItem[];
   withdrawals: VendorWithdrawalItem[];
 }): VendorTransaction[] => {
-  const mappedTopUps: VendorTransaction[] = topUps.map((item) => ({
-    id: item.id,
-    txnCode: item.topUpId,
-    type: "topup",
-    status: mapTopUpStatus(item.status),
-    partyName: `Top-up (${item.preferredPaymentMethod.toUpperCase()})`,
-    amountInr:
-      Number(item.adminResponse?.approvedAmount || 0) || item.requestedAmount,
-    createdAtLabel: formatDateTimeLabel(item.updatedAt || item.createdAt),
-    createdAtIso: item.updatedAt || item.createdAt,
-    commissionEarnedInr: 0,
-    sourceKind: "topup",
-    canVendorAct: false,
-    subtitle: item.status.replace(/_/g, " "),
-  }));
+  const mappedTopUps: VendorTransaction[] = topUps.flatMap((item) => {
+    const allocations = item.adminResponse?.destinationAllocations ?? [];
+
+    if (allocations.length > 0) {
+      return allocations.map((alloc, index) => {
+        const destConfirmations = (item.confirmations ?? []).filter(
+          (c) => c.paymentDestinationId === alloc.destinationId
+        );
+        const matchingConf =
+          destConfirmations.find((c) => c.status === "APPROVED") ??
+          destConfirmations.find((c) => c.status === "PAYMENT_SUBMITTED") ??
+          destConfirmations[0];
+
+        let legStatus: TransactionStatus;
+        if (matchingConf) {
+          if (matchingConf.status === "APPROVED") legStatus = "approved";
+          else if (matchingConf.status === "REJECTED") legStatus = "rejected";
+          else legStatus = "pending";
+        } else {
+          legStatus = mapTopUpStatus(item.status);
+        }
+
+        const destName =
+          alloc.destination?.name ||
+          alloc.destinationName ||
+          alloc.name ||
+          `Account ${index + 1}`;
+        const legAmount = Number(
+          matchingConf?.amountPaid ??
+            alloc.assignedAmount ??
+            alloc.amount ??
+            0
+        );
+        const timestamp =
+          matchingConf?.verifiedAt ||
+          matchingConf?.updatedAt ||
+          matchingConf?.createdAt ||
+          item.updatedAt ||
+          item.createdAt;
+        const legSubtitle = matchingConf
+          ? `${matchingConf.status.replace(/_/g, " ")} • UTR: ${matchingConf.transactionId}`
+          : item.status === "AWAITING_PAYMENT"
+            ? `Split ${index + 1}/${allocations.length} • Awaiting Payment`
+            : item.status.replace(/_/g, " ");
+
+        return {
+          id: `${item.id}-${alloc.destinationId}`,
+          txnCode: item.topUpId,
+          type: "topup" as const,
+          status: legStatus,
+          partyName: `Top-up · ${destName}`,
+          amountInr: legAmount,
+          createdAtLabel: formatDateTimeLabel(timestamp),
+          createdAtIso: timestamp,
+          commissionEarnedInr: 0,
+          sourceKind: "topup" as const,
+          canVendorAct: false,
+          subtitle: legSubtitle,
+        };
+      });
+    }
+
+    const latestConf = (item.confirmations ?? [])[0];
+    return [
+      {
+        id: item.id,
+        txnCode: item.topUpId,
+        type: "topup" as const,
+        status: mapTopUpStatus(item.status),
+        partyName: `Top-up (${item.preferredPaymentMethod.toUpperCase()})`,
+        amountInr:
+          Number(item.adminResponse?.approvedAmount || 0) ||
+          item.requestedAmount,
+        createdAtLabel: formatDateTimeLabel(item.updatedAt || item.createdAt),
+        createdAtIso: item.updatedAt || item.createdAt,
+        commissionEarnedInr: 0,
+        sourceKind: "topup" as const,
+        canVendorAct: false,
+        subtitle: latestConf?.transactionId
+          ? `${item.status.replace(/_/g, " ")} • UTR: ${latestConf.transactionId}`
+          : item.status.replace(/_/g, " "),
+      },
+    ];
+  });
 
   const mappedDeposits: VendorTransaction[] = incomingPayments.map((item) => {
     const clientName = item.client

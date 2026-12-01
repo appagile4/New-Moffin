@@ -67,38 +67,40 @@ export const appendProfilePhotoToFormData = async (
   } as unknown as Blob);
 };
 
-export const pickProfilePhotoAsset =
-  async (): Promise<ProfilePhotoAsset | null> => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert(
-        "Permission Required",
-        "Please grant photo library access to choose a profile image."
-      );
-      return null;
-    }
+export const pickProfilePhotoAsset = async (
+  options: { allowsEditing?: boolean } = {}
+): Promise<ProfilePhotoAsset | null> => {
+  const allowsEditing = options.allowsEditing ?? true;
+  const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+  if (!permission.granted) {
+    Alert.alert(
+      "Permission Required",
+      "Please grant photo library access to choose an image."
+    );
+    return null;
+  }
 
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.8,
-    });
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ["images"],
+    allowsEditing,
+    ...(allowsEditing ? { aspect: [1, 1] as [number, number] } : {}),
+    quality: 0.85,
+  });
 
-    if (result.canceled || !result.assets[0]) {
-      return null;
-    }
+  if (result.canceled || !result.assets[0]) {
+    return null;
+  }
 
-    const asset = result.assets[0];
-    const normalized = normalizeProfilePhotoAsset({
-      uri: asset.uri,
-      fileName: asset.fileName ?? null,
-      mimeType: asset.mimeType ?? null,
-    });
+  const asset = result.assets[0];
+  const normalized = normalizeProfilePhotoAsset({
+    uri: asset.uri,
+    fileName: asset.fileName ?? null,
+    mimeType: asset.mimeType ?? null,
+  });
 
-    return {
-      uri: normalized.uri,
-      fileName: normalized.fileName,
-      mimeType: normalized.mimeType,
-    };
+  return {
+    uri: normalized.uri,
+    fileName: normalized.fileName,
+    mimeType: normalized.mimeType,
   };
+};

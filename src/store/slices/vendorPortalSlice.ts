@@ -19,6 +19,7 @@ import {
   getTierProgressApi,
   getTiersApi,
   getTopUpsApi,
+  getVendorCommissionTransactionsApi,
   getVendorDocumentsApi,
   getVendorFullProfileApi,
   getVendorOverviewStatsApi,
@@ -36,9 +37,13 @@ import {
   updateWalletApi,
   uploadVendorDocumentApi,
   type ClientPaymentRequestItem,
+  type CommissionTransactionItem,
+  type CommissionTransactionQuery,
+  type CommissionTransactionsSummary,
   type CompanyPaymentDestination,
   type ExtendedVendorProfile,
   type FcfsQueueStatus,
+  type PaginationMeta,
   type TierMovementItem,
   type TopUpRequestItem,
   type VendorBankAccount,
@@ -62,6 +67,12 @@ export interface VendorPortalState {
   wallet: VendorWalletSummary | null;
   overviewStats: VendorOverviewStats | null;
   ledgerTransactions: WalletLedgerTransaction[];
+  commissionTransactions: CommissionTransactionItem[];
+  commissionSummary: CommissionTransactionsSummary | null;
+  commissionPagination: PaginationMeta;
+  isLoadingCommission: boolean;
+  isLoadingMoreCommission: boolean;
+  commissionError: string | null;
   bankAccounts: VendorBankAccount[];
   wallets: VendorPaymentWallet[];
   documents: VendorDocumentItem[];
@@ -86,6 +97,18 @@ const initialState: VendorPortalState = {
   wallet: null,
   overviewStats: null,
   ledgerTransactions: [],
+  commissionTransactions: [],
+  commissionSummary: null,
+  commissionPagination: {
+    total: 0,
+    page: 1,
+    limit: 10,
+    totalPages: 1,
+    hasMore: false,
+  },
+  isLoadingCommission: false,
+  isLoadingMoreCommission: false,
+  commissionError: null,
   bankAccounts: [],
   wallets: [],
   documents: [],
@@ -129,7 +152,7 @@ export const fetchDashboardBundleThunk = createAsyncThunk<
     tierProgress: VendorTierProgress;
     fcfsStatus: FcfsQueueStatus;
   },
-  { timeframe?: "today" | "week" | "month" | "year" | "all" } | void,
+  { timeframe?: "today" | "week" | "month" | "year" | "all"; silent?: boolean } | void,
   { rejectValue: string }
 >("vendorPortal/fetchDashboardBundle", async (args, { getState, dispatch, rejectWithValue }) => {
   try {
@@ -192,6 +215,44 @@ export const fetchOverviewStatsThunk = createAsyncThunk<
     );
   }
 });
+
+export interface FetchCommissionParams extends CommissionTransactionQuery {
+  append?: boolean;
+  silent?: boolean;
+}
+
+export const fetchCommissionTransactionsThunk = createAsyncThunk<
+  {
+    transactions: CommissionTransactionItem[];
+    summary: CommissionTransactionsSummary;
+    pagination: PaginationMeta;
+    append: boolean;
+  },
+  FetchCommissionParams | void,
+  { rejectValue: string }
+>(
+  "vendorPortal/fetchCommissionTransactions",
+  async (params, { getState, rejectWithValue }) => {
+    try {
+      const token = extractToken(getState);
+      const { append = false, page, limit, type, timeframe, month, year } =
+        params ?? {};
+      const data = await getVendorCommissionTransactionsApi(token, {
+        limit: limit ?? 10,
+        page,
+        type,
+        timeframe,
+        month,
+        year,
+      });
+      return { ...data, append };
+    } catch (err) {
+      return rejectWithValue(
+        toErrorMessage(err, "Failed to load commission transactions.")
+      );
+    }
+  }
+);
 
 export const updateVendorProfileThunk = createAsyncThunk<
   ExtendedVendorProfile,
@@ -483,7 +544,7 @@ export const fetchTopUpsBundleThunk = createAsyncThunk<
     bankAccounts: VendorBankAccount[];
     wallets: VendorPaymentWallet[];
   },
-  { includeAllCountries?: boolean } | void,
+  { includeAllCountries?: boolean; silent?: boolean } | void,
   { rejectValue: string }
 >("vendorPortal/fetchTopUpsBundle", async (args, { getState, rejectWithValue }) => {
   try {
@@ -617,7 +678,7 @@ export const fetchWithdrawalsBundleThunk = createAsyncThunk<
     bankAccounts: VendorBankAccount[];
     wallets: VendorPaymentWallet[];
   },
-  void,
+  { silent?: boolean } | void,
   { rejectValue: string }
 >("vendorPortal/fetchWithdrawalsBundle", async (_, { getState, rejectWithValue }) => {
   try {
@@ -717,7 +778,7 @@ export const fetchTiersBundleThunk = createAsyncThunk<
     monthlyHistory: VendorMonthlyHistoryItem[];
     tierMovements: TierMovementItem[];
   },
-  void,
+  { silent?: boolean } | void,
   { rejectValue: string }
 >("vendorPortal/fetchTiersBundle", async (_, { getState, rejectWithValue }) => {
   try {
@@ -747,9 +808,11 @@ const vendorPortalSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(fetchDashboardBundleThunk.pending, (state) => {
-        state.isLoadingDashboard = true;
-        state.error = null;
+      .addCase(fetchDashboardBundleThunk.pending, (state, action) => {
+        if (!action.meta.arg?.silent) {
+          state.isLoadingDashboard = true;
+          state.error = null;
+        }
       })
       .addCase(fetchDashboardBundleThunk.fulfilled, (state, action) => {
         state.isLoadingDashboard = false;
@@ -771,8 +834,10 @@ const vendorPortalSlice = createSlice({
       })
       .addCase(fetchDashboardBundleThunk.rejected, (state, action) => {
         state.isLoadingDashboard = false;
-        state.error =
-          action.payload ?? action.error.message ?? "Dashboard load failed.";
+        if (!action.meta.arg?.silent) {
+          state.error =
+            action.payload ?? action.error.message ?? "Dashboard load failed.";
+        }
       })
       .addCase(fetchOverviewStatsThunk.fulfilled, (state, action) => {
         state.overviewStats = action.payload;
@@ -954,6 +1019,45 @@ const vendorPortalSlice = createSlice({
         state.tierProgress = action.payload.tierProgress;
         state.monthlyHistory = action.payload.monthlyHistory;
         state.tierMovements = action.payload.tierMovements;
+      })
+      .addCase(fetchCommissionTransactionsThunk.pending, (state, action) => {
+        const isAppend = Boolean(action.meta.arg && action.meta.arg.append);
+        const isSilent = Boolean(action.meta.arg && action.meta.arg.silent);
+        if (!isSilent) {
+          if (isAppend) {
+            state.isLoadingMoreCommission = true;
+          } else {
+            state.isLoadingCommission = true;
+          }
+          state.commissionError = null;
+        }
+      })
+      .addCase(fetchCommissionTransactionsThunk.fulfilled, (state, action) => {
+        state.isLoadingCommission = false;
+        state.isLoadingMoreCommission = false;
+        state.commissionSummary = action.payload.summary;
+        state.commissionPagination = action.payload.pagination;
+        if (action.payload.append) {
+          const existingIds = new Set(
+            state.commissionTransactions.map((t) => t.id)
+          );
+          const fresh = action.payload.transactions.filter(
+            (t) => !existingIds.has(t.id)
+          );
+          state.commissionTransactions = [
+            ...state.commissionTransactions,
+            ...fresh,
+          ];
+        } else {
+          state.commissionTransactions = action.payload.transactions;
+        }
+      })
+      .addCase(fetchCommissionTransactionsThunk.rejected, (state, action) => {
+        state.isLoadingCommission = false;
+        state.isLoadingMoreCommission = false;
+        if (!action.meta.arg?.silent) {
+          state.commissionError = action.payload ?? null;
+        }
       })
       .addCase(signOutVendorThunk.fulfilled, () => initialState)
       .addCase(signOutVendorThunk.rejected, () => initialState);

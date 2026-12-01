@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import { getApiBaseUrl } from "@/config/api";
 import { appendProfilePhotoToFormData } from "@/utils/imagePickerHelper";
 
@@ -91,8 +92,7 @@ interface ApiEnvelope<T> {
   data?: T;
 }
 
-export const parseApiResponse = async <T>(response: Response): Promise<T> => {
-  const rawText = await response.text();
+const parseRawApiEnvelope = <T>(statusCode: number, rawText: string): T => {
   let parsed: ApiEnvelope<T> | null = null;
 
   if (rawText) {
@@ -100,26 +100,80 @@ export const parseApiResponse = async <T>(response: Response): Promise<T> => {
       parsed = JSON.parse(rawText) as ApiEnvelope<T>;
     } catch {
       throw new ApiRequestError(
-        `Unexpected server response (HTTP ${response.status})`,
-        response.status
+        `Unexpected server response (HTTP ${statusCode})`,
+        statusCode
       );
     }
   }
 
-  if (!response.ok || !parsed?.success || !parsed.data) {
+  if (statusCode < 200 || statusCode >= 300 || !parsed?.success || !parsed.data) {
     const details =
       parsed?.data && typeof parsed.data === "object"
         ? (parsed.data as Record<string, unknown>)
         : undefined;
 
     throw new ApiRequestError(
-      parsed?.message || `Request failed with status ${response.status}`,
-      response.status,
+      parsed?.message || `Request failed with status ${statusCode}`,
+      statusCode,
       details
     );
   }
 
   return parsed.data;
+};
+
+export const parseApiResponse = async <T>(response: Response): Promise<T> => {
+  const rawText = await response.text();
+  return parseRawApiEnvelope<T>(response.status, rawText);
+};
+
+export const sendMultipartRequest = async <T>({
+  endpoint,
+  method = "POST",
+  token,
+  formData,
+}: {
+  endpoint: string;
+  method?: "POST" | "PUT" | "PATCH";
+  token?: string;
+  formData: FormData;
+}): Promise<T> => {
+  if (Platform.OS === "web") {
+    const res = await fetch(endpoint, {
+      method,
+      ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
+      body: formData,
+    });
+    return parseApiResponse<T>(res);
+  }
+
+  const { status, responseText } = await new Promise<{
+    status: number;
+    responseText: string;
+  }>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, endpoint);
+    if (token) {
+      xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    }
+    xhr.setRequestHeader("Accept", "application/json");
+    xhr.onload = () => {
+      resolve({
+        status: xhr.status,
+        responseText:
+          typeof xhr.responseText === "string" ? xhr.responseText : "",
+      });
+    };
+    xhr.onerror = () => {
+      reject(new TypeError("Network request failed during file upload"));
+    };
+    xhr.ontimeout = () => {
+      reject(new TypeError("File upload request timed out"));
+    };
+    xhr.send(formData);
+  });
+
+  return parseRawApiEnvelope<T>(status, responseText);
 };
 
 export const wrapNetworkCall = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -168,11 +222,11 @@ export const registerVendorApi = async (
 
       await appendProfilePhotoToFormData(formData, "profilePhoto", photo);
 
-      const res = await fetch(endpoint, {
+      return sendMultipartRequest<VendorRegisterPendingResponse>({
+        endpoint,
         method: "POST",
-        body: formData,
+        formData,
       });
-      return parseApiResponse<VendorRegisterPendingResponse>(res);
     }
 
     const res = await fetch(endpoint, {
@@ -194,17 +248,15 @@ export const updateVendorProfilePhotoApi = async (
     const formData = new FormData();
     await appendProfilePhotoToFormData(formData, "profilePhoto", photo);
 
-    const res = await fetch(`${getApiBaseUrl()}/vendors/me/profile-photo`, {
-      method: "PATCH",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-      body: formData,
-    });
-    const data = await parseApiResponse<{
+    const data = await sendMultipartRequest<{
       vendor: VendorProfile;
       profilePhoto?: string | null;
-    }>(res);
+    }>({
+      endpoint: `${getApiBaseUrl()}/vendors/me/profile-photo`,
+      method: "PATCH",
+      token,
+      formData,
+    });
     return data.vendor;
   });
 };

@@ -12,7 +12,7 @@ const HUB_ITEMS = [
   {
     title: "Company Top-Up & Proof",
     subtitle: "Request top-up and submit UTR / payment screenshots",
-    route: "/vendor/topups" as const,
+    route: "/Screens/vendor/topups" as const,
     icon: "arrow-up-circle-outline" as const,
     color: "#15803D",
     bg: "#DCFCE7",
@@ -20,7 +20,7 @@ const HUB_ITEMS = [
   {
     title: "Commission Withdrawals",
     subtitle: "Request commission payouts (Min ₹25,000) & confirm",
-    route: "/vendor/withdrawals" as const,
+    route: "/Screens/vendor/withdrawals" as const,
     icon: "cash-outline" as const,
     color: "#7E22CE",
     bg: "#F3E8FF",
@@ -28,7 +28,7 @@ const HUB_ITEMS = [
   {
     title: "Bank Accounts",
     subtitle: "Manage settlement banks & set default account",
-    route: "/vendor/bank-accounts" as const,
+    route: "/Screens/vendor/bank-accounts" as const,
     icon: "business-outline" as const,
     color: "#1D4ED8",
     bg: "#DBEAFE",
@@ -36,7 +36,7 @@ const HUB_ITEMS = [
   {
     title: "Payment Wallets & UPI QR",
     subtitle: "Add UPI VPAs, QR images & default wallet",
-    route: "/vendor/wallets" as const,
+    route: "/Screens/vendor/wallets" as const,
     icon: "qr-code-outline" as const,
     color: "#EA580C",
     bg: "#FFEDD5",
@@ -44,7 +44,7 @@ const HUB_ITEMS = [
   {
     title: "Verification Documents",
     subtitle: "Upload KYC files and view verification status",
-    route: "/vendor/documents" as const,
+    route: "/Screens/vendor/documents" as const,
     icon: "document-text-outline" as const,
     color: "#0F766E",
     bg: "#CCFBF1",
@@ -52,7 +52,7 @@ const HUB_ITEMS = [
   {
     title: "31 Tier Levels & Progress",
     subtitle: "Monthly top-up volume, movement log & commission rate",
-    route: "/vendor/tiers" as const,
+    route: "/Screens/vendor/tiers" as const,
     icon: "trophy-outline" as const,
     color: "#2621F3",
     bg: "#EEF2FF",

@@ -1,6 +1,7 @@
 import { Stack } from "expo-router";
 import { useEffect } from "react";
 import { Provider } from "react-redux";
+import { VendorRealtimeBridge } from "@/components/vendor/VendorRealtimeBridge";
 import { store } from "@/store";
 import { useAppDispatch } from "@/store/hooks";
 import { hydrateVendorSession } from "@/store/slices/vendorAuthSlice";
@@ -12,7 +13,12 @@ function RootLayoutNav() {
     void dispatch(hydrateVendorSession());
   }, [dispatch]);
 
-  return <Stack screenOptions={{ headerShown: false }} />;
+  return (
+    <>
+      <VendorRealtimeBridge />
+      <Stack screenOptions={{ headerShown: false }} />
+    </>
+  );
 }
 
 export default function RootLayout() {

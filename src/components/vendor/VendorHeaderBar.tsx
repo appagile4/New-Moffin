@@ -66,7 +66,7 @@ export const VendorHeaderBar: React.FC<VendorHeaderBarProps> = ({
       <View style={styles.rightActions}>
         <Pressable
           style={styles.tierPill}
-          onPress={() => router.push("/vendor/tiers")}
+          onPress={() => router.push("/Screens/vendor/tiers")}
         >
           <View style={styles.tierCoin}>
             <MaterialCommunityIcons
