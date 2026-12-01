@@ -10,7 +10,7 @@ const requireEnv = (name: string): string => {
   return value;
 };
 
-const rawPort = Number(process.env.PORT ?? 5000);
+const rawPort = Number(process.env.PORT );
 if (!Number.isInteger(rawPort) || rawPort <= 0 || rawPort > 65535) {
   throw new Error(`Invalid PORT environment variable: ${process.env.PORT}`);
 }
