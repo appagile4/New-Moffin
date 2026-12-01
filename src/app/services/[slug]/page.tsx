@@ -1,0 +1,300 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useState, type FormEvent } from "react";
+import { ArrowRight, CheckCircle2 } from "lucide-react";
+import { FourPointStar, OrbitRings } from "@/components/landing/OrbitRings";
+import { PublicPageShell } from "@/components/landing/PublicPageShell";
+import { SERVICE_PAGES } from "@/data/footerPagesData";
+import { submitWebsiteInquiry } from "@/lib/publicWebsiteApi";
+
+export default function ServiceDetailPage() {
+  const params = useParams<{ slug: string }>();
+  const slug = String(params?.slug || "");
+  const service =
+    SERVICE_PAGES.find((s) => s.slug === slug) ?? SERVICE_PAGES[0];
+
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [company, setCompany] = useState("");
+  const [monthlyVolume, setMonthlyVolume] = useState("$100K - $1M / month");
+  const [notes, setNotes] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handleInquiry = async (e: FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSubmitting(true);
+    try {
+      await submitWebsiteInquiry({
+        fullName: fullName.trim(),
+        email: email.trim(),
+        company: company.trim(),
+        selectedProducts: [service.title],
+        monthlyVolume,
+        notes: notes.trim(),
+        sourcePage: "services",
+      });
+      setSubmitted(true);
+      setFullName("");
+      setEmail("");
+      setCompany("");
+      setNotes("");
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Could not submit request."
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <PublicPageShell
+      eyebrow={`Services & Solutions · ${service.eyebrow}`}
+      heroTitle={service.title}
+      heroSubtitle={service.summary}
+    >
+      <section className="mx-auto w-[80%] py-16 space-y-16">
+        {/* Visual Hero Split */}
+        <div className="grid grid-cols-1 items-center gap-12 rounded-2xl border border-slate-200 bg-[#F5F7FF] p-8 sm:p-12 lg:grid-cols-12">
+          <div className="space-y-5 lg:col-span-6">
+            <h2 className="text-2xl font-bold tracking-tight text-[#0A0E1A] sm:text-3xl">
+              {service.headline}
+            </h2>
+            <p className="text-sm leading-relaxed text-slate-600">
+              {service.summary}
+            </p>
+
+            <div className="grid grid-cols-3 gap-4 pt-3">
+              {service.metrics.map((m) => (
+                <div
+                  key={m.label}
+                  className="rounded-xl border border-indigo-100 bg-white p-4"
+                >
+                  <p className="text-xl font-bold text-[#2621F3] sm:text-2xl">
+                    {m.value}
+                  </p>
+                  <p className="mt-1 text-[11px] font-medium text-slate-500">
+                    {m.label}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="relative flex min-h-[280px] items-center justify-center lg:col-span-6">
+            <OrbitRings
+              stroke="rgba(53, 41, 255, 0.22)"
+              className="absolute h-[360px] w-[360px]"
+            />
+            <FourPointStar
+              size={14}
+              color="#3529FF"
+              className="absolute left-12 top-14"
+            />
+            <FourPointStar
+              size={12}
+              color="#2AD5E8"
+              className="absolute right-14 bottom-12"
+            />
+            {service.isLogoShowcase ? (
+              <div className="relative z-10 grid grid-cols-3 items-center gap-6 rounded-2xl bg-white/80 p-6 backdrop-blur-xs">
+                <img
+                  src="/images/landing/logo-paypal.png"
+                  alt="PayPal"
+                  className="h-8 w-auto object-contain mx-auto"
+                />
+                <img
+                  src="/images/landing/logo-playplus.png"
+                  alt="Play+"
+                  className="h-9 w-auto object-contain mx-auto"
+                />
+                <img
+                  src="/images/landing/logo-applepay.png"
+                  alt="Apple Pay"
+                  className="h-7 w-auto object-contain mx-auto"
+                />
+                <img
+                  src="/images/landing/logo-pix.png"
+                  alt="Pix"
+                  className="h-9 w-auto object-contain mx-auto"
+                />
+                <img
+                  src="/images/landing/logo-googlepay.png"
+                  alt="Google Pay"
+                  className="h-7 w-auto object-contain mx-auto"
+                />
+                <img
+                  src="/images/landing/logo-alipay.png"
+                  alt="Alipay"
+                  className="h-7 w-auto object-contain mx-auto"
+                />
+              </div>
+            ) : (
+              <img
+                src={service.image}
+                alt={service.title}
+                className="relative z-10 max-h-[280px] w-auto object-contain drop-shadow-[0_18px_32px_rgba(38,33,243,0.18)]"
+              />
+            )}
+          </div>
+        </div>
+
+        {/* Capabilities */}
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+          {service.capabilities.map((cap) => (
+            <div
+              key={cap.title}
+              className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
+            >
+              <h3 className="text-base font-bold text-slate-900">
+                {cap.title}
+              </h3>
+              <p className="mt-2.5 text-sm leading-relaxed text-slate-600">
+                {cap.detail}
+              </p>
+            </div>
+          ))}
+        </div>
+
+        {/* Integration Flow + Live Sales Request */}
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
+          <div className="space-y-5 lg:col-span-6">
+            <h3 className="text-2xl font-bold text-[#0A0E1A]">
+              How Integration Works
+            </h3>
+            <div className="space-y-4">
+              {service.integrationSteps.map((step, i) => (
+                <div
+                  key={step}
+                  className="flex items-start gap-4 rounded-xl border border-slate-200 bg-white p-5"
+                >
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#3529FF] text-xs font-bold text-white">
+                    {i + 1}
+                  </span>
+                  <p className="text-sm font-medium text-slate-700 pt-0.5">
+                    {step}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="pt-2 flex flex-wrap gap-2">
+              {SERVICE_PAGES.filter((s) => s.slug !== service.slug)
+                .slice(0, 5)
+                .map((other) => (
+                  <Link
+                    key={other.slug}
+                    href={`/services/${other.slug}`}
+                    className="rounded-full border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-[#3529FF] hover:text-[#3529FF]"
+                  >
+                    {other.title}
+                  </Link>
+                ))}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-indigo-200 bg-white p-7 shadow-sm lg:col-span-6">
+            <h3 className="text-xl font-bold text-slate-900">
+              Enable {service.title} for Your Business
+            </h3>
+            <p className="mt-1 text-xs text-slate-500">
+              Submit your merchant profile and receive sandbox credentials plus
+              tailored pricing.
+            </p>
+
+            {submitted ? (
+              <div className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 p-6 text-center space-y-2">
+                <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-600" />
+                <p className="text-sm font-bold text-slate-900">
+                  Inquiry Received
+                </p>
+                <p className="text-xs text-slate-600">
+                  Our {service.title} team will reach out shortly.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSubmitted(false)}
+                  className="mt-2 rounded-lg bg-[#3529FF] px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                >
+                  Send Another Request
+                </button>
+              </div>
+            ) : (
+              <form
+                onSubmit={(e) => void handleInquiry(e)}
+                className="mt-5 space-y-4"
+              >
+                {errorMsg && (
+                  <p className="rounded-xl bg-rose-50 px-3.5 py-2 text-xs text-rose-700">
+                    {errorMsg}
+                  </p>
+                )}
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <input
+                    type="text"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Full Name *"
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 focus:border-[#3529FF] focus:outline-none"
+                  />
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Work Email *"
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 focus:border-[#3529FF] focus:outline-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <input
+                    type="text"
+                    value={company}
+                    onChange={(e) => setCompany(e.target.value)}
+                    placeholder="Company Name"
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 focus:border-[#3529FF] focus:outline-none"
+                  />
+                  <select
+                    value={monthlyVolume}
+                    onChange={(e) => setMonthlyVolume(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-900"
+                  >
+                    <option value="Under $100K / month">Under $100K / month</option>
+                    <option value="$100K - $1M / month">$100K - $1M / month</option>
+                    <option value="$1M - $10M / month">$1M - $10M / month</option>
+                    <option value="$10M+ / month">$10M+ / month</option>
+                  </select>
+                </div>
+
+                <textarea
+                  rows={3}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Share target regions, currencies, or integration questions..."
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 focus:border-[#3529FF] focus:outline-none"
+                />
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#3529FF] px-5 py-3 text-xs font-bold uppercase tracking-wider text-white hover:bg-[#493EFF] disabled:opacity-60 cursor-pointer"
+                >
+                  {submitting ? "Submitting..." : `Request ${service.title}`}
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      </section>
+    </PublicPageShell>
+  );
+}

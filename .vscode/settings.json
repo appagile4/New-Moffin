@@ -1,0 +1,22 @@
+{
+  "sqltools.connections": [
+    {
+      "ssh": "Disabled",
+      "previewLimit": 50,
+      "server": "localhost",
+      "driver": "PostgreSQL",
+      "database": "postgres",
+      "username": "postgres",
+      "connectString": "postgresql://postgres.bszkqahehpbheqskbxqr:Devilkumar%40123@aws-1-ap-northeast-1.pooler.supabase.com:5432/postgres",
+      "name": "Moffin"
+    },
+    {
+      "ssh": "Disabled",
+      "previewLimit": 50,
+      "server": "localhost",
+      "driver": "PostgreSQL",
+      "connectString": "postgresql://postgres:[YOUR-DATABASE-PASSWORD]@db.bszkqahehpbheqskbxqr.supabase.co:5432/postgres",
+      "name": "Moffin"
+    }
+  ]
+}

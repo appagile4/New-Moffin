@@ -1,0 +1,658 @@
+"use client";
+
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import {
+  CheckCircle2,
+  Eye,
+  FileCheck2,
+  Percent,
+  Power,
+  Search,
+  X,
+  XCircle,
+} from "lucide-react";
+import { DetailDrawerSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import { ToastBanner } from "@/components/ui/ToastBanner";
+import { useAdminRealtimeRefresh } from "@/hooks/useAdminRealtimeRefresh";
+import { formatDateTime, formatINR } from "@/lib/apiClient";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import {
+  approveVendorThunk,
+  clearSelectedVendor,
+  fetchVendorDetailThunk,
+  fetchVendorsThunk,
+  rejectVendorThunk,
+  removeManualCommissionThunk,
+  reviewVendorDocumentThunk,
+  setManualCommissionThunk,
+  toggleVendorActiveThunk,
+} from "@/store/slices/vendorsSlice";
+
+const FILTER_TABS = [
+  { key: "all", label: "All Vendors" },
+  { key: "pending", label: "Pending KYC" },
+  { key: "approved", label: "Approved" },
+  { key: "rejected", label: "Rejected" },
+];
+
+function VendorsContent() {
+  const searchParams = useSearchParams();
+  const initialStatus = searchParams.get("status") || "all";
+
+  const dispatch = useAppDispatch();
+  const { vendors, selectedVendor, pagination, loading, detailLoading, mutating, error } =
+    useAppSelector((state) => state.vendors);
+
+  const [status, setStatus] = useState(initialStatus);
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [rejectReason, setRejectReason] = useState("");
+  const [rejectTargetId, setRejectTargetId] = useState<string | null>(null);
+  const [commRate, setCommRate] = useState("1.5");
+  const [commReason, setCommReason] = useState("");
+  const [toast, setToast] = useState<{ tone: "success" | "error"; message: string } | null>(null);
+
+  const loadList = useCallback(
+    (silent = false) => {
+      void dispatch(fetchVendorsThunk({ status, search, page, limit: 15, silent }));
+    },
+    [dispatch, status, search, page]
+  );
+
+  useEffect(() => {
+    loadList();
+  }, [loadList]);
+
+  useAdminRealtimeRefresh(
+    ["vendor:updated", "tier:updated", "wallet:updated", "confirmation:updated"],
+    () => {
+      loadList(true);
+      if (selectedVendor?.id) {
+        void dispatch(
+          fetchVendorDetailThunk({ vendorId: selectedVendor.id, silent: true })
+        );
+      }
+    }
+  );
+
+  const activeToast = toast ?? (error ? { tone: "error" as const, message: error } : null);
+
+  const handleOpenDetail = (vendorId: string) => {
+    setCommReason("");
+    void dispatch(fetchVendorDetailThunk(vendorId));
+  };
+
+  const handleApprove = async (vendorId: string) => {
+    const res = await dispatch(approveVendorThunk(vendorId));
+    if (approveVendorThunk.fulfilled.match(res)) {
+      setToast({ tone: "success", message: "Vendor KYC approved and added to FCFS queue." });
+      loadList();
+    }
+  };
+
+  const handleRejectConfirm = async () => {
+    if (!rejectTargetId || !rejectReason.trim()) return;
+    const res = await dispatch(
+      rejectVendorThunk({ vendorId: rejectTargetId, rejectionReason: rejectReason.trim() })
+    );
+    if (rejectVendorThunk.fulfilled.match(res)) {
+      setToast({ tone: "success", message: "Vendor KYC rejected." });
+      setRejectTargetId(null);
+      setRejectReason("");
+      loadList();
+    }
+  };
+
+  const handleToggleActive = async (vendorId: string, activate: boolean) => {
+    const res = await dispatch(toggleVendorActiveThunk({ vendorId, activate }));
+    if (toggleVendorActiveThunk.fulfilled.match(res)) {
+      setToast({
+        tone: "success",
+        message: `Vendor account ${activate ? "activated" : "deactivated"}.`,
+      });
+      loadList();
+    }
+  };
+
+  const handleReviewDoc = async (
+    vendorId: string,
+    documentId: string,
+    docStatus: "approved" | "rejected"
+  ) => {
+    const res = await dispatch(
+      reviewVendorDocumentThunk({ vendorId, documentId, status: docStatus })
+    );
+    if (reviewVendorDocumentThunk.fulfilled.match(res)) {
+      setToast({ tone: "success", message: `Document marked ${docStatus}.` });
+      void dispatch(fetchVendorDetailThunk(vendorId));
+    }
+  };
+
+  const handleAssignCommission = async (vendorId: string) => {
+    const rateNum = Number(commRate);
+    if (!Number.isFinite(rateNum) || rateNum < 0) {
+      setToast({ tone: "error", message: "Enter a valid commission percentage." });
+      return;
+    }
+    const res = await dispatch(
+      setManualCommissionThunk({
+        vendorId,
+        commissionRate: rateNum,
+        reason: commReason.trim() || "SuperAdmin manual override",
+      })
+    );
+    if (setManualCommissionThunk.fulfilled.match(res)) {
+      setToast({ tone: "success", message: `Manual commission set to ${rateNum}%.` });
+      void dispatch(fetchVendorDetailThunk(vendorId));
+      loadList();
+    }
+  };
+
+  const handleResetAutoCommission = async (vendorId: string) => {
+    const res = await dispatch(removeManualCommissionThunk(vendorId));
+    if (removeManualCommissionThunk.fulfilled.match(res)) {
+      setToast({ tone: "success", message: "Auto tier commission restored." });
+      void dispatch(fetchVendorDetailThunk(vendorId));
+      loadList();
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {activeToast && (
+        <ToastBanner
+          tone={activeToast.tone}
+          message={activeToast.message}
+          onClose={() => setToast(null)}
+        />
+      )}
+
+      {/* Filter & Search Header */}
+      <div className="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {FILTER_TABS.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => {
+                setStatus(tab.key);
+                setPage(1);
+              }}
+              className={`smooth-transition rounded-xl px-3.5 py-2 text-xs font-semibold ${
+                status === tab.key
+                  ? "bg-slate-900 text-white shadow-xs"
+                  : "text-slate-600 hover:bg-white/70 hover:text-slate-900"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative w-full sm:w-72">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Search vendor name, email, phone..."
+            className="w-full rounded-xl border border-slate-900/10 bg-white/70 py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:bg-white focus:outline-none"
+          />
+        </div>
+      </div>
+
+      {/* Table */}
+      {loading ? (
+        <TableSkeleton rows={7} cols={6} />
+      ) : (
+        <div className="glass-panel rounded-2xl overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-900/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
+                  <th className="px-4 py-3.5 font-semibold">Vendor</th>
+                  <th className="px-4 py-3.5 font-semibold">Tier & Comm.</th>
+                  <th className="px-4 py-3.5 font-semibold">Wallet Balance</th>
+                  <th className="px-4 py-3.5 font-semibold">KYC Status</th>
+                  <th className="px-4 py-3.5 font-semibold">Account</th>
+                  <th className="px-4 py-3.5 text-right font-semibold">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-900/6">
+                {vendors.map((v) => (
+                  <tr key={v.id} className="hover:bg-white/45 smooth-transition">
+                    <td className="px-4 py-3.5">
+                      <div className="font-semibold text-slate-900">
+                        {v.firstName} {v.lastName}
+                      </div>
+                      <div className="text-[11px] text-slate-500">{v.email}</div>
+                      <div className="font-mono text-[11px] text-slate-500">
+                        {v.mobileNumber || "--"}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <div className="font-semibold text-slate-800">
+                        {v.currentTierDisplayName || v.currentTier || "Bronze V"}
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <span className="font-mono text-[11px] text-indigo-700 font-semibold">
+                          {Number(v.effectiveCommissionRate ?? 1).toFixed(2)}%
+                        </span>
+                        <StatusBadge status={v.commissionMode || "AUTO"} />
+                      </div>
+                    </td>
+                    <td className="px-4 py-3.5 font-mono tabular-nums">
+                      <div className="font-semibold text-slate-900">
+                        {formatINR(v.financialWallet?.balance ?? 0)}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        Locked: {formatINR(v.financialWallet?.lockedBalance ?? 0)}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <StatusBadge status={v.verificationStatus} />
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <StatusBadge status={v.isActive ? "active" : "inactive"} />
+                    </td>
+                    <td className="px-4 py-3.5 text-right">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenDetail(v.id)}
+                          className="glass-subtle inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-white"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          Inspect
+                        </button>
+                        {v.verificationStatus === "pending" && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={mutating}
+                              onClick={() => void handleApprove(v.id)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              disabled={mutating}
+                              onClick={() => setRejectTargetId(v.id)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-700"
+                            >
+                              <XCircle className="h-3.5 w-3.5" />
+                              Reject
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {vendors.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                      No vendors matched the selected filters.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Pagination */}
+          <div className="flex items-center justify-between border-t border-slate-900/8 px-4 py-3 text-xs text-slate-600">
+            <span>
+              Page {pagination.page} of {pagination.totalPages} ({pagination.total} total)
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={pagination.page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="glass-subtle rounded-lg px-3 py-1.5 font-semibold disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                disabled={pagination.page >= pagination.totalPages}
+                onClick={() => setPage((p) => p + 1)}
+                className="glass-subtle rounded-lg px-3 py-1.5 font-semibold disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reject Reason Modal */}
+      {rejectTargetId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
+          <div className="glass-panel-elevated w-full max-w-md rounded-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">
+                Reject Vendor KYC Application
+              </h3>
+              <button
+                type="button"
+                onClick={() => setRejectTargetId(null)}
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-900/5"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <textarea
+              rows={3}
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="Provide clear rejection reason for the vendor..."
+              className="w-full rounded-xl border border-slate-900/12 bg-white/80 p-3 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectTargetId(null)}
+                className="glass-subtle rounded-xl px-4 py-2 text-xs font-semibold text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={mutating || !rejectReason.trim()}
+                onClick={() => void handleRejectConfirm()}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                Confirm Rejection
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Vendor Detail & Commission Drawer */}
+      {(selectedVendor || detailLoading) && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/35 backdrop-blur-xs">
+          <div className="glass-panel-elevated h-full w-full max-w-2xl overflow-y-auto p-6 space-y-6">
+            <div className="flex items-center justify-between border-b border-slate-900/10 pb-4">
+              <h2 className="text-base font-bold text-slate-900">
+                Vendor Inspection & Controls
+              </h2>
+              <button
+                type="button"
+                onClick={() => dispatch(clearSelectedVendor())}
+                className="rounded-xl p-2 text-slate-500 hover:bg-slate-900/5"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {detailLoading || !selectedVendor ? (
+              <DetailDrawerSkeleton />
+            ) : (
+              <div className="space-y-6 text-xs">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    {selectedVendor.profilePhoto ? (
+                      <img
+                        src={selectedVendor.profilePhoto}
+                        alt={selectedVendor.firstName}
+                        className="h-14 w-14 rounded-2xl object-cover border border-slate-900/10"
+                      />
+                    ) : (
+                      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-900 text-lg font-bold text-white">
+                        {selectedVendor.firstName.slice(0, 1).toUpperCase()}
+                      </div>
+                    )}
+                    <div>
+                      <h3 className="text-base font-bold text-slate-900">
+                        {selectedVendor.firstName} {selectedVendor.lastName}
+                      </h3>
+                      <p className="text-slate-600">{selectedVendor.email}</p>
+                      <p className="font-mono text-slate-500">
+                        {selectedVendor.mobileNumber} · {selectedVendor.countryName || "India"}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <StatusBadge status={selectedVendor.verificationStatus} />
+                    <StatusBadge status={selectedVendor.isActive ? "active" : "inactive"} />
+                  </div>
+                </div>
+
+                {/* Account Action Buttons */}
+                <div className="flex flex-wrap gap-2">
+                  {selectedVendor.verificationStatus !== "approved" && (
+                    <button
+                      type="button"
+                      disabled={mutating}
+                      onClick={() => void handleApprove(selectedVendor.id)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 font-semibold text-white hover:bg-emerald-700"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Approve KYC
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={mutating}
+                    onClick={() =>
+                      void handleToggleActive(
+                        selectedVendor.id,
+                        !selectedVendor.isActive
+                      )
+                    }
+                    className="glass-subtle inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 font-semibold text-slate-800 hover:bg-white"
+                  >
+                    <Power className="h-3.5 w-3.5" />
+                    {selectedVendor.isActive ? "Deactivate Vendor" : "Activate Vendor"}
+                  </button>
+                </div>
+
+                {/* Wallet Snapshot */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="glass-subtle rounded-xl p-3">
+                    <span className="text-[11px] text-slate-500">Wallet Balance</span>
+                    <p className="mt-1 font-mono text-sm font-bold text-slate-900">
+                      {formatINR(selectedVendor.financialWallet?.balance ?? 0)}
+                    </p>
+                  </div>
+                  <div className="glass-subtle rounded-xl p-3">
+                    <span className="text-[11px] text-slate-500">Total Top-Ups</span>
+                    <p className="mt-1 font-mono text-sm font-bold text-slate-900">
+                      {formatINR(selectedVendor.financialWallet?.totalDeposited ?? 0)}
+                    </p>
+                  </div>
+                  <div className="glass-subtle rounded-xl p-3">
+                    <span className="text-[11px] text-slate-500">Comm. Earned</span>
+                    <p className="mt-1 font-mono text-sm font-bold text-emerald-700">
+                      {formatINR(
+                        selectedVendor.financialWallet?.totalCommissionEarned ?? 0
+                      )}
+                    </p>
+                  </div>
+                  <div className="glass-subtle rounded-xl p-3">
+                    <span className="text-[11px] text-slate-500">Current Tier</span>
+                    <p className="mt-1 font-semibold text-indigo-800">
+                      {selectedVendor.currentTierDisplayName || "Bronze V"} (
+                      {selectedVendor.effectiveCommissionRate ?? 1}%)
+                    </p>
+                  </div>
+                </div>
+
+                {/* Manual Commission Override */}
+                <div className="glass-subtle rounded-2xl p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 font-bold text-slate-900">
+                      <Percent className="h-3.5 w-3.5 text-indigo-700" />
+                      Commission Override Controls
+                    </span>
+                    <StatusBadge status={selectedVendor.commissionMode || "AUTO"} />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <input
+                      type="number"
+                      step="0.05"
+                      value={commRate}
+                      onChange={(e) => setCommRate(e.target.value)}
+                      placeholder="Rate (%)"
+                      className="rounded-xl border border-slate-900/12 bg-white px-3 py-2 font-mono text-xs text-slate-900"
+                    />
+                    <input
+                      type="text"
+                      value={commReason}
+                      onChange={(e) => setCommReason(e.target.value)}
+                      placeholder="Reason for override"
+                      className="sm:col-span-2 rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs text-slate-900"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={mutating}
+                      onClick={() => void handleAssignCommission(selectedVendor.id)}
+                      className="rounded-xl bg-slate-900 px-3.5 py-2 font-semibold text-white hover:bg-slate-800"
+                    >
+                      Apply Manual Rate
+                    </button>
+                    {selectedVendor.commissionMode === "MANUAL" && (
+                      <button
+                        type="button"
+                        disabled={mutating}
+                        onClick={() => void handleResetAutoCommission(selectedVendor.id)}
+                        className="glass-subtle rounded-xl px-3.5 py-2 font-semibold text-slate-700 hover:bg-white"
+                      >
+                        Restore Auto Tier Rate
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* KYC Documents */}
+                <div className="space-y-2.5">
+                  <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <FileCheck2 className="h-4 w-4 text-slate-600" />
+                    KYC Documents ({selectedVendor.documents?.length ?? 0})
+                  </h4>
+                  {(selectedVendor.documents || []).map((doc) => (
+                    <div
+                      key={doc.id}
+                      className="glass-subtle rounded-xl p-3 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div>
+                        <p className="font-semibold text-slate-900">{doc.title}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {doc.documentType} · {formatDateTime(doc.createdAt)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <StatusBadge status={doc.status} />
+                        <a
+                          href={doc.fileUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="rounded-lg bg-white px-2.5 py-1 font-semibold text-indigo-700 border border-slate-900/10"
+                        >
+                          View File
+                        </a>
+                        {doc.status === "pending" && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleReviewDoc(selectedVendor.id, doc.id, "approved")
+                              }
+                              className="rounded-lg bg-emerald-600 px-2.5 py-1 font-semibold text-white"
+                            >
+                              Verify
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleReviewDoc(selectedVendor.id, doc.id, "rejected")
+                              }
+                              className="rounded-lg bg-rose-600 px-2.5 py-1 font-semibold text-white"
+                            >
+                              Decline
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                  {selectedVendor.document && (
+                    <div className="glass-subtle rounded-xl p-3 flex items-center justify-between">
+                      <span className="font-medium text-slate-700">
+                        Legacy Profile Registration Document
+                      </span>
+                      <a
+                        href={selectedVendor.document}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-lg bg-white px-2.5 py-1 font-semibold text-indigo-700 border border-slate-900/10"
+                      >
+                        Open Attachment
+                      </a>
+                    </div>
+                  )}
+                </div>
+
+                {/* Linked Bank & Wallet Accounts */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="glass-subtle rounded-xl p-3.5 space-y-2">
+                    <h4 className="font-bold text-slate-900">
+                      Bank Accounts ({selectedVendor.bankAccounts?.length ?? 0})
+                    </h4>
+                    {(selectedVendor.bankAccounts || []).map((b) => (
+                      <div
+                        key={b.id}
+                        className="rounded-lg bg-white/70 p-2.5 border border-slate-900/6"
+                      >
+                        <p className="font-semibold text-slate-800">{b.bankName}</p>
+                        <p className="font-mono text-[11px] text-slate-600">
+                          {b.accountNumber} · {b.ifscCode}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="glass-subtle rounded-xl p-3.5 space-y-2">
+                    <h4 className="font-bold text-slate-900">
+                      Wallets / UPI ({selectedVendor.wallets?.length ?? 0})
+                    </h4>
+                    {(selectedVendor.wallets || []).map((w) => (
+                      <div
+                        key={w.id}
+                        className="rounded-lg bg-white/70 p-2.5 border border-slate-900/6"
+                      >
+                        <p className="font-semibold text-slate-800">{w.walletName}</p>
+                        <p className="font-mono text-[11px] text-slate-600">
+                          {w.walletId}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function AdminVendorsPage() {
+  return (
+    <Suspense fallback={<TableSkeleton rows={7} cols={6} />}>
+      <VendorsContent />
+    </Suspense>
+  );
+}

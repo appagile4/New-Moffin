@@ -1,0 +1,357 @@
+"use client";
+
+import { AtSign, Instagram, Mail, MapPin, Phone } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import {
+  fetchPublicWebsiteBundle,
+  subscribePublicWebsiteRealtime,
+} from "@/lib/publicWebsiteApi";
+import type { WebsiteSettingsRecord } from "@/types/website";
+
+interface LandingFooterProps {
+  onNavigateSection?: (sectionId: string) => void;
+}
+
+const SERVICES_COL_1 = [
+  { label: "Card Processing", href: "/services/card-processing" },
+  { label: "Wallets", href: "/services/wallets" },
+  { label: "Local Payment Methods", href: "/services/local-payment-methods" },
+  { label: "Cash Online", href: "/services/cash-online" },
+  { label: "Pay by Bank", href: "/services/pay-by-bank" },
+];
+
+const SERVICES_COL_2 = [
+  { label: "Pay with Crypto", href: "/services/pay-with-crypto" },
+  {
+    label: "Payment Acceptance Optimization",
+    href: "/services/payment-acceptance-optimization",
+  },
+  { label: "eCommerce Solutions", href: "/services/ecommerce-solutions" },
+  { label: "Crypto Solutions", href: "/services/crypto-solutions" },
+];
+
+const FOOTER_INDUSTRIES = [
+  { label: "Retail", href: "/industries/retail" },
+  { label: "iGaming", href: "/industries/igaming" },
+  { label: "Video Gaming", href: "/industries/video-gaming" },
+  { label: "Travel & Airlines", href: "/industries/travel-airlines" },
+  { label: "Financial Services", href: "/industries/financial-services" },
+  { label: "Forex & Crypto", href: "/industries/forex-crypto" },
+];
+
+const DEFAULT_SETTINGS: WebsiteSettingsRecord = {
+  id: "default",
+  instagramUrl: "https://instagram.com",
+  threadsUrl: "https://threads.net",
+  linkedinUrl: "https://linkedin.com",
+  facebookUrl: "https://facebook.com",
+  twitterUrl: "https://x.com",
+  supportPhone: "+971 58 191 0073",
+  supportEmail: "sales@mofinn.com",
+  officeLocation:
+    "Mofinn Global Payments HQ · Bin Dasmal Building 1, Office 80 Al Quoz Industrial First, Dubai - UAE",
+  updatedAt: "",
+};
+
+export function LandingFooter(_props: LandingFooterProps = {}) {
+  void _props;
+  const [settings, setSettings] =
+    useState<WebsiteSettingsRecord>(DEFAULT_SETTINGS);
+
+  useEffect(() => {
+    let active = true;
+
+    const syncSettings = () => {
+      fetchPublicWebsiteBundle()
+        .then((bundle) => {
+          if (active && bundle.settings) {
+            setSettings(bundle.settings);
+          }
+        })
+        .catch(() => undefined);
+    };
+
+    syncSettings();
+    const unsub = subscribePublicWebsiteRealtime((event) => {
+      if (event === "website:settings_updated") {
+        syncSettings();
+      }
+    });
+
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
+
+  const socialItems = [
+    {
+      label: "Instagram",
+      href: settings.instagramUrl,
+      content: <Instagram className="h-4.5 w-4.5" />,
+      textClass: "",
+    },
+    {
+      label: "Threads",
+      href: settings.threadsUrl,
+      content: <AtSign className="h-4.5 w-4.5" />,
+      textClass: "",
+    },
+    {
+      label: "LinkedIn",
+      href: settings.linkedinUrl,
+      content: "in",
+      textClass: "text-[13px] font-bold",
+    },
+    {
+      label: "Facebook",
+      href: settings.facebookUrl,
+      content: "f",
+      textClass: "text-[14px] font-bold",
+    },
+    {
+      label: "X",
+      href: settings.twitterUrl,
+      content: "𝕏",
+      textClass: "text-[14px] font-bold",
+    },
+  ];
+
+  const telHref = `tel:${settings.supportPhone.replace(/[^\d+]/g, "")}`;
+
+  return (
+    <div className="bg-white pt-4">
+      <footer className="rounded-t-[28px] border-t-[3px] border-[#0CD5EA] bg-[#040406] text-slate-300">
+        <div className="mx-auto w-[80%] pt-14 pb-10">
+          {/* Upper 5-Column Directory */}
+          <div className="grid grid-cols-2 gap-9 sm:grid-cols-3 lg:grid-cols-12">
+            {/* OUR BUSINESS */}
+            <div className="lg:col-span-2">
+              <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                OUR BUSINESS
+              </h3>
+              <ul className="mt-5 space-y-3 text-[13px]">
+                <li>
+                  <Link
+                    href="/about-us"
+                    className="text-slate-300 transition-colors hover:text-cyan-300"
+                  >
+                    About Us
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="/careers"
+                    className="text-slate-300 transition-colors hover:text-cyan-300"
+                  >
+                    Careers
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="/news-insights"
+                    className="text-slate-300 transition-colors hover:text-cyan-300"
+                  >
+                    News &amp; Insights
+                  </Link>
+                </li>
+              </ul>
+            </div>
+
+            {/* SERVICES & SOLUTIONS (2 Sub-columns matching design) */}
+            <div className="col-span-2 lg:col-span-4">
+              <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                SERVICES &amp; SOLUTIONS
+              </h3>
+              <div className="mt-5 grid grid-cols-2 gap-6 text-[13px]">
+                <ul className="space-y-2.5">
+                  {SERVICES_COL_1.map((service) => (
+                    <li key={service.href}>
+                      <Link
+                        href={service.href}
+                        className="text-left text-slate-300 transition-colors hover:text-cyan-300"
+                      >
+                        {service.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+                <ul className="space-y-2.5">
+                  {SERVICES_COL_2.map((service) => (
+                    <li key={service.href}>
+                      <Link
+                        href={service.href}
+                        className="text-left text-slate-300 transition-colors hover:text-cyan-300"
+                      >
+                        {service.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            {/* INDUSTRIES */}
+            <div className="lg:col-span-2">
+              <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                INDUSTRIES
+              </h3>
+              <ul className="mt-5 space-y-3 text-[13px]">
+                {FOOTER_INDUSTRIES.map((item) => (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      className="text-left text-slate-300 transition-colors hover:text-cyan-300"
+                    >
+                      {item.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* HELP & SUPPORT */}
+            <div className="lg:col-span-2">
+              <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                HELP &amp; SUPPORT
+              </h3>
+              <ul className="mt-5 space-y-3 text-[13px]">
+                <li>
+                  <Link
+                    href="/contact"
+                    className="text-slate-300 transition-colors hover:text-cyan-300"
+                  >
+                    Contact
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="/support"
+                    className="text-slate-300 transition-colors hover:text-cyan-300"
+                  >
+                    Support
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="/admin"
+                    className="text-slate-300 transition-colors hover:text-cyan-300"
+                  >
+                    Admin Console
+                  </Link>
+                </li>
+              </ul>
+            </div>
+
+            {/* PRIVACY CENTER */}
+            <div className="lg:col-span-2">
+              <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                PRIVACY CENTER
+              </h3>
+              <ul className="mt-5 space-y-3 text-[13px]">
+                <li>
+                  <Link
+                    href="/privacy-settings"
+                    className="text-slate-300 transition-colors hover:text-cyan-300"
+                  >
+                    Privacy Settings
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="/cookie-notice"
+                    className="text-slate-300 transition-colors hover:text-cyan-300"
+                  >
+                    Cookie Notice
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="/terms-and-conditions"
+                    className="text-slate-300 transition-colors hover:text-cyan-300"
+                  >
+                    Terms &amp; Conditions
+                  </Link>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          {/* Lower Bar: Social Links & Contact Us */}
+          <div className="mt-14 flex flex-col justify-between gap-8 border-t border-white/8 pt-9 md:flex-row md:items-end">
+            <div>
+              <h4 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                OUR SOCIAL LINKS
+              </h4>
+              <div className="mt-3.5 flex items-center gap-3">
+                {socialItems.map((social) => {
+                  const activeUrl = social.href?.trim();
+                  return activeUrl ? (
+                    <a
+                      key={social.label}
+                      href={activeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={social.label}
+                      className={`flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-[#121318] text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white ${social.textClass}`}
+                    >
+                      {social.content}
+                    </a>
+                  ) : (
+                    <Link
+                      key={social.label}
+                      href="/contact"
+                      aria-label={social.label}
+                      className={`flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-[#121318] text-slate-400 transition-colors hover:border-cyan-400/50 hover:text-white ${social.textClass}`}
+                    >
+                      {social.content}
+                    </Link>
+                  );
+                })}
+              </div>
+
+              <div className="mt-6 space-y-1.5">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-[#0CD5EA]">
+                  <MapPin className="h-4 w-4" />
+                  <span>Location</span>
+                </div>
+                <p className="text-xs text-slate-500">
+                  {settings.officeLocation}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col md:items-end">
+              <div>
+                <h4 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                  CONTACT US
+                </h4>
+                <div className="mt-3.5 flex flex-wrap items-center gap-6 text-[13px] text-slate-300">
+                  <a
+                    href={telHref}
+                    className="inline-flex items-center gap-2 transition-colors hover:text-white"
+                  >
+                    <Phone className="h-4 w-4 text-[#0CD5EA]" />
+                    <span>{settings.supportPhone}</span>
+                  </a>
+                  <a
+                    href={`mailto:${settings.supportEmail}`}
+                    className="inline-flex items-center gap-2 transition-colors hover:text-white"
+                  >
+                    <Mail className="h-4 w-4 text-[#0CD5EA]" />
+                    <span>{settings.supportEmail}</span>
+                  </a>
+                </div>
+              </div>
+
+              <p className="mt-8 text-xs text-slate-500">
+                Copyright © 2026. All Rights Reserved
+              </p>
+            </div>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}

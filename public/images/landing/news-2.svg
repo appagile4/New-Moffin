@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" fill="none">
+  <defs>
+    <linearGradient id="sandBg" x1="0" y1="0" x2="640" y2="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D9D3C7"/>
+      <stop offset="50%" stop-color="#CCC5B8"/>
+      <stop offset="100%" stop-color="#B8B0A2"/>
+    </linearGradient>
+    <linearGradient id="posTerm" x1="250" y1="50" x2="450" y2="310" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F6F3EC"/>
+      <stop offset="65%" stop-color="#E7E1D6"/>
+      <stop offset="100%" stop-color="#CBC3B4"/>
+    </linearGradient>
+    <linearGradient id="coralCard" x1="165" y1="140" x2="310" y2="395" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE08D"/>
+      <stop offset="35%" stop-color="#F97316"/>
+      <stop offset="72%" stop-color="#DC2626"/>
+      <stop offset="100%" stop-color="#334155"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="400" fill="url(#sandBg)"/>
+  <!-- Soft contact shadow -->
+  <ellipse cx="325" cy="245" rx="150" ry="75" transform="rotate(-32 325 245)" fill="#78716C" opacity="0.24"/>
+  <!-- Angled POS terminal body -->
+  <g transform="translate(362 182) rotate(36)">
+    <rect x="-82" y="-130" width="164" height="260" rx="22" fill="#A8A29E"/>
+    <rect x="-86" y="-134" width="164" height="260" rx="22" fill="url(#posTerm)" stroke="#FFFFFF" stroke-opacity="0.6" stroke-width="1.5"/>
+    <!-- Dark screen top -->
+    <rect x="-70" y="-116" width="132" height="92" rx="12" fill="#18181B"/>
+    <text x="-54" y="-92" font-family="system-ui, sans-serif" font-size="11" fill="#A1A1AA">Tap to pay</text>
+    <circle cx="-38" cy="-58" r="14" stroke="#E4E4E7" stroke-width="1.5" fill="none"/>
+    <text x="10" y="-52" font-family="system-ui, sans-serif" font-weight="700" font-size="16" fill="#FFFFFF">USD 82</text>
+    <!-- Keypad area -->
+    <g fill="#27272A" font-family="system-ui, sans-serif" font-weight="700" font-size="12" text-anchor="middle">
+      <text x="-44" y="8">1</text><text x="0" y="8">2</text><text x="44" y="8">3</text>
+      <text x="-44" y="36">4</text><text x="0" y="36">5</text><text x="44" y="36">6</text>
+      <text x="-44" y="64">7</text><text x="0" y="64">8</text><text x="44" y="64">9</text>
+      <text x="-44" y="92" fill="#EF4444">×</text><text x="0" y="92">0</text><text x="44" y="92" fill="#10B981">✓</text>
+    </g>
+  </g>
+  <!-- Tilted translucent gradient debit card tapping -->
+  <g transform="translate(238 262) rotate(-20)">
+    <rect x="-64" y="-94" width="128" height="196" rx="14" fill="#1E293B" opacity="0.22" transform="translate(8,8)"/>
+    <rect x="-64" y="-94" width="128" height="196" rx="14" fill="url(#coralCard)" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="1.5"/>
+    <rect x="-36" y="-52" width="22" height="18" rx="3" fill="#FDE68A" opacity="0.9"/>
+  </g>
+</svg>

@@ -1,0 +1,95 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Mail, MapPin, Phone } from "lucide-react";
+import { ContactSection } from "@/components/landing/ContactSection";
+import { PublicPageShell } from "@/components/landing/PublicPageShell";
+import { fetchPublicWebsiteBundle } from "@/lib/publicWebsiteApi";
+import type { WebsiteSettingsRecord } from "@/types/website";
+
+export default function ContactPage() {
+  const [step, setStep] = useState<1 | 2>(1);
+  const [submitted, setSubmitted] = useState(false);
+  const [industry, setIndustry] = useState("");
+  const [selectedProducts, setSelectedProducts] = useState<string[]>([
+    "Card Processing",
+  ]);
+  const [settings, setSettings] = useState<WebsiteSettingsRecord | null>(null);
+
+  useEffect(() => {
+    fetchPublicWebsiteBundle()
+      .then((res) => {
+        if (res.settings) setSettings(res.settings);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const toggleProduct = useCallback((productTitle: string) => {
+    setSelectedProducts((prev) =>
+      prev.includes(productTitle)
+        ? prev.filter((item) => item !== productTitle)
+        : [...prev, productTitle]
+    );
+  }, []);
+
+  return (
+    <PublicPageShell
+      eyebrow="Help & Support · Contact Us"
+      heroTitle="Let's scale your global payments together"
+      heroSubtitle="Reach our merchant solutions architects, settlement specialists, and technical onboarding team."
+    >
+      <section className="mx-auto w-[80%] pt-12">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="rounded-2xl border border-slate-200 bg-[#F5F7FF] p-5 flex items-start gap-3.5">
+            <Phone className="h-5 w-5 text-[#2621F3] shrink-0 mt-0.5" />
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Global Sales Desk
+              </p>
+              <p className="mt-1 text-sm font-semibold text-slate-900">
+                {settings?.supportPhone || "+971 58 191 0073"}
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-[#F5F7FF] p-5 flex items-start gap-3.5">
+            <Mail className="h-5 w-5 text-[#2621F3] shrink-0 mt-0.5" />
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Merchant Support
+              </p>
+              <p className="mt-1 text-sm font-semibold text-slate-900">
+                {settings?.supportEmail || "sales@mofinn.com"}
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-[#F5F7FF] p-5 flex items-start gap-3.5">
+            <MapPin className="h-5 w-5 text-[#2621F3] shrink-0 mt-0.5" />
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Headquarters
+              </p>
+              <p className="mt-1 text-xs font-medium text-slate-700">
+                {settings?.officeLocation ||
+                  "Bin Dasmal Building 1, Office 80 Al Quoz Industrial First, Dubai - UAE"}
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <ContactSection
+        step={step}
+        onStepChange={setStep}
+        submitted={submitted}
+        onSubmittedChange={setSubmitted}
+        industry={industry}
+        onIndustryChange={setIndustry}
+        selectedProducts={selectedProducts}
+        onToggleProduct={toggleProduct}
+        sourcePage="contact"
+      />
+    </PublicPageShell>
+  );
+}
