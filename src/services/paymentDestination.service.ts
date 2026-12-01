@@ -11,6 +11,7 @@ import {
 import { buildPaymentDestinationSeedDocs } from "../utils/countryPaymentCatalog.js";
 import { runTransaction } from "../utils/dbTransaction.js";
 import { parsePaginationParams } from "../utils/vendorSanitizer.js";
+import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
 
 export type FormattedDestination = PaymentDestination & {
@@ -135,7 +136,17 @@ export const createDestination = async (
     metadata: { name: created.name, type: created.type, countryIso: created.countryIso },
   });
 
-  return formatDestination(created);
+  const formatted = formatDestination(created);
+  emitRealtimeEvent({
+    event: "destination:updated",
+    includeAllVendors: true,
+    payload: {
+      action: "created",
+      destinationId: created.id,
+      countryIso: created.countryIso,
+    },
+  });
+  return formatted;
 };
 
 export const getDestinationsForVendor = async (
@@ -423,7 +434,17 @@ export const updateDestination = async (
     targetId: updated.id,
   });
 
-  return formatDestination(updated);
+  const formatted = formatDestination(updated);
+  emitRealtimeEvent({
+    event: "destination:updated",
+    includeAllVendors: true,
+    payload: {
+      action: "updated",
+      destinationId: updated.id,
+      countryIso: updated.countryIso,
+    },
+  });
+  return formatted;
 };
 
 export const toggleDestinationActive = async (
@@ -443,7 +464,17 @@ export const toggleDestinationActive = async (
     },
   });
 
-  return formatDestination(updated);
+  const formatted = formatDestination(updated);
+  emitRealtimeEvent({
+    event: "destination:updated",
+    includeAllVendors: true,
+    payload: {
+      action: "toggled",
+      destinationId: updated.id,
+      isActive: updated.isActive,
+    },
+  });
+  return formatted;
 };
 
 export const deleteDestination = async (
@@ -463,6 +494,14 @@ export const deleteDestination = async (
       where: { id },
       data: { isActive: false, updatedBy: adminId || null },
     });
+    emitRealtimeEvent({
+      event: "destination:updated",
+      includeAllVendors: true,
+      payload: {
+        action: "deactivated",
+        destinationId: id,
+      },
+    });
     return;
   }
 
@@ -476,6 +515,15 @@ export const deleteDestination = async (
     targetId: id,
     metadata: { name: existing.name },
   });
+
+  emitRealtimeEvent({
+    event: "destination:updated",
+    includeAllVendors: true,
+    payload: {
+      action: "deleted",
+      destinationId: id,
+    },
+  });
 };
 
 export const replaceAllWithCountryCatalog = async (adminId?: string) => {
@@ -486,7 +534,9 @@ export const replaceAllWithCountryCatalog = async (adminId?: string) => {
       distinct: ["paymentDestinationId"],
       select: { paymentDestinationId: true },
     });
-    const referencedIds = referenced.map((r) => r.paymentDestinationId);
+    const referencedIds = referenced
+      .map((r) => r.paymentDestinationId)
+      .filter((id): id is string => Boolean(id));
 
     const deleted = await tx.paymentDestination.deleteMany({
       where:
@@ -524,6 +574,15 @@ export const replaceAllWithCountryCatalog = async (adminId?: string) => {
     });
 
     return { deletedCount: deleted.count, insertedCount };
+  });
+
+  emitRealtimeEvent({
+    event: "destination:updated",
+    includeAllVendors: true,
+    payload: {
+      action: "catalog_reset",
+      insertedCount: result.insertedCount,
+    },
   });
 
   return result;

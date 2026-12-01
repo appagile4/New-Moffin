@@ -12,7 +12,13 @@ import {
   startMonthlyTierScheduler,
   stopMonthlyTierScheduler,
 } from "./jobs/monthlyTierReset.job.js";
+import {
+  closeSocketServer,
+  initSocketServer,
+} from "./realtime/socketServer.js";
+import { seedSuperAdmin } from "./services/adminAuth.service.js";
 import { seedDefaultTiers } from "./services/tier.service.js";
+import { seedWebsiteCmsDefaults } from "./services/websiteCms.service.js";
 
 let server: Server | null = null;
 let isShuttingDown = false;
@@ -25,6 +31,7 @@ const shutdown = async (signal: string, exitCode = 0): Promise<void> => {
 
   try {
     stopMonthlyTierScheduler();
+    await closeSocketServer();
     if (server && server.listening) {
       await new Promise<void>((resolve, reject) => {
         server?.close((err) => {
@@ -66,7 +73,9 @@ const startServer = async (): Promise<void> => {
     await verifyDatabaseConnection();
     console.log("PostgreSQL connectivity verified via Prisma.");
 
+    await seedSuperAdmin();
     await seedDefaultTiers();
+    await seedWebsiteCmsDefaults();
     startMonthlyTierScheduler();
 
     const supabaseStatus = getSupabaseStatus();
@@ -77,6 +86,7 @@ const startServer = async (): Promise<void> => {
 
     const httpServer = http.createServer(app);
     server = httpServer;
+    initSocketServer(httpServer);
 
     httpServer.on("error", (err: NodeJS.ErrnoException) => {
       if (err.code === "EADDRINUSE") {

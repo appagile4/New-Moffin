@@ -7,6 +7,7 @@ import { AppError } from "../middleware/errorHandler.js";
 import { isValidUuid } from "../middleware/vendorAdminMiddleware.js";
 import { runTransaction } from "../utils/dbTransaction.js";
 import { parsePaginationParams } from "../utils/vendorSanitizer.js";
+import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
 import { getVendorEffectiveCommission } from "./tierCalculation.service.js";
 import { generateTransactionNumber, getOrCreateVendorWallet } from "./wallet.service.js";
@@ -208,6 +209,19 @@ export const submitClientPayment = async ({
     ipAddress,
   });
 
+  if (updated.vendorId) {
+    emitRealtimeEvent({
+      event: "client_payment:updated",
+      vendorId: updated.vendorId,
+      payload: {
+        action: "payment_submitted",
+        transactionId: updated.transactionId,
+        status: updated.status,
+        amount: numAmount,
+      },
+    });
+  }
+
   return {
     success: true,
     message:
@@ -304,7 +318,7 @@ export const vendorApprovePayment = async (
   vendorId: string,
   ipAddress: string | null = null
 ) => {
-  return runTransaction(async (trx) => {
+  const result = await runTransaction(async (trx) => {
     const tx = await trx.clientTransaction.findFirst({
       where: buildPaymentLookupWhere(paymentId, vendorId),
     });
@@ -473,6 +487,29 @@ export const vendorApprovePayment = async (
       },
     };
   });
+
+  emitRealtimeEvent({
+    event: "client_payment:updated",
+    vendorId,
+    payload: {
+      action: "approved",
+      transactionId: result.data.transactionId,
+      status: result.data.status,
+      approvedAmount: result.data.approvedAmount,
+      commissionAmount: result.data.commissionAmount,
+    },
+  });
+  emitRealtimeEvent({
+    event: "wallet:updated",
+    vendorId,
+    payload: {
+      action: "commission_earned",
+      commissionAmount: result.data.commissionAmount,
+      vendorCommissionBalance: result.data.vendorCommissionBalance,
+    },
+  });
+
+  return result;
 };
 
 export const vendorRejectPayment = async (
@@ -481,7 +518,7 @@ export const vendorRejectPayment = async (
   rejectionReason: string | null = null,
   ipAddress: string | null = null
 ) => {
-  return runTransaction(async (trx) => {
+  const result = await runTransaction(async (trx) => {
     const tx = await trx.clientTransaction.findFirst({
       where: buildPaymentLookupWhere(paymentId, vendorId),
     });
@@ -560,6 +597,25 @@ export const vendorRejectPayment = async (
       },
     };
   });
+
+  emitRealtimeEvent({
+    event: "client_payment:updated",
+    vendorId,
+    payload: {
+      action: "rejected",
+      transactionId: result.data.transactionId,
+      status: result.data.status,
+    },
+  });
+  emitRealtimeEvent({
+    event: "wallet:updated",
+    vendorId,
+    payload: {
+      action: "funds_restored",
+    },
+  });
+
+  return result;
 };
 
 export const getClientBalanceAndHistory = async (

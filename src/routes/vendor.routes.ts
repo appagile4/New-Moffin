@@ -140,6 +140,11 @@ router.get(
   authenticateVendor,
   walletController.getVendorTransactions
 );
+router.get(
+  "/commission-transactions",
+  authenticateVendor,
+  walletController.getVendorCommissionTransactions
+);
 
 // FCFS queue status, company payment destinations & tier progression
 router.get("/fcfs-status", authenticateVendor, fcfsController.getVendorQueueStatus);

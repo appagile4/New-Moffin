@@ -37,6 +37,7 @@ enum WalletReferenceType {
   TopUpRequest
   PaymentConfirmation
   ClientTransaction
+  ClientPayment
   Withdrawal
   ManualAdjustment
 }
@@ -45,6 +46,9 @@ enum PaymentMethodType {
   bank
   wallet
   both
+  WALLET
+  BANK_TRANSFER
+  GOOGLE_PAY
 }
 
 enum DestinationType {
@@ -79,8 +83,10 @@ enum ClientTransactionStatus {
   PENDING
   ASSIGNED
   ALLOCATED
+  AWAITING_PAYMENT
   PAYMENT_PENDING
   PAYMENT_SUBMITTED
+  PAYMENT_CONFIRMED
   AWAITING_VENDOR_VERIFICATION
   VERIFICATION
   APPROVED
@@ -88,14 +94,17 @@ enum ClientTransactionStatus {
   COMPLETED
   FAILED
   REFUNDED
+  CANCELLED
 }
 
 enum ClientAllocationStatus {
   PENDING
   ASSIGNED
   ALLOCATED
+  AWAITING_PAYMENT
   PAYMENT_SUBMITTED
   AWAITING_VENDOR_VERIFICATION
+  CONFIRMED
   APPROVED
   REJECTED
   COMPLETED
@@ -103,13 +112,53 @@ enum ClientAllocationStatus {
   REFUNDED
 }
 
+enum AdminAccountRole {
+  super_admin
+  admin
+  staff
+}
+
+enum ClientAccountStatus {
+  active
+  inactive
+  blocked
+}
+
+enum LegacyClientPaymentStatus {
+  ASSIGNED
+  PAYMENT_SUBMITTED
+  CONFIRMED
+  REJECTED
+  EXPIRED
+}
+
 enum AuditActorRole {
   super_admin
   admin
   staff
+  blogger
   vendor
   client
   system
+}
+
+enum InquiryStatus {
+  new
+  contacted
+  qualified
+  closed
+}
+
+enum BlogPostStatus {
+  draft
+  published
+  archived
+}
+
+enum ReviewStatus {
+  pending
+  approved
+  rejected
 }
 
 model Vendor {
@@ -118,7 +167,7 @@ model Vendor {
   lastName                String                   @map("last_name")
   email                   String                   @unique
   passwordHash            String                   @map("password_hash")
-  mobileNumber            String                   @unique @map("mobile_number")
+  mobileNumber            String                   @map("mobile_number")
   localMobileNumber       String?                  @map("local_mobile_number")
   countryCode             String?                  @map("country_code")
   countryIso              String?                  @map("country_iso")
@@ -163,7 +212,9 @@ model Vendor {
   fcfsQueue            FcfsQueue?
   clientTransactions   ClientTransaction[]
   withdrawals          VendorWithdrawal[]
+  legacyClientPayments LegacyClientPayment[]
 
+  @@index([mobileNumber])
   @@index([verificationStatus, isActive])
   @@map("vendors")
 }
@@ -446,7 +497,8 @@ model PaymentConfirmation {
   topUpRequestId       String                    @map("top_up_request_id") @db.Uuid
   vendorId             String                    @map("vendor_id") @db.Uuid
   amountPaid           Float                     @map("amount_paid")
-  paymentDestinationId String                    @map("payment_destination_id") @db.Uuid
+  paymentDestinationId String?                   @map("payment_destination_id") @db.Uuid
+  legacyDestinationId  String?                   @map("legacy_destination_id")
   paymentMethod        DestinationType           @map("payment_method")
   transactionId        String                    @unique @map("transaction_id")
   transactionDate      DateTime                  @default(now()) @map("transaction_date")
@@ -459,9 +511,9 @@ model PaymentConfirmation {
   createdAt            DateTime                  @default(now()) @map("created_at")
   updatedAt            DateTime                  @updatedAt @map("updated_at")
 
-  topUpRequest TopUpRequest       @relation(fields: [topUpRequestId], references: [id], onDelete: Cascade)
-  vendor       Vendor             @relation(fields: [vendorId], references: [id], onDelete: Cascade)
-  destination  PaymentDestination @relation(fields: [paymentDestinationId], references: [id], onDelete: Restrict)
+  topUpRequest TopUpRequest        @relation(fields: [topUpRequestId], references: [id], onDelete: Cascade)
+  vendor       Vendor              @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  destination  PaymentDestination? @relation(fields: [paymentDestinationId], references: [id], onDelete: SetNull)
 
   @@index([topUpRequestId])
   @@index([vendorId, status])
@@ -512,19 +564,38 @@ model VendorWithdrawal {
 }
 
 model ClientAccount {
-  id        String   @id @default(uuid()) @db.Uuid
-  firstName String   @map("first_name")
-  lastName  String   @map("last_name")
-  email     String   @unique
-  mobile    String   @unique
-  balance   Float    @default(0)
-  isActive  Boolean  @default(true) @map("is_active")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id                      String              @id @default(uuid()) @db.Uuid
+  firstName               String              @map("first_name")
+  lastName                String              @map("last_name")
+  email                   String              @unique
+  mobile                  String
+  whatsappNumber          String?             @map("whatsapp_number")
+  alternativeMobileNumber String?             @map("alternative_mobile_number")
+  platformUrl             String?             @map("platform_url")
+  businessType            String?             @map("business_type")
+  telegramIds             Json                @default("[]") @map("telegram_ids")
+  passwordHash            String              @default("") @map("password_hash")
+  role                    String              @default("client")
+  status                  ClientAccountStatus @default(active)
+  isActive                Boolean             @default(true) @map("is_active")
+  isBlocked               Boolean             @default(false) @map("is_blocked")
+  isVerified              Boolean             @default(true) @map("is_verified")
+  balance                 Float               @default(0)
+  lastLoginAt             DateTime?           @map("last_login_at")
+  createdAt               DateTime            @default(now()) @map("created_at")
+  updatedAt               DateTime            @updatedAt @map("updated_at")
 
   transactions       ClientTransaction[]
   walletTransactions ClientWalletTransaction[]
+  bankAccounts       ClientBankAccount[]
+  wallets            ClientPaymentWallet[]
+  withdrawals        ClientWithdrawal[]
+  legacyPayments     LegacyClientPayment[]
 
+  @@index([mobile])
+  @@index([status])
+  @@index([isActive, isBlocked])
+  @@index([createdAt])
   @@map("clients")
 }
 
@@ -580,11 +651,16 @@ model ClientWalletTransaction {
   transactionNumber String   @unique @map("transaction_number")
   clientId          String   @map("client_id") @db.Uuid
   clientTxId        String?  @map("client_tx_id") @db.Uuid
+  transactionCode   String?  @map("transaction_code")
+  entryType         String   @default("CREDIT") @map("entry_type")
   transactionType   String   @map("transaction_type")
   amount            Float
   balanceBefore     Float    @map("balance_before")
   balanceAfter      Float    @map("balance_after")
+  currency          String   @default("INR")
   description       String?
+  status            String   @default("COMPLETED")
+  metadata          Json     @default("{}")
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
@@ -592,7 +668,125 @@ model ClientWalletTransaction {
   clientTx ClientTransaction? @relation(fields: [clientTxId], references: [id], onDelete: SetNull)
 
   @@index([clientId, createdAt])
+  @@index([status])
   @@map("client_wallet_transactions")
+}
+
+model AdminAccount {
+  id             String           @id @default(uuid()) @db.Uuid
+  name           String
+  email          String           @unique
+  passwordHash   String           @default("") @map("password_hash")
+  supabaseUserId String?          @unique @map("supabase_user_id")
+  role           AdminAccountRole @default(super_admin)
+  isActive       Boolean          @default(true) @map("is_active")
+  otpCodeHash    String?          @map("otp_code_hash")
+  otpExpiresAt   DateTime?        @map("otp_expires_at")
+  otpAttempts    Int              @default(0) @map("otp_attempts")
+  otpLastSentAt  DateTime?        @map("otp_last_sent_at")
+  lastLoginAt    DateTime?        @map("last_login_at")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  @@index([role, isActive])
+  @@map("admins")
+}
+
+model ClientBankAccount {
+  id                String   @id @default(uuid()) @db.Uuid
+  clientId          String   @map("client_id") @db.Uuid
+  accountNumber     String   @map("account_number")
+  ifscCode          String   @map("ifsc_code")
+  bankName          String   @map("bank_name")
+  accountHolderName String   @map("account_holder_name")
+  branchName        String   @default("") @map("branch_name")
+  isDefault         Boolean  @default(false) @map("is_default")
+  isActive          Boolean  @default(true) @map("is_active")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  client ClientAccount @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+  @@map("client_bank_accounts")
+}
+
+model ClientPaymentWallet {
+  id         String   @id @default(uuid()) @db.Uuid
+  clientId   String   @map("client_id") @db.Uuid
+  walletName String   @map("wallet_name")
+  walletId   String   @map("wallet_id")
+  qrCode     String?  @map("qr_code")
+  isDefault  Boolean  @default(false) @map("is_default")
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  client ClientAccount @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+  @@map("client_payment_wallets")
+}
+
+model ClientWithdrawal {
+  id                  String                 @id @default(uuid()) @db.Uuid
+  withdrawalId        String                 @unique @map("withdrawal_id")
+  clientId            String                 @map("client_id") @db.Uuid
+  amount              Float
+  destinationType     DestinationType        @map("destination_type")
+  isManualDestination Boolean                @default(false) @map("is_manual_destination")
+  selectedAccountId   String?                @map("selected_account_id") @db.Uuid
+  destinationDetails  Json                   @default("{}") @map("destination_details")
+  notes               String?
+  status              VendorWithdrawalStatus @default(PENDING_ADMIN_PAYMENT)
+  adminPaymentDetails Json?                  @map("admin_payment_details")
+  clientConfirmation  Json?                  @map("client_confirmation")
+  financialSettlement Json?                  @map("financial_settlement")
+  createdAt           DateTime               @default(now()) @map("created_at")
+  updatedAt           DateTime               @updatedAt @map("updated_at")
+
+  client ClientAccount @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId, createdAt])
+  @@index([status, createdAt])
+  @@map("client_withdrawals")
+}
+
+model LegacyClientPayment {
+  id                       String                    @id @default(uuid()) @db.Uuid
+  paymentId                String                    @unique @map("payment_id")
+  clientId                 String                    @map("client_id") @db.Uuid
+  vendorId                 String?                   @map("vendor_id") @db.Uuid
+  amount                   Float
+  paymentMethod            String                    @default("wallet") @map("payment_method")
+  bankDetails              Json                      @default("{}") @map("bank_details")
+  walletDetails            Json                      @default("{}") @map("wallet_details")
+  fcfsSequenceAtAssignment Int                       @default(0) @map("fcfs_sequence_at_assignment")
+  fcfsPositionAtAssignment Int                       @default(0) @map("fcfs_position_at_assignment")
+  assignedAt               DateTime                  @default(now()) @map("assigned_at")
+  transactionId            String?                   @map("transaction_id")
+  paymentTime              DateTime?                 @map("payment_time")
+  paymentProof             String?                   @map("payment_proof")
+  clientNote               String?                   @map("client_note")
+  clientSubmittedAt        DateTime?                 @map("client_submitted_at")
+  status                   LegacyClientPaymentStatus @default(ASSIGNED)
+  vendorConfirmedAt        DateTime?                 @map("vendor_confirmed_at")
+  vendorRejectedAt         DateTime?                 @map("vendor_rejected_at")
+  vendorRejectionReason    String?                   @map("vendor_rejection_reason")
+  vendorBalanceBefore      Float?                    @map("vendor_balance_before")
+  vendorBalanceAfter       Float?                    @map("vendor_balance_after")
+  commissionSnapshot       Json                      @default("{}") @map("commission_snapshot")
+  clientReference          String?                   @map("client_reference")
+  ipAddress                String?                   @map("ip_address")
+  createdAt                DateTime                  @default(now()) @map("created_at")
+  updatedAt                DateTime                  @updatedAt @map("updated_at")
+
+  client ClientAccount @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  vendor Vendor?       @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+
+  @@index([clientId, status])
+  @@index([vendorId, status])
+  @@map("legacy_client_payments")
 }
 
 model AuditLog {
@@ -613,4 +807,117 @@ model AuditLog {
   @@index([targetType, targetId])
   @@index([timestamp])
   @@map("audit_logs")
+}
+
+model WebsiteSettings {
+  id             String   @id @default("default")
+  instagramUrl   String   @default("") @map("instagram_url")
+  threadsUrl     String   @default("") @map("threads_url")
+  linkedinUrl    String   @default("") @map("linkedin_url")
+  facebookUrl    String   @default("") @map("facebook_url")
+  twitterUrl     String   @default("") @map("twitter_url")
+  supportPhone   String   @default("+971 58 191 0073") @map("support_phone")
+  supportEmail   String   @default("sales@mofinn.com") @map("support_email")
+  officeLocation String   @default("Mofinn Global Payments HQ · Bin Dasmal Building 1, Office 80 Al Quoz Industrial First, Dubai - UAE") @map("office_location")
+  updatedBy      String?  @map("updated_by")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@map("website_settings")
+}
+
+model WebsiteInquiry {
+  id               String        @id @default(uuid()) @db.Uuid
+  fullName         String        @map("full_name")
+  email            String
+  phone            String        @default("")
+  company          String        @default("")
+  industry         String        @default("")
+  country          String        @default("")
+  selectedProducts String[]      @default([]) @map("selected_products")
+  monthlyVolume    String        @default("") @map("monthly_volume")
+  notes            String        @default("")
+  sourcePage       String        @default("landing") @map("source_page")
+  status           InquiryStatus @default(new)
+  adminNotes       String        @default("") @map("admin_notes")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  @@index([status, createdAt])
+  @@index([email])
+  @@map("website_inquiries")
+}
+
+model BloggerAccount {
+  id               String     @id @default(uuid()) @db.Uuid
+  name             String
+  email            String     @unique
+  passwordHash     String     @map("password_hash")
+  bio              String     @default("")
+  isActive         Boolean    @default(true) @map("is_active")
+  lastLoginAt      DateTime?  @map("last_login_at")
+  createdByAdminId String?    @map("created_by_admin_id") @db.Uuid
+  createdAt        DateTime   @default(now()) @map("created_at")
+  updatedAt        DateTime   @updatedAt @map("updated_at")
+  blogPosts        BlogPost[]
+
+  @@index([isActive])
+  @@map("blogger_accounts")
+}
+
+model BlogPost {
+  id              String          @id @default(uuid()) @db.Uuid
+  authorId        String?         @map("author_id") @db.Uuid
+  authorName      String          @default("Mofinn Editorial") @map("author_name")
+  title           String
+  slug            String          @unique
+  category        String          @default("Payments")
+  excerpt         String          @default("")
+  content         String          @default("")
+  coverImage      String          @default("") @map("cover_image")
+  readTime        String          @default("4 min read") @map("read_time")
+  status          BlogPostStatus  @default(draft)
+  publishedAt     DateTime?       @map("published_at")
+  metaTitle       String          @default("") @map("meta_title")
+  metaDescription String          @default("") @map("meta_description")
+  focusKeyword    String          @default("") @map("focus_keyword")
+  metaKeywords    String          @default("") @map("meta_keywords")
+  canonicalUrl    String          @default("") @map("canonical_url")
+  ogTitle         String          @default("") @map("og_title")
+  ogDescription   String          @default("") @map("og_description")
+  ogImage         String          @default("") @map("og_image")
+  noIndex         Boolean         @default(false) @map("no_index")
+  viewsCount      Int             @default(0) @map("views_count")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+  author          BloggerAccount? @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  reviews         WebsiteReview[]
+
+  @@index([status, publishedAt])
+  @@index([authorId, createdAt])
+  @@map("blog_posts")
+}
+
+model WebsiteReview {
+  id             String       @id @default(uuid()) @db.Uuid
+  reviewerName   String       @map("reviewer_name")
+  companyName    String       @default("") @map("company_name")
+  roleOrLocation String       @default("") @map("role_or_location")
+  rating         Float        @default(5.0)
+  quote          String
+  reviewType     String       @default("customer_story") @map("review_type")
+  blogPostId     String?      @map("blog_post_id") @db.Uuid
+  status         ReviewStatus @default(pending)
+  bloggerNote    String       @default("") @map("blogger_note")
+  reviewedById   String?      @map("reviewed_by_id")
+  reviewedByRole String?      @map("reviewed_by_role")
+  reviewedAt     DateTime?    @map("reviewed_at")
+  displayDate    String       @default("") @map("display_date")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  blogPost       BlogPost?    @relation(fields: [blogPostId], references: [id], onDelete: SetNull)
+
+  @@index([status, reviewType, createdAt])
+  @@index([blogPostId])
+  @@map("website_reviews")
 }

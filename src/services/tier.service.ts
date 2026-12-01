@@ -1,6 +1,7 @@
 import type { Prisma, VendorTier } from "@prisma/client";
 import { prisma } from "../config/database.js";
 import { AppError } from "../middleware/errorHandler.js";
+import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
 
 export interface DefaultTierSeed {
@@ -234,7 +235,13 @@ export const createTier = async (
     },
   });
 
-  return formatTierWithVirtuals(tier);
+  const formatted = formatTierWithVirtuals(tier);
+  emitRealtimeEvent({
+    event: "tier:updated",
+    includeAllVendors: true,
+    payload: { action: "created", tierId: tier.id },
+  });
+  return formatted;
 };
 
 export const updateTier = async (
@@ -310,7 +317,13 @@ export const updateTier = async (
     },
   });
 
-  return formatTierWithVirtuals(updated);
+  const formatted = formatTierWithVirtuals(updated);
+  emitRealtimeEvent({
+    event: "tier:updated",
+    includeAllVendors: true,
+    payload: { action: "updated", tierId: updated.id },
+  });
+  return formatted;
 };
 
 export const deleteTier = async (
@@ -331,6 +344,12 @@ export const deleteTier = async (
     targetType: "VendorTier",
     targetId: id,
     metadata: { displayName: existing.displayName },
+  });
+
+  emitRealtimeEvent({
+    event: "tier:updated",
+    includeAllVendors: true,
+    payload: { action: "deleted", tierId: id },
   });
 
   return { message: `Tier "${existing.displayName}" deleted successfully` };

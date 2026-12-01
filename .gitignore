@@ -9,6 +9,10 @@ node_modules/
 # Build output
 dist/
 
+# MongoDB local backups & temporary files
+backups/
+*.tmp*
+
 # Logs
 logs/
 *.log

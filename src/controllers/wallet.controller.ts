@@ -21,6 +21,21 @@ export const getVendorTransactions = asyncHandler(async (req, res) => {
   );
 });
 
+export const getVendorCommissionTransactions = asyncHandler(async (req, res) => {
+  const vendorId = requireVendorId(req);
+  const result = await walletService.getVendorCommissionTransactions(
+    vendorId,
+    req.query
+  );
+
+  sendSuccess(
+    res,
+    200,
+    "Commission transactions retrieved successfully",
+    result
+  );
+});
+
 export const getVendorOverviewStats = asyncHandler(async (req, res) => {
   const vendorId = requireVendorId(req);
   const timeframe =

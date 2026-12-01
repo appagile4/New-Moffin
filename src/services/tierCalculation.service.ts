@@ -2,6 +2,7 @@ import type { Prisma, VendorMonthlyTier, VendorTier } from "@prisma/client";
 import { prisma } from "../config/database.js";
 import { AppError } from "../middleware/errorHandler.js";
 import { runTransaction } from "../utils/dbTransaction.js";
+import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
 import { seedDefaultTiers } from "./tier.service.js";
 
@@ -370,7 +371,7 @@ export const setManualCommission = async (
   const matchedTier = await findTierByCommissionRate(numericRate);
   const { year, month } = getKolkataDate();
 
-  return runTransaction(async (tx) => {
+  const result = await runTransaction(async (tx) => {
     const monthly = await getOrCreateMonthlyRecord(vendorId, year, month, tx);
     const totalTopUp = await calculateMonthlyTopUpSum(vendorId, year, month, tx);
     const prevTierId = monthly.currentTierId;
@@ -450,6 +451,25 @@ export const setManualCommission = async (
       currentTierDisplayName: matchedTier.displayName,
     };
   });
+
+  emitRealtimeEvent({
+    event: "tier:updated",
+    vendorId,
+    payload: {
+      action: "manual_commission_set",
+      effectiveCommissionRate: result.effectiveCommissionRate,
+      currentTierDisplayName: result.currentTierDisplayName,
+    },
+  });
+  emitRealtimeEvent({
+    event: "vendor:updated",
+    vendorId,
+    payload: {
+      action: "manual_commission_set",
+    },
+  });
+
+  return result;
 };
 
 export const removeManualCommission = async (
@@ -463,7 +483,7 @@ export const removeManualCommission = async (
 
   const { year, month } = getKolkataDate();
 
-  return runTransaction(async (tx) => {
+  const result = await runTransaction(async (tx) => {
     const monthly = await getOrCreateMonthlyRecord(vendorId, year, month, tx);
     const totalTopUp = await calculateMonthlyTopUpSum(vendorId, year, month, tx);
     const { currentTier, nextTier, amountToNextTier, progressPercentage } =
@@ -547,6 +567,25 @@ export const removeManualCommission = async (
       currentTierDisplayName: currentTier.displayName,
     };
   });
+
+  emitRealtimeEvent({
+    event: "tier:updated",
+    vendorId,
+    payload: {
+      action: "manual_commission_removed",
+      effectiveCommissionRate: result.effectiveCommissionRate,
+      currentTierDisplayName: result.currentTierDisplayName,
+    },
+  });
+  emitRealtimeEvent({
+    event: "vendor:updated",
+    vendorId,
+    payload: {
+      action: "manual_commission_removed",
+    },
+  });
+
+  return result;
 };
 
 export const getVendorEffectiveCommission = async (

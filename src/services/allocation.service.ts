@@ -4,6 +4,7 @@ import { prisma } from "../config/database.js";
 import { AppError } from "../middleware/errorHandler.js";
 import { runTransaction } from "../utils/dbTransaction.js";
 import { parsePaginationParams } from "../utils/vendorSanitizer.js";
+import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
 import { getVendorEffectiveCommission } from "./tierCalculation.service.js";
 import { generateTransactionNumber } from "./wallet.service.js";
@@ -255,6 +256,31 @@ export const createClientPaymentRequest = async (payload: {
     });
 
     if (allocated) {
+      emitRealtimeEvent({
+        event: "client_payment:updated",
+        vendorId: allocated.vendor.id,
+        payload: {
+          action: "allocated",
+          transactionId: allocated.transaction.transactionId,
+          status: allocated.status,
+          requestedAmount: numAmount,
+        },
+      });
+      emitRealtimeEvent({
+        event: "wallet:updated",
+        vendorId: allocated.vendor.id,
+        payload: {
+          action: "allocated",
+          walletBalance: allocated.wallet.balance,
+        },
+      });
+      emitRealtimeEvent({
+        event: "queue:updated",
+        vendorId: allocated.vendor.id,
+        payload: {
+          action: "allocated",
+        },
+      });
       return allocated;
     }
   }

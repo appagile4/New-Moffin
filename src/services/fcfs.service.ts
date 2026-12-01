@@ -3,6 +3,7 @@ import { prisma } from "../config/database.js";
 import { AppError } from "../middleware/errorHandler.js";
 import { runTransaction } from "../utils/dbTransaction.js";
 import { parsePaginationParams, sanitizeVendorRecord } from "../utils/vendorSanitizer.js";
+import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
 import { getOrCreateVendorWallet } from "./wallet.service.js";
 
@@ -238,6 +239,16 @@ export const reorderQueue = async (
       });
     });
 
+    emitRealtimeEvent({
+      event: "queue:updated",
+      includeAllVendors: false,
+      vendorIds: uniqueOrder,
+      payload: {
+        action: "reordered_batch",
+        vendorOrder: uniqueOrder,
+      },
+    });
+
     return { vendorOrder: uniqueOrder };
   }
 
@@ -250,7 +261,7 @@ export const reorderQueue = async (
     );
   }
 
-  return runTransaction(async (tx) => {
+  const updated = await runTransaction(async (tx) => {
     const entry = await syncVendorToQueue(vendorId, tx);
     const totalCount = await tx.fcfsQueue.count();
     const clampedPos = Math.min(newPosition, Math.max(1, totalCount));
@@ -295,6 +306,17 @@ export const reorderQueue = async (
 
     return updated;
   });
+
+  emitRealtimeEvent({
+    event: "queue:updated",
+    vendorId,
+    payload: {
+      action: "reordered",
+      priorityPosition: updated.priorityPosition,
+    },
+  });
+
+  return updated;
 };
 
 export const getVendorQueueStatus = async (vendorId: string) => {

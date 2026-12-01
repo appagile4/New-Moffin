@@ -21,6 +21,7 @@ import {
   parsePaginationParams,
   sanitizeVendorRecord,
 } from "../utils/vendorSanitizer.js";
+import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
 import { syncVendorToQueue } from "./fcfs.service.js";
 import { getKolkataDate } from "./tierCalculation.service.js";
@@ -976,7 +977,16 @@ export const approveVendorAdmin = async (vendorId: string, adminId: string) => {
     }),
   ]);
 
-  return sanitizeVendorRecord(updated);
+  const sanitized = sanitizeVendorRecord(updated);
+  emitRealtimeEvent({
+    event: "vendor:updated",
+    vendorId,
+    payload: {
+      action: "approved",
+      verificationStatus: updated.verificationStatus,
+    },
+  });
+  return sanitized;
 };
 
 export const rejectVendorAdmin = async (
@@ -1011,7 +1021,16 @@ export const rejectVendorAdmin = async (
     metadata: { rejectionReason: cleanReason },
   });
 
-  return sanitizeVendorRecord(updated);
+  const sanitized = sanitizeVendorRecord(updated);
+  emitRealtimeEvent({
+    event: "vendor:updated",
+    vendorId,
+    payload: {
+      action: "rejected",
+      verificationStatus: updated.verificationStatus,
+    },
+  });
+  return sanitized;
 };
 
 export const setVendorActiveStatusAdmin = async (
@@ -1045,7 +1064,16 @@ export const setVendorActiveStatusAdmin = async (
     metadata: { isActive },
   });
 
-  return sanitizeVendorRecord(updated);
+  const sanitized = sanitizeVendorRecord(updated);
+  emitRealtimeEvent({
+    event: "vendor:updated",
+    vendorId,
+    payload: {
+      action: "active_toggled",
+      isActive,
+    },
+  });
+  return sanitized;
 };
 
 export const reviewVendorDocumentAdmin = async (
@@ -1089,6 +1117,16 @@ export const reviewVendorDocumentAdmin = async (
     targetType: "VendorDocument",
     targetId: documentId,
     metadata: { vendorId, status: rawStatus },
+  });
+
+  emitRealtimeEvent({
+    event: "vendor:updated",
+    vendorId,
+    payload: {
+      action: "document_reviewed",
+      documentId,
+      status: rawStatus,
+    },
   });
 
   return updated;

@@ -2,8 +2,8 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "../config/database.js";
 
 const DEFAULT_TX_OPTIONS = {
-  maxWait: 15_000,
-  timeout: 30_000,
+  maxWait: 20_000,
+  timeout: 60_000,
 } as const;
 
 export const runTransaction = <T>(

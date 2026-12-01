@@ -9,6 +9,7 @@ import { AppError } from "../middleware/errorHandler.js";
 import { isValidUuid } from "../middleware/vendorAdminMiddleware.js";
 import { runTransaction } from "../utils/dbTransaction.js";
 import { parsePaginationParams } from "../utils/vendorSanitizer.js";
+import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
 import { generateTransactionNumber, getOrCreateVendorWallet } from "./wallet.service.js";
 
@@ -194,6 +195,18 @@ export const createWithdrawalRequest = async ({
       availableCommission,
     },
     ipAddress,
+  });
+
+  emitRealtimeEvent({
+    event: "withdrawal:updated",
+    vendorId,
+    payload: {
+      scope: "vendor",
+      action: "created",
+      withdrawalId: withdrawal.withdrawalId,
+      status: withdrawal.status,
+      amount: numAmount,
+    },
   });
 
   return {
@@ -450,6 +463,17 @@ export const adminSendWithdrawalPayment = async ({
     ipAddress,
   });
 
+  emitRealtimeEvent({
+    event: "withdrawal:updated",
+    vendorId: updated.vendorId,
+    payload: {
+      scope: "vendor",
+      action: "payment_sent",
+      withdrawalId: updated.withdrawalId,
+      status: updated.status,
+    },
+  });
+
   return {
     success: true,
     message:
@@ -463,7 +487,7 @@ export const vendorApproveWithdrawal = async (
   vendorId: string,
   ipAddress: string | null = null
 ) => {
-  return runTransaction(async (trx) => {
+  const result = await runTransaction(async (trx) => {
     const withdrawal = await trx.vendorWithdrawal.findFirst({
       where: buildWithdrawalLookupWhere(withdrawalId, vendorId),
     });
@@ -584,6 +608,28 @@ export const vendorApproveWithdrawal = async (
       },
     };
   });
+
+  emitRealtimeEvent({
+    event: "withdrawal:updated",
+    vendorId,
+    payload: {
+      scope: "vendor",
+      action: "approved",
+      withdrawalId: result.data.withdrawalId,
+      status: result.data.status,
+    },
+  });
+  emitRealtimeEvent({
+    event: "wallet:updated",
+    vendorId,
+    payload: {
+      action: "withdrawal_settled",
+      commissionBalance: result.data.commissionBalance,
+      totalWithdrawn: result.data.totalWithdrawn,
+    },
+  });
+
+  return result;
 };
 
 export const vendorRejectWithdrawal = async (
@@ -642,6 +688,17 @@ export const vendorRejectWithdrawal = async (
       rejectionReason: reason,
     },
     ipAddress,
+  });
+
+  emitRealtimeEvent({
+    event: "withdrawal:updated",
+    vendorId,
+    payload: {
+      scope: "vendor",
+      action: "rejected",
+      withdrawalId: updated.withdrawalId,
+      status: updated.status,
+    },
   });
 
   return {

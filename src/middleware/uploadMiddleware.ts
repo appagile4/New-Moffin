@@ -88,5 +88,7 @@ export const uploadOptionalWalletQr =
   createOptionalUploadMiddleware("qrCode", false);
 export const uploadOptionalPaymentProof =
   createOptionalUploadMiddleware("paymentProof", true);
+export const uploadOptionalBlogCover =
+  createOptionalUploadMiddleware("coverImage", false);
 export const uploadOptionalVendorDocument =
   createOptionalUploadMiddleware("document", true);

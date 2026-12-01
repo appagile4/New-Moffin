@@ -12,6 +12,7 @@ import { uploadAssetToCloudinary } from "../utils/cloudinaryUpload.js";
 import { resolveVendorCountry } from "../utils/countryCodes.js";
 import { runTransaction } from "../utils/dbTransaction.js";
 import { parsePaginationParams } from "../utils/vendorSanitizer.js";
+import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
 import { moveVendorToEndOfQueue } from "./fcfs.service.js";
 import { recalculateVendorMonthlyTier } from "./tierCalculation.service.js";
@@ -23,21 +24,186 @@ const generatePrefixedId = (prefix: string): string => {
   return `${prefix}-${ts}-${rand}`;
 };
 
-interface DestinationAllocation {
-  destinationId: string;
-  amount: number;
+interface SerializedDestinationSnapshot {
+  id: string;
   type: DestinationType;
   name: string;
+  bankName: string | null;
+  accountNumber: string | null;
+  branchName: string | null;
+  ifscCode: string | null;
+  accountHolderName: string | null;
+  walletName: string | null;
+  walletId: string | null;
+  qrCode: string | null;
+  minAmount: number;
+  maxAmount: number;
+  instructions: string | null;
+  countryName: string | null;
+  countryIso: string | null;
+  countryCode: string | null;
+  isActive: boolean;
+}
+
+interface DestinationAllocation {
+  destinationId: string;
+  destinationName: string;
+  name: string;
+  type: DestinationType;
+  amount: number;
+  assignedAmount: number;
+  instructions: string | null;
+  destination?: SerializedDestinationSnapshot;
 }
 
 interface TopUpAdminResponseJson {
   selectedDestinations?: string[];
+  assignedDestinations?: SerializedDestinationSnapshot[];
   destinationAllocations?: DestinationAllocation[];
   approvedAmount?: number;
   adminMessage?: string;
   respondedBy?: string;
   respondedAt?: string;
 }
+
+const serializeDestinationSnapshot = (dest: {
+  id: string;
+  type: DestinationType;
+  name: string;
+  bankName: string | null;
+  accountNumber: string | null;
+  branchName: string | null;
+  ifscCode: string | null;
+  accountHolderName: string | null;
+  walletName: string | null;
+  walletId: string | null;
+  qrCode: string | null;
+  minAmount: number;
+  maxAmount: number;
+  instructions: string | null;
+  countryName: string | null;
+  countryIso: string | null;
+  countryCode: string | null;
+  isActive: boolean;
+}): SerializedDestinationSnapshot => ({
+  id: dest.id,
+  type: dest.type,
+  name: dest.name,
+  bankName: dest.bankName,
+  accountNumber: dest.accountNumber,
+  branchName: dest.branchName,
+  ifscCode: dest.ifscCode,
+  accountHolderName: dest.accountHolderName,
+  walletName: dest.walletName,
+  walletId: dest.walletId,
+  qrCode: dest.qrCode,
+  minAmount: dest.minAmount,
+  maxAmount: dest.maxAmount,
+  instructions: dest.instructions,
+  countryName: dest.countryName,
+  countryIso: dest.countryIso,
+  countryCode: dest.countryCode,
+  isActive: dest.isActive,
+});
+
+const enrichTopUpsWithAssignedDestinations = async <
+  T extends { adminResponse: Prisma.JsonValue | null },
+>(
+  topUps: T[]
+): Promise<T[]> => {
+  const idsToFetch = new Set<string>();
+
+  for (const item of topUps) {
+    if (!item.adminResponse || typeof item.adminResponse !== "object") {
+      continue;
+    }
+    const resp = item.adminResponse as TopUpAdminResponseJson;
+    const allocs = Array.isArray(resp.destinationAllocations)
+      ? resp.destinationAllocations
+      : [];
+    const selected = Array.isArray(resp.selectedDestinations)
+      ? resp.selectedDestinations
+      : [];
+    const existingAssigned = Array.isArray(resp.assignedDestinations)
+      ? resp.assignedDestinations
+      : [];
+
+    for (const id of selected) {
+      if (id) idsToFetch.add(id);
+    }
+    for (const d of existingAssigned) {
+      if (d?.id) idsToFetch.add(d.id);
+    }
+    for (const alloc of allocs) {
+      if (alloc?.destinationId) idsToFetch.add(alloc.destinationId);
+    }
+  }
+
+  if (idsToFetch.size === 0) {
+    return topUps;
+  }
+
+  const destRows = await prisma.paymentDestination.findMany({
+    where: { id: { in: [...idsToFetch] } },
+  });
+  const destMap = new Map(
+    destRows.map((d) => [d.id, serializeDestinationSnapshot(d)])
+  );
+
+  return topUps.map((item) => {
+    if (!item.adminResponse || typeof item.adminResponse !== "object") {
+      return item;
+    }
+    const resp = item.adminResponse as TopUpAdminResponseJson;
+    const selected = Array.isArray(resp.selectedDestinations)
+      ? resp.selectedDestinations
+      : [];
+    const existingAssignedMap = new Map(
+      (Array.isArray(resp.assignedDestinations) ? resp.assignedDestinations : []).map(
+        (d) => [d.id, d]
+      )
+    );
+
+    const resolveDest = (id: string, fallback?: SerializedDestinationSnapshot) =>
+      destMap.get(id) ?? existingAssignedMap.get(id) ?? fallback;
+
+    const allocs = Array.isArray(resp.destinationAllocations)
+      ? resp.destinationAllocations.map((alloc) => {
+          const dest = resolveDest(alloc.destinationId, alloc.destination);
+          const resolvedAmount = Number(alloc.assignedAmount ?? alloc.amount ?? 0);
+          return {
+            ...alloc,
+            destinationName: dest?.name || alloc.destinationName || alloc.name || "",
+            name: dest?.name || alloc.name || alloc.destinationName || "",
+            assignedAmount: resolvedAmount,
+            amount: Number(alloc.amount ?? alloc.assignedAmount ?? 0),
+            instructions: dest?.instructions ?? alloc.instructions ?? null,
+            ...(dest ? { destination: dest } : {}),
+          };
+        })
+      : [];
+
+    const allIds = [
+      ...new Set([
+        ...selected,
+        ...allocs.map((a) => a.destinationId),
+      ]),
+    ].filter(Boolean);
+
+    const assignedDestinations = allIds
+      .map((id) => resolveDest(id))
+      .filter((d): d is SerializedDestinationSnapshot => Boolean(d));
+
+    return {
+      ...item,
+      adminResponse: {
+        ...resp,
+        destinationAllocations: allocs,
+        assignedDestinations,
+      } as unknown as Prisma.JsonValue,
+    };
+  });
+};
 
 const parseIdArray = (raw: unknown): string[] => {
   if (Array.isArray(raw)) {
@@ -227,6 +393,17 @@ export const createTopUpRequest = async (
     },
   });
 
+  emitRealtimeEvent({
+    event: "topup:updated",
+    vendorId,
+    payload: {
+      action: "created",
+      topUpRequestId: created.id,
+      topUpId: created.topUpId,
+      status: created.status,
+    },
+  });
+
   return {
     topUpRequestId: created.id,
     topUpId: created.topUpId,
@@ -257,7 +434,7 @@ export const getVendorTopUps = async (
     where.status = query.status as TopUpRequestStatus;
   }
 
-  const [topUps, total] = await Promise.all([
+  const [rawTopUps, total] = await Promise.all([
     prisma.topUpRequest.findMany({
       where,
       orderBy: { createdAt: "desc" },
@@ -272,6 +449,8 @@ export const getVendorTopUps = async (
     }),
     prisma.topUpRequest.count({ where }),
   ]);
+
+  const topUps = await enrichTopUpsWithAssignedDestinations(rawTopUps);
 
   return {
     topUps,
@@ -310,7 +489,8 @@ export const getTopUpById = async (topUpId: string, vendorId?: string) => {
   if (!topUp) {
     throw new AppError("Top-up request not found", 404);
   }
-  return topUp;
+  const [enriched] = await enrichTopUpsWithAssignedDestinations([topUp]);
+  return enriched;
 };
 
 export const getAllTopUpsAdmin = async (
@@ -336,7 +516,7 @@ export const getAllTopUpsAdmin = async (
     where.vendorId = query.vendorId.trim();
   }
 
-  const [topUps, total] = await Promise.all([
+  const [rawTopUps, total] = await Promise.all([
     prisma.topUpRequest.findMany({
       where,
       orderBy: { createdAt: "desc" },
@@ -350,6 +530,11 @@ export const getAllTopUpsAdmin = async (
             lastName: true,
             email: true,
             mobileNumber: true,
+            countryName: true,
+            countryIso: true,
+            countryCode: true,
+            bankAccounts: { where: { isActive: true } },
+            wallets: { where: { isActive: true } },
           },
         },
         confirmations: {
@@ -360,6 +545,8 @@ export const getAllTopUpsAdmin = async (
     }),
     prisma.topUpRequest.count({ where }),
   ]);
+
+  const topUps = await enrichTopUpsWithAssignedDestinations(rawTopUps);
 
   return {
     topUps,
@@ -469,9 +656,13 @@ export const adminRespondTopUp = async (
       splitSum += amount;
       destinationAllocations.push({
         destinationId: dest.id,
-        amount,
-        type: dest.type,
+        destinationName: dest.name,
         name: dest.name,
+        type: dest.type,
+        amount,
+        assignedAmount: amount,
+        instructions: dest.instructions,
+        destination: serializeDestinationSnapshot(dest),
       });
     }
 
@@ -490,6 +681,11 @@ export const adminRespondTopUp = async (
     destIds = destinationAllocations.map((a) => a.destinationId);
   }
 
+  const assignedDestinations: SerializedDestinationSnapshot[] = destIds
+    .map((id) => destMap.get(id))
+    .filter((d): d is NonNullable<typeof d> => Boolean(d))
+    .map(serializeDestinationSnapshot);
+
   const adminMessage =
     payload.adminMessage?.trim() ||
     payload.adminNotes?.trim() ||
@@ -498,6 +694,7 @@ export const adminRespondTopUp = async (
 
   const adminResponse: TopUpAdminResponseJson = {
     selectedDestinations: destIds,
+    assignedDestinations,
     destinationAllocations,
     approvedAmount,
     ...(adminMessage ? { adminMessage } : {}),
@@ -509,7 +706,7 @@ export const adminRespondTopUp = async (
     where: { id: topUpRequestId },
     data: {
       status: "AWAITING_PAYMENT",
-      adminResponse: adminResponse as Prisma.InputJsonValue,
+      adminResponse: adminResponse as unknown as Prisma.InputJsonValue,
     },
   });
 
@@ -523,7 +720,25 @@ export const adminRespondTopUp = async (
       topUpId: updated.topUpId,
       approvedAmount,
       selectedDestinations: destIds,
-      destinationAllocations,
+      destinationAllocations: destinationAllocations.map(
+        ({ destinationId, name, type, amount }) => ({
+          destinationId,
+          name,
+          type,
+          amount,
+        })
+      ),
+    },
+  });
+
+  emitRealtimeEvent({
+    event: "topup:updated",
+    vendorId: updated.vendorId,
+    payload: {
+      action: "admin_responded",
+      topUpRequestId: updated.id,
+      topUpId: updated.topUpId,
+      status: updated.status,
     },
   });
 
@@ -533,7 +748,9 @@ export const adminRespondTopUp = async (
     status: updated.status,
     approvedAmount,
     selectedDestinations: destIds,
+    assignedDestinations,
     destinationAllocations,
+    adminResponse,
   };
 };
 
@@ -734,16 +951,42 @@ export const submitPaymentConfirmation = async (
       db: tx,
     });
 
-    return confirmation;
+    return {
+      confirmation,
+      topUpRequestId: topUp.id,
+      topUpId: topUp.topUpId,
+      topUpStatus: nextTopUpStatus,
+    };
+  });
+
+  emitRealtimeEvent({
+    event: "confirmation:updated",
+    vendorId,
+    payload: {
+      action: "submitted",
+      confirmationId: created.confirmation.id,
+      topUpRequestId: created.topUpRequestId,
+      status: created.confirmation.status,
+    },
+  });
+  emitRealtimeEvent({
+    event: "topup:updated",
+    vendorId,
+    payload: {
+      action: "payment_submitted",
+      topUpRequestId: created.topUpRequestId,
+      topUpId: created.topUpId,
+      status: created.topUpStatus,
+    },
   });
 
   return {
-    confirmationId: created.confirmationId,
-    id: created.id,
-    status: created.status,
-    amountPaid: created.amountPaid,
-    transactionId: created.transactionId,
-    paymentProof: created.paymentProof,
+    confirmationId: created.confirmation.confirmationId,
+    id: created.confirmation.id,
+    status: created.confirmation.status,
+    amountPaid: created.confirmation.amountPaid,
+    transactionId: created.confirmation.transactionId,
+    paymentProof: created.confirmation.paymentProof,
   };
 };
 
@@ -847,6 +1090,11 @@ export const getAllConfirmationsAdmin = async (
             lastName: true,
             email: true,
             mobileNumber: true,
+            countryName: true,
+            countryIso: true,
+            countryCode: true,
+            bankAccounts: { where: { isActive: true } },
+            wallets: { where: { isActive: true } },
           },
         },
         topUpRequest: true,
@@ -871,7 +1119,10 @@ export const adminApprovePayment = async (
   confirmationId: string,
   adminId: string
 ) => {
-  return runTransaction(async (tx) => {
+  let emittedTopUpRequestId: string | null = null;
+  let emittedTopUpStatus: TopUpRequestStatus | null = null;
+
+  const result = await runTransaction(async (tx) => {
     const confirmation = await tx.paymentConfirmation.findUnique({
       where: { id: confirmationId },
       include: { topUpRequest: true },
@@ -925,6 +1176,8 @@ export const adminApprovePayment = async (
       where: { id: topUp.id },
       data: { status: nextTopUpStatus },
     });
+    emittedTopUpRequestId = topUp.id;
+    emittedTopUpStatus = nextTopUpStatus;
 
     const { wallet, transaction } = await creditWallet({
       vendorId: confirmation.vendorId,
@@ -970,6 +1223,44 @@ export const adminApprovePayment = async (
       transactionNumber: transaction.transactionNumber,
     };
   });
+
+  emitRealtimeEvent({
+    event: "confirmation:updated",
+    vendorId: result.vendorId,
+    payload: {
+      action: "approved",
+      confirmationId,
+      topUpRequestId: emittedTopUpRequestId,
+      status: result.status,
+    },
+  });
+  emitRealtimeEvent({
+    event: "topup:updated",
+    vendorId: result.vendorId,
+    payload: {
+      action: "approved",
+      topUpRequestId: emittedTopUpRequestId,
+      status: emittedTopUpStatus,
+    },
+  });
+  emitRealtimeEvent({
+    event: "wallet:updated",
+    vendorId: result.vendorId,
+    payload: {
+      action: "topup_credited",
+      amount: result.creditedAmount,
+      walletBalance: result.walletBalance,
+    },
+  });
+  emitRealtimeEvent({
+    event: "tier:updated",
+    vendorId: result.vendorId,
+    payload: {
+      action: "recalculated",
+    },
+  });
+
+  return result;
 };
 
 export const adminRejectPayment = async (
@@ -982,7 +1273,11 @@ export const adminRejectPayment = async (
     throw new AppError("rejectionReason is required", 400);
   }
 
-  return runTransaction(async (tx) => {
+  let emittedVendorId: string | null = null;
+  let emittedTopUpRequestId: string | null = null;
+  let emittedTopUpStatus: TopUpRequestStatus | null = null;
+
+  const result = await runTransaction(async (tx) => {
     const confirmation = await tx.paymentConfirmation.findUnique({
       where: { id: confirmationId },
       include: { topUpRequest: true },
@@ -1024,6 +1319,9 @@ export const adminRejectPayment = async (
       where: { id: topUp.id },
       data: { status: nextTopUpStatus },
     });
+    emittedVendorId = confirmation.vendorId;
+    emittedTopUpRequestId = topUp.id;
+    emittedTopUpStatus = nextTopUpStatus;
 
     await logAction({
       actor: adminId,
@@ -1044,4 +1342,26 @@ export const adminRejectPayment = async (
       rejectionReason: updated.rejectionReason,
     };
   });
+
+  emitRealtimeEvent({
+    event: "confirmation:updated",
+    vendorId: emittedVendorId,
+    payload: {
+      action: "rejected",
+      confirmationId,
+      topUpRequestId: emittedTopUpRequestId,
+      status: result.status,
+    },
+  });
+  emitRealtimeEvent({
+    event: "topup:updated",
+    vendorId: emittedVendorId,
+    payload: {
+      action: "rejected",
+      topUpRequestId: emittedTopUpRequestId,
+      status: emittedTopUpStatus,
+    },
+  });
+
+  return result;
 };

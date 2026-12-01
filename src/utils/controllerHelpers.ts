@@ -17,6 +17,14 @@ export const requireAdminId = (req: Request): string => {
   return adminId;
 };
 
+export const requireClientId = (req: Request): string => {
+  const clientId = req.client?.id;
+  if (!clientId) {
+    throw new AppError("Client authentication required.", 401);
+  }
+  return clientId;
+};
+
 export const sendSuccess = (
   res: Response,
   statusCode: number,

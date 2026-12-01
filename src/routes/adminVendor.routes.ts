@@ -1,11 +1,16 @@
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
 import { prisma } from "../config/database.js";
+import * as adminAuthController from "../controllers/adminAuth.controller.js";
+import * as adminClientController from "../controllers/adminClient.controller.js";
+import * as clientWithdrawalController from "../controllers/clientWithdrawal.controller.js";
 import * as fcfsController from "../controllers/fcfs.controller.js";
 import * as paymentDestinationController from "../controllers/paymentDestination.controller.js";
 import * as tierController from "../controllers/tier.controller.js";
 import * as topUpController from "../controllers/topUp.controller.js";
 import * as vendorPortalController from "../controllers/vendorPortal.controller.js";
 import * as walletController from "../controllers/wallet.controller.js";
+import * as websiteCmsController from "../controllers/websiteCms.controller.js";
 import * as withdrawalController from "../controllers/withdrawal.controller.js";
 import {
   uploadOptionalPaymentProof,
@@ -19,6 +24,34 @@ import {
 import { asyncHandler } from "../utils/asyncHandler.js";
 
 const router = Router();
+
+const adminAuthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many authentication attempts. Please wait before retrying.",
+  },
+});
+
+// SuperAdmin Authentication (Supabase Auth email/password + PG SuperAdmin check; no self-registration)
+router.post("/login", adminAuthLimiter, adminAuthController.adminLogin);
+router.post("/refresh", adminAuthController.adminRefresh);
+router.post("/logout", adminAuthController.adminLogout);
+router.get(
+  "/me",
+  authenticateAdmin,
+  requireSuperAdmin,
+  adminAuthController.getAdminProfile
+);
+router.get(
+  "/dashboard-summary",
+  authenticateAdmin,
+  requireSuperAdmin,
+  adminAuthController.getDashboardSummary
+);
 
 // Vendor management & approvals
 router.get("/vendors/pending", authenticateAdmin, vendorPortalController.getPendingVendors);
@@ -255,21 +288,138 @@ router.post(
   withdrawalController.adminSendWithdrawalPayment
 );
 
-// Audit logs
+// Client management & analytics
+router.get("/clients/stats", authenticateAdmin, adminClientController.getAdminClientStats);
+router.get("/clients", authenticateAdmin, adminClientController.getAdminClients);
 router.get(
-  "/audit-logs",
+  ["/clients/transactions", "/client-transactions"],
+  authenticateAdmin,
+  adminClientController.getAllClientTransactionsAdmin
+);
+router.get(
+  "/clients/:clientId",
+  authenticateAdmin,
+  validateUuidParam("clientId"),
+  adminClientController.getAdminClientById
+);
+router.patch(
+  "/clients/:clientId/status",
+  authenticateAdmin,
+  requireSuperAdmin,
+  validateUuidParam("clientId"),
+  adminClientController.updateAdminClientStatus
+);
+
+// Legacy client payments read-only inspection
+router.get(
+  "/legacy-payments",
   authenticateAdmin,
   asyncHandler(async (_req, res) => {
-    const logs = await prisma.auditLog.findMany({
+    const payments = await prisma.legacyClientPayment.findMany({
       orderBy: { createdAt: "desc" },
-      take: 150,
+      take: 100,
+      include: {
+        client: { select: { id: true, firstName: true, lastName: true, email: true } },
+        vendor: { select: { id: true, firstName: true, lastName: true, email: true } },
+      },
     });
     res.status(200).json({
       success: true,
-      count: logs.length,
-      data: { logs },
+      message: "Legacy client payments retrieved successfully",
+      data: { payments, count: payments.length },
     });
   })
+);
+
+// Client withdrawals & payout management
+router.get(
+  "/client-withdrawals",
+  authenticateAdmin,
+  clientWithdrawalController.adminGetClientWithdrawals
+);
+router.get(
+  "/client-withdrawals/:id",
+  authenticateAdmin,
+  clientWithdrawalController.adminGetClientWithdrawalById
+);
+router.post(
+  "/client-withdrawals/:id/send-payment",
+  authenticateAdmin,
+  requireSuperAdmin,
+  uploadOptionalPaymentProof,
+  clientWithdrawalController.adminSendClientWithdrawalPayment
+);
+
+// Admin profit & commission analytics
+router.get(
+  "/profits",
+  authenticateAdmin,
+  clientWithdrawalController.adminGetProfitAnalytics
+);
+
+// Enriched audit logs
+router.get("/audit-logs", authenticateAdmin, adminClientController.getAuditLogs);
+
+// Website CMS, Inquiry Lead Management, Social Links, Blogger Accounts & Reviews
+router.get(
+  "/website/overview",
+  authenticateAdmin,
+  requireSuperAdmin,
+  websiteCmsController.adminGetOverview
+);
+router.patch(
+  "/website/inquiries/:inquiryId",
+  authenticateAdmin,
+  requireSuperAdmin,
+  validateUuidParam("inquiryId"),
+  websiteCmsController.adminUpdateInquiry
+);
+router.delete(
+  "/website/inquiries/:inquiryId",
+  authenticateAdmin,
+  requireSuperAdmin,
+  validateUuidParam("inquiryId"),
+  websiteCmsController.adminDeleteInquiry
+);
+router.put(
+  "/website/settings",
+  authenticateAdmin,
+  requireSuperAdmin,
+  websiteCmsController.adminUpdateSettings
+);
+router.post(
+  "/website/bloggers",
+  authenticateAdmin,
+  requireSuperAdmin,
+  websiteCmsController.adminCreateBlogger
+);
+router.patch(
+  "/website/bloggers/:bloggerId/status",
+  authenticateAdmin,
+  requireSuperAdmin,
+  validateUuidParam("bloggerId"),
+  websiteCmsController.adminToggleBloggerStatus
+);
+router.patch(
+  "/website/bloggers/:bloggerId/password",
+  authenticateAdmin,
+  requireSuperAdmin,
+  validateUuidParam("bloggerId"),
+  websiteCmsController.adminResetBloggerPassword
+);
+router.patch(
+  "/website/reviews/:reviewId",
+  authenticateAdmin,
+  requireSuperAdmin,
+  validateUuidParam("reviewId"),
+  websiteCmsController.adminModerateReview
+);
+router.delete(
+  "/website/reviews/:reviewId",
+  authenticateAdmin,
+  requireSuperAdmin,
+  validateUuidParam("reviewId"),
+  websiteCmsController.adminDeleteReview
 );
 
 export default router;
