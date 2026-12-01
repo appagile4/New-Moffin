@@ -21,6 +21,7 @@ import {
   type VendorRegisterPayload,
   type VendorRegisterPendingResponse,
 } from "@/services/vendorAuthApi";
+import { unregisterCachedPushTokenOnSignOutAsync } from "@/services/pushNotifications";
 
 const TOKEN_STORAGE_KEY = "@moffin_vendor_token";
 const VENDOR_STORAGE_KEY = "@moffin_vendor_profile";
@@ -363,12 +364,15 @@ export const updateVendorProfilePhotoThunk = createAsyncThunk<
   }
 });
 
-export const signOutVendorThunk = createAsyncThunk<void>(
-  "vendorAuth/signOut",
-  async () => {
-    await clearPersistedAuthSession();
-  }
-);
+export const signOutVendorThunk = createAsyncThunk<
+  void,
+  void,
+  { state: { vendorAuth: VendorAuthState } }
+>("vendorAuth/signOut", async (_, { getState }) => {
+  const token = getState().vendorAuth.token;
+  await unregisterCachedPushTokenOnSignOutAsync(token);
+  await clearPersistedAuthSession();
+});
 
 const handleSubmitPending = (state: VendorAuthState) => {
   state.isSubmitting = true;

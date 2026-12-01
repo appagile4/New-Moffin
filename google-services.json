@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "244589134582",
+    "project_id": "mofinn-d9c3a",
+    "storage_bucket": "mofinn-d9c3a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:244589134582:android:27102404776f8c12fc22d7",
+        "android_client_info": {
+          "package_name": "com.mofinn"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAAkaAj1uUmT6uGwBL-2FSj5lLlw_V2bbU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

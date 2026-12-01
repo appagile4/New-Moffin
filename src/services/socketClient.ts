@@ -1,5 +1,5 @@
 import { io, type Socket } from "socket.io-client";
-import { getApiBaseUrl } from "@/config/api";
+import { getSocketBaseUrl } from "@/config/api";
 
 export type VendorRealtimeEventName =
   | "topup:updated"
@@ -10,7 +10,8 @@ export type VendorRealtimeEventName =
   | "wallet:updated"
   | "vendor:updated"
   | "tier:updated"
-  | "queue:updated";
+  | "queue:updated"
+  | "notification:new";
 
 export type VendorSocketStatus =
   | "disconnected"
@@ -27,16 +28,13 @@ const TRACKED_EVENTS: readonly VendorRealtimeEventName[] = [
   "vendor:updated",
   "tier:updated",
   "queue:updated",
+  "notification:new",
 ];
 
 type EventSubscriber = (event: string, payload: unknown) => void;
 type StatusSubscriber = (status: VendorSocketStatus) => void;
 
-const getSocketServerOrigin = (): string =>
-  getApiBaseUrl()
-    .trim()
-    .replace(/\/+$/, "")
-    .replace(/\/api$/, "");
+const getSocketServerOrigin = (): string => getSocketBaseUrl();
 
 let socket: Socket | null = null;
 let activeToken: string | null = null;

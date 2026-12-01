@@ -31,7 +31,13 @@ yarn-error.*
 *.pem
 
 # local env files
+.env
 .env*.local
+
+# Firebase service account & APNs signing keys (NEVER commit private keys)
+*firebase-adminsdk*.json
+*service-account*.json
+AuthKey_*.p8
 
 # typescript
 *.tsbuildinfo

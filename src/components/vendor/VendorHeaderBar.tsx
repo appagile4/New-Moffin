@@ -1,8 +1,9 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import React from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { NotificationCenterModal } from "@/components/notifications/NotificationCenterModal";
 import { useAppSelector } from "@/store/hooks";
 
 interface VendorHeaderBarProps {
@@ -14,6 +15,8 @@ export const VendorHeaderBar: React.FC<VendorHeaderBarProps> = ({
 }) => {
   const { vendor } = useAppSelector((state) => state.vendorAuth);
   const { tierProgress } = useAppSelector((state) => state.vendorPortal);
+  const { unreadCount } = useAppSelector((state) => state.notifications);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
 
   const displayName = vendor
     ? `${vendor.firstName}${vendor.lastName ? ` ${vendor.lastName}` : ""}`.trim()
@@ -29,13 +32,10 @@ export const VendorHeaderBar: React.FC<VendorHeaderBarProps> = ({
     : "V";
 
   const handleOpenNotifications = () => {
-    Alert.alert(
-      "Notifications",
-      pendingCount > 0
-        ? `You have ${pendingCount} pending transaction request${pendingCount === 1 ? "" : "s"} awaiting review in Statement.`
-        : "You are all caught up. No unread alerts."
-    );
+    setNotificationsOpen(true);
   };
+
+  const hasUnreadAlerts = unreadCount > 0 || pendingCount > 0;
 
   return (
     <View style={styles.headerRow}>
@@ -87,9 +87,23 @@ export const VendorHeaderBar: React.FC<VendorHeaderBarProps> = ({
           accessibilityLabel="Notifications"
         >
           <Ionicons name="notifications-outline" size={20} color="#111827" />
-          {pendingCount > 0 ? <View style={styles.bellDot} /> : null}
+          {unreadCount > 0 ? (
+            <View style={styles.unreadBadge}>
+              <Text style={styles.unreadBadgeText}>
+                {unreadCount > 99 ? "99+" : unreadCount}
+              </Text>
+            </View>
+          ) : hasUnreadAlerts ? (
+            <View style={styles.bellDot} />
+          ) : null}
         </Pressable>
       </View>
+
+      <NotificationCenterModal
+        visible={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
+        pendingTransactionsCount={pendingCount}
+      />
     </View>
   );
 };
@@ -193,5 +207,24 @@ const styles = StyleSheet.create({
     height: 7,
     borderRadius: 4,
     backgroundColor: "#EF4444",
+  },
+  unreadBadge: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    borderRadius: 9,
+    backgroundColor: "#EF4444",
+    borderWidth: 1.5,
+    borderColor: "#FFFFFF",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  unreadBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 10,
+    fontWeight: "800",
   },
 });

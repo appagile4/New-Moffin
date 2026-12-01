@@ -1,6 +1,7 @@
 import { Stack } from "expo-router";
 import { useEffect } from "react";
 import { Provider } from "react-redux";
+import { PushNotificationBridge } from "@/components/notifications/PushNotificationBridge";
 import { VendorRealtimeBridge } from "@/components/vendor/VendorRealtimeBridge";
 import { store } from "@/store";
 import { useAppDispatch } from "@/store/hooks";
@@ -16,6 +17,7 @@ function RootLayoutNav() {
   return (
     <>
       <VendorRealtimeBridge />
+      <PushNotificationBridge />
       <Stack screenOptions={{ headerShown: false }} />
     </>
   );
