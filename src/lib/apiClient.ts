@@ -1,6 +1,4 @@
-const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:5005/api"
-).replace(/\/+$/, "");
+import { API_BASE_URL } from "@/lib/apiConfig";
 
 let inMemoryAccessToken: string | null = null;
 let pendingRefreshPromise: Promise<boolean> | null = null;

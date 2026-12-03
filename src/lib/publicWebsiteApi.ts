@@ -1,18 +1,13 @@
 "use client";
 
 import { io, type Socket } from "socket.io-client";
+import { API_BASE_URL, SOCKET_BASE_URL } from "@/lib/apiConfig";
 import type {
   BlogPostRecord,
   PublicWebsiteBundleResponse,
   WebsiteInquiryRecord,
   WebsiteReviewRecord,
 } from "@/types/website";
-
-const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:5005/api"
-).replace(/\/+$/, "");
-
-const SOCKET_BASE_URL = API_BASE_URL.replace(/\/api$/, "");
 
 async function publicRequest<T>(
   path: string,

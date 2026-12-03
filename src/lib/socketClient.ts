@@ -1,6 +1,7 @@
 "use client";
 
 import { io, type Socket } from "socket.io-client";
+import { SOCKET_BASE_URL } from "@/lib/apiConfig";
 import { getAccessToken } from "@/lib/apiClient";
 
 export type RealtimeEventName =
@@ -46,14 +47,7 @@ const ALL_EVENTS: readonly RealtimeEventName[] = [
 type EventSubscriber = (event: string, payload: unknown) => void;
 type StatusSubscriber = (status: SocketConnectionStatus) => void;
 
-const getSocketBaseUrl = (): string => {
-  const apiUrl = (
-    process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:5005/api"
-  )
-    .trim()
-    .replace(/\/+$/, "");
-  return apiUrl.replace(/\/api$/, "");
-};
+const getSocketBaseUrl = (): string => SOCKET_BASE_URL;
 
 let socket: Socket | null = null;
 let currentStatus: SocketConnectionStatus = "disconnected";
