@@ -135,22 +135,42 @@ const appBuildUploader = multer({
   },
 });
 
-export const uploadAppBuildFile: RequestHandler = (req, res, next) => {
-  appBuildUploader.single("appBuild")(req, res, (err) => {
-    if (err instanceof multer.MulterError) {
-      if (err.code === "LIMIT_FILE_SIZE") {
-        return next(
-          new AppError(
-            "App build file exceeds the 250 MB maximum upload limit.",
-            400
-          )
-        );
+const createAppBuildSingleMiddleware = (
+  uploader: multer.Multer,
+  fieldName: string,
+  limitExceededMessage: string
+): RequestHandler => {
+  return (req, res, next) => {
+    uploader.single(fieldName)(req, res, (err) => {
+      if (err instanceof multer.MulterError) {
+        if (err.code === "LIMIT_FILE_SIZE") {
+          return next(new AppError(limitExceededMessage, 400));
+        }
+        return next(new AppError(err.message, 400));
       }
-      return next(new AppError(err.message, 400));
-    }
-    if (err) {
-      return next(err);
-    }
-    next();
-  });
+      if (err) {
+        return next(err);
+      }
+      next();
+    });
+  };
 };
+
+export const uploadAppBuildFile: RequestHandler = createAppBuildSingleMiddleware(
+  appBuildUploader,
+  "appBuild",
+  "App build file exceeds the 250 MB maximum upload limit."
+);
+
+const appBuildChunkUploader = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 10 * 1024 * 1024,
+  },
+});
+
+export const uploadAppBuildChunk: RequestHandler = createAppBuildSingleMiddleware(
+  appBuildChunkUploader,
+  "chunk",
+  "App build chunk exceeds the 10 MB per-chunk upload limit."
+);

@@ -1,4 +1,6 @@
 import bcrypt from "bcryptjs";
+import crypto from "crypto";
+import fs from "fs";
 import path from "path";
 import jwt, { type SignOptions } from "jsonwebtoken";
 import { prisma } from "../config/database.js";
@@ -7,12 +9,21 @@ import { AppError } from "../middleware/errorHandler.js";
 import type { AuthenticatedBloggerContext } from "../middleware/bloggerAuthMiddleware.js";
 import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import {
+  APP_BUILD_CHUNK_SIZE_BYTES,
+  APP_BUILD_MAX_CHUNK_UPLOAD_BYTES,
+  MAX_APP_BUILD_BYTES,
+  deleteChunkDir,
   deleteStoredAppBuildFile,
+  ensureAppBuildsDir,
+  ensureChunkDir,
+  generateAppBuildDiskFilename,
   getSafeAppBuildExtension,
   hasStoredAppBuildFile,
   normalizeAppBuildOriginalName,
   purgeAllAppBuildFilesExcept,
+  purgeExpiredChunkSessions,
   resolveSafeAppBuildPath,
+  resolveSafeChunkDir,
 } from "../utils/appBuildStorage.js";
 import { uploadAssetToCloudinary } from "../utils/cloudinaryUpload.js";
 import { logAction } from "./audit.service.js";
@@ -772,6 +783,187 @@ export const adminUpdateWebsiteSettings = async (
   return { settings: serializeSettingsWithAppBuild(settings) };
 };
 
+const CHUNK_MANIFEST_FILE = "meta.json";
+
+interface ChunkUploadManifest {
+  uploadId: string;
+  adminId: string;
+  originalName: string;
+  ext: string;
+  fileSize: number;
+  chunkSize: number;
+  totalChunks: number;
+  version: string | null;
+  notes: string | null;
+  createdAt: string;
+}
+
+const normalizeAppBuildMetadata = (payload: {
+  version?: unknown;
+  notes?: unknown;
+}): { version: string | null; notes: string | null } => {
+  const rawVersion =
+    typeof payload.version === "string" ? payload.version.trim() : "";
+  if (rawVersion.length > 40) {
+    throw new AppError("Version label must be 40 characters or fewer.", 400);
+  }
+
+  const rawNotes =
+    typeof payload.notes === "string" ? payload.notes.trim() : "";
+  if (rawNotes.length > 500) {
+    throw new AppError("Release notes must be 500 characters or fewer.", 400);
+  }
+
+  return {
+    version: rawVersion || null,
+    notes: rawNotes || null,
+  };
+};
+
+const resolveAppBuildMimeType = (ext: string, fallbackMime?: string): string =>
+  ext === ".apk"
+    ? "application/vnd.android.package-archive"
+    : fallbackMime || "application/octet-stream";
+
+const commitAppBuildToSettings = async (params: {
+  storedFileName: string;
+  originalName: string;
+  ext: string;
+  sizeBytes: number;
+  mimeType?: string;
+  version: string | null;
+  notes: string | null;
+  adminId: string;
+  uploadMode: "single" | "chunked";
+}) => {
+  const {
+    storedFileName,
+    originalName,
+    ext,
+    sizeBytes,
+    mimeType,
+    version,
+    notes,
+    adminId,
+    uploadMode,
+  } = params;
+
+  await seedWebsiteCmsDefaults();
+
+  const existing = await prisma.websiteSettings.findUnique({
+    where: { id: "default" },
+    select: { appBuildFileName: true },
+  });
+  const previousFileName = existing?.appBuildFileName ?? null;
+
+  const cleanOriginalName = normalizeAppBuildOriginalName(originalName, ext);
+  const resolvedMimeType = resolveAppBuildMimeType(ext, mimeType);
+
+  const settings = await prisma.websiteSettings.update({
+    where: { id: "default" },
+    data: {
+      appBuildFileName: storedFileName,
+      appBuildOriginalName: cleanOriginalName,
+      appBuildVersion: version,
+      appBuildSizeBytes: sizeBytes,
+      appBuildMimeType: resolvedMimeType,
+      appBuildNotes: notes,
+      appBuildUploadedAt: new Date(),
+      updatedBy: adminId,
+    },
+  });
+
+  // Remove the replaced build immediately after DB update commits, plus stale orphans
+  if (previousFileName && previousFileName !== storedFileName) {
+    await deleteStoredAppBuildFile(previousFileName);
+  }
+  await purgeAllAppBuildFilesExcept(storedFileName, { minAgeMs: 5_000 });
+
+  await logAction({
+    actor: adminId,
+    actorRole: "super_admin",
+    action: "WEBSITE_APP_BUILD_UPLOADED",
+    targetType: "WebsiteSettings",
+    targetId: "default",
+    metadata: {
+      fileName: cleanOriginalName,
+      storedFileName,
+      replacedFileName: previousFileName,
+      version,
+      sizeBytes,
+      uploadMode,
+    },
+  });
+
+  emitRealtimeEvent({
+    event: "website:settings_updated",
+    payload: {
+      action: "app_build_uploaded",
+      version,
+      fileName: cleanOriginalName,
+    },
+    includeAdmins: true,
+    includePublicWebsite: true,
+  });
+
+  return {
+    settings: serializeSettingsWithAppBuild(settings),
+    replacedPreviousBuild: Boolean(previousFileName),
+  };
+};
+
+const getChunkPartPath = (chunkDir: string, chunkIndex: number): string =>
+  path.join(chunkDir, `chunk-${String(chunkIndex).padStart(6, "0")}.part`);
+
+const getExpectedChunkBytes = (
+  manifest: Pick<ChunkUploadManifest, "fileSize" | "chunkSize" | "totalChunks">,
+  chunkIndex: number
+): number =>
+  chunkIndex === manifest.totalChunks - 1
+    ? manifest.fileSize - chunkIndex * manifest.chunkSize
+    : manifest.chunkSize;
+
+const readChunkSessionManifest = async (
+  uploadId: string,
+  adminId: string
+): Promise<{ chunkDir: string; manifest: ChunkUploadManifest }> => {
+  const chunkDir = resolveSafeChunkDir(uploadId);
+  if (!chunkDir) {
+    throw new AppError("Invalid chunk upload session id.", 400);
+  }
+
+  const manifestPath = path.join(chunkDir, CHUNK_MANIFEST_FILE);
+  let rawJson: string;
+  try {
+    rawJson = await fs.promises.readFile(manifestPath, "utf8");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === "ENOENT") {
+      throw new AppError(
+        "App build upload session was not found or has expired. Please restart the upload.",
+        404
+      );
+    }
+    throw err;
+  }
+
+  let manifest: ChunkUploadManifest;
+  try {
+    manifest = JSON.parse(rawJson) as ChunkUploadManifest;
+  } catch {
+    throw new AppError("Corrupted app build upload session metadata.", 400);
+  }
+
+  if (manifest.adminId !== adminId) {
+    throw new AppError(
+      "Upload session does not belong to the active administrator.",
+      403
+    );
+  }
+
+  return { chunkDir, manifest };
+};
+
 export const adminUploadWebsiteAppBuild = async (
   file: Express.Multer.File | undefined,
   payload: { version?: unknown; notes?: unknown },
@@ -797,89 +989,297 @@ export const adminUploadWebsiteAppBuild = async (
       );
     }
 
-    const rawVersion =
-      typeof payload.version === "string" ? payload.version.trim() : "";
-    if (rawVersion.length > 40) {
-      throw new AppError("Version label must be 40 characters or fewer.", 400);
-    }
+    const metadata = normalizeAppBuildMetadata(payload);
 
-    const rawNotes =
-      typeof payload.notes === "string" ? payload.notes.trim() : "";
-    if (rawNotes.length > 500) {
-      throw new AppError("Release notes must be 500 characters or fewer.", 400);
-    }
-
-    await seedWebsiteCmsDefaults();
-
-    const existing = await prisma.websiteSettings.findUnique({
-      where: { id: "default" },
-      select: { appBuildFileName: true },
+    return await commitAppBuildToSettings({
+      storedFileName: file.filename,
+      originalName: file.originalname || file.filename,
+      ext,
+      sizeBytes: file.size,
+      mimeType: file.mimetype,
+      version: metadata.version,
+      notes: metadata.notes,
+      adminId,
+      uploadMode: "single",
     });
-    const previousFileName = existing?.appBuildFileName ?? null;
-
-    const cleanOriginalName = normalizeAppBuildOriginalName(
-      file.originalname || file.filename,
-      ext
-    );
-    const mimeType =
-      ext === ".apk"
-        ? "application/vnd.android.package-archive"
-        : file.mimetype || "application/octet-stream";
-
-    const settings = await prisma.websiteSettings.update({
-      where: { id: "default" },
-      data: {
-        appBuildFileName: file.filename,
-        appBuildOriginalName: cleanOriginalName,
-        appBuildVersion: rawVersion || null,
-        appBuildSizeBytes: file.size,
-        appBuildMimeType: mimeType,
-        appBuildNotes: rawNotes || null,
-        appBuildUploadedAt: new Date(),
-        updatedBy: adminId,
-      },
-    });
-
-    // Remove the replaced build immediately after DB update commits, plus any stale orphan builds
-    if (previousFileName && previousFileName !== file.filename) {
-      await deleteStoredAppBuildFile(previousFileName);
-    }
-    await purgeAllAppBuildFilesExcept(file.filename, { minAgeMs: 5_000 });
-
-    await logAction({
-      actor: adminId,
-      actorRole: "super_admin",
-      action: "WEBSITE_APP_BUILD_UPLOADED",
-      targetType: "WebsiteSettings",
-      targetId: "default",
-      metadata: {
-        fileName: cleanOriginalName,
-        storedFileName: file.filename,
-        replacedFileName: previousFileName,
-        version: rawVersion || null,
-        sizeBytes: file.size,
-      },
-    });
-
-    emitRealtimeEvent({
-      event: "website:settings_updated",
-      payload: {
-        action: "app_build_uploaded",
-        version: rawVersion || null,
-        fileName: cleanOriginalName,
-      },
-      includeAdmins: true,
-      includePublicWebsite: true,
-    });
-
-    return {
-      settings: serializeSettingsWithAppBuild(settings),
-      replacedPreviousBuild: Boolean(previousFileName),
-    };
   } catch (error) {
     await deleteStoredAppBuildFile(file.filename);
     throw error;
   }
+};
+
+export const initWebsiteAppBuildChunkSession = async (
+  payload: {
+    fileName?: unknown;
+    fileSize?: unknown;
+    totalChunks?: unknown;
+    chunkSize?: unknown;
+    version?: unknown;
+    notes?: unknown;
+  },
+  adminId: string
+) => {
+  const originalName =
+    typeof payload.fileName === "string" ? payload.fileName.trim() : "";
+  if (!originalName) {
+    throw new AppError(
+      "Please select an app build file (.apk, .aab, .ipa, or .zip) to upload.",
+      400
+    );
+  }
+
+  const ext = getSafeAppBuildExtension(originalName);
+  if (!ext) {
+    throw new AppError(
+      "Only .apk, .aab, .ipa, and .zip app build files are allowed.",
+      400
+    );
+  }
+
+  const fileSize = Number(payload.fileSize);
+  if (!Number.isInteger(fileSize) || fileSize <= 0) {
+    throw new AppError("Uploaded app build file cannot be empty.", 400);
+  }
+  if (fileSize > MAX_APP_BUILD_BYTES) {
+    throw new AppError(
+      "App build file exceeds the 250 MB maximum upload limit.",
+      400
+    );
+  }
+
+  let chunkSize = APP_BUILD_CHUNK_SIZE_BYTES;
+  if (payload.chunkSize !== undefined && payload.chunkSize !== null) {
+    chunkSize = Number(payload.chunkSize);
+    if (
+      !Number.isInteger(chunkSize) ||
+      chunkSize <= 0 ||
+      chunkSize > APP_BUILD_MAX_CHUNK_UPLOAD_BYTES
+    ) {
+      throw new AppError(
+        "Invalid upload chunk size. Must be between 1 byte and 10 MB.",
+        400
+      );
+    }
+  }
+
+  const totalChunks = Math.ceil(fileSize / chunkSize);
+  if (totalChunks > 1000) {
+    throw new AppError(
+      "Chunk size is too small for this file size (maximum 1000 chunks).",
+      400
+    );
+  }
+
+  if (payload.totalChunks !== undefined && payload.totalChunks !== null) {
+    const requestedTotalChunks = Number(payload.totalChunks);
+    if (
+      !Number.isInteger(requestedTotalChunks) ||
+      requestedTotalChunks !== totalChunks
+    ) {
+      throw new AppError(
+        `Invalid totalChunks value; expected ${totalChunks} for this file and chunk size.`,
+        400
+      );
+    }
+  }
+
+  const metadata = normalizeAppBuildMetadata(payload);
+  await purgeExpiredChunkSessions();
+
+  const uploadId = crypto.randomUUID();
+  const chunkDir = await ensureChunkDir(uploadId);
+  const manifest: ChunkUploadManifest = {
+    uploadId,
+    adminId,
+    originalName,
+    ext,
+    fileSize,
+    chunkSize,
+    totalChunks,
+    version: metadata.version,
+    notes: metadata.notes,
+    createdAt: new Date().toISOString(),
+  };
+
+  await fs.promises.writeFile(
+    path.join(chunkDir, CHUNK_MANIFEST_FILE),
+    JSON.stringify(manifest),
+    "utf8"
+  );
+
+  return {
+    uploadId,
+    chunkSize,
+    totalChunks,
+    fileSize,
+    maxBytes: MAX_APP_BUILD_BYTES,
+  };
+};
+
+export const saveWebsiteAppBuildChunk = async (
+  uploadId: string,
+  rawChunkIndex: unknown,
+  file: Express.Multer.File | undefined,
+  adminId: string
+) => {
+  if (!file || !file.buffer || file.size <= 0) {
+    throw new AppError("Missing binary chunk payload.", 400);
+  }
+
+  const { chunkDir, manifest } = await readChunkSessionManifest(uploadId, adminId);
+
+  const rawIndexStr =
+    typeof rawChunkIndex === "number"
+      ? String(rawChunkIndex)
+      : typeof rawChunkIndex === "string"
+        ? rawChunkIndex.trim()
+        : "";
+  const chunkIndex = rawIndexStr === "" ? NaN : Number(rawIndexStr);
+
+  if (
+    !Number.isInteger(chunkIndex) ||
+    chunkIndex < 0 ||
+    chunkIndex >= manifest.totalChunks
+  ) {
+    throw new AppError(
+      `Invalid chunk index; expected 0 to ${manifest.totalChunks - 1}.`,
+      400
+    );
+  }
+
+  const expectedBytes = getExpectedChunkBytes(manifest, chunkIndex);
+  if (file.size !== expectedBytes || file.buffer.length !== expectedBytes) {
+    throw new AppError(
+      `Chunk ${chunkIndex} size (${file.size} bytes) does not match expected ${expectedBytes} bytes.`,
+      400
+    );
+  }
+
+  const partPath = getChunkPartPath(chunkDir, chunkIndex);
+  await fs.promises.writeFile(partPath, file.buffer);
+
+  const now = new Date();
+  await fs.promises.utimes(chunkDir, now, now).catch(() => undefined);
+
+  return {
+    uploadId,
+    chunkIndex,
+    receivedBytes: file.size,
+    totalChunks: manifest.totalChunks,
+  };
+};
+
+export const completeWebsiteAppBuildChunkSession = async (
+  uploadId: string,
+  payload: { version?: unknown; notes?: unknown },
+  adminId: string
+) => {
+  const { chunkDir, manifest } = await readChunkSessionManifest(uploadId, adminId);
+
+  const metadata = normalizeAppBuildMetadata({
+    version: payload.version !== undefined ? payload.version : manifest.version,
+    notes: payload.notes !== undefined ? payload.notes : manifest.notes,
+  });
+
+  const partPaths: string[] = [];
+  for (let i = 0; i < manifest.totalChunks; i += 1) {
+    const partPath = getChunkPartPath(chunkDir, i);
+    const expectedBytes = getExpectedChunkBytes(manifest, i);
+    let stat: fs.Stats;
+    try {
+      stat = await fs.promises.stat(partPath);
+    } catch {
+      throw new AppError(
+        `Missing uploaded chunk ${i + 1} of ${manifest.totalChunks}. Please retry the upload.`,
+        400
+      );
+    }
+    if (!stat.isFile() || stat.size !== expectedBytes) {
+      throw new AppError(
+        `Uploaded chunk ${i + 1} has an unexpected size. Please retry the upload.`,
+        400
+      );
+    }
+    partPaths.push(partPath);
+  }
+
+  await ensureAppBuildsDir();
+  const storedFileName = generateAppBuildDiskFilename(manifest.ext);
+  const targetPath = resolveSafeAppBuildPath(storedFileName);
+  if (!targetPath) {
+    throw new AppError("Failed to allocate target app build storage path.", 500);
+  }
+
+  try {
+    const outHandle = await fs.promises.open(targetPath, "w");
+    let assembledBytes = 0;
+    try {
+      for (const partPath of partPaths) {
+        const chunkBuffer = await fs.promises.readFile(partPath);
+        await outHandle.write(chunkBuffer);
+        assembledBytes += chunkBuffer.length;
+      }
+    } finally {
+      await outHandle.close();
+    }
+
+    if (assembledBytes !== manifest.fileSize) {
+      throw new AppError(
+        `Assembled build size (${assembledBytes} bytes) does not match expected (${manifest.fileSize} bytes).`,
+        400
+      );
+    }
+
+    return await commitAppBuildToSettings({
+      storedFileName,
+      originalName: manifest.originalName,
+      ext: manifest.ext,
+      sizeBytes: assembledBytes,
+      version: metadata.version,
+      notes: metadata.notes,
+      adminId,
+      uploadMode: "chunked",
+    });
+  } catch (error) {
+    await deleteStoredAppBuildFile(storedFileName);
+    throw error;
+  } finally {
+    await deleteChunkDir(uploadId);
+  }
+};
+
+export const abortWebsiteAppBuildChunkSession = async (
+  uploadId: string,
+  adminId: string
+) => {
+  const chunkDir = resolveSafeChunkDir(uploadId);
+  if (!chunkDir) {
+    throw new AppError("Invalid chunk upload session id.", 400);
+  }
+
+  const manifestPath = path.join(chunkDir, CHUNK_MANIFEST_FILE);
+  try {
+    const rawJson = await fs.promises.readFile(manifestPath, "utf8");
+    const manifest = JSON.parse(rawJson) as ChunkUploadManifest;
+    if (manifest.adminId && manifest.adminId !== adminId) {
+      throw new AppError(
+        "Upload session does not belong to the active administrator.",
+        403
+      );
+    }
+  } catch (err) {
+    if (err instanceof AppError) {
+      throw err;
+    }
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === "ENOENT") {
+      await deleteChunkDir(uploadId);
+      return { uploadId, deleted: false };
+    }
+  }
+
+  await deleteChunkDir(uploadId);
+  return { uploadId, deleted: true };
 };
 
 export const adminDeleteWebsiteAppBuild = async (adminId: string) => {

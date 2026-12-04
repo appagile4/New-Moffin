@@ -14,6 +14,7 @@ import * as walletController from "../controllers/wallet.controller.js";
 import * as websiteCmsController from "../controllers/websiteCms.controller.js";
 import * as withdrawalController from "../controllers/withdrawal.controller.js";
 import {
+  uploadAppBuildChunk,
   uploadAppBuildFile,
   uploadOptionalNotificationImage,
   uploadOptionalPaymentProof,
@@ -409,6 +410,34 @@ router.post(
   requireSuperAdmin,
   uploadAppBuildFile,
   websiteCmsController.adminUploadAppBuild
+);
+router.post(
+  "/website/app-build/init",
+  authenticateAdmin,
+  requireSuperAdmin,
+  websiteCmsController.adminInitChunkedAppBuild
+);
+router.post(
+  "/website/app-build/chunk/:uploadId",
+  authenticateAdmin,
+  requireSuperAdmin,
+  validateUuidParam("uploadId"),
+  uploadAppBuildChunk,
+  websiteCmsController.adminUploadAppBuildChunk
+);
+router.post(
+  "/website/app-build/complete/:uploadId",
+  authenticateAdmin,
+  requireSuperAdmin,
+  validateUuidParam("uploadId"),
+  websiteCmsController.adminCompleteChunkedAppBuild
+);
+router.delete(
+  "/website/app-build/chunk/:uploadId",
+  authenticateAdmin,
+  requireSuperAdmin,
+  validateUuidParam("uploadId"),
+  websiteCmsController.adminAbortChunkedAppBuild
 );
 router.delete(
   "/website/app-build",

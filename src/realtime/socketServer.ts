@@ -1,6 +1,7 @@
 import type { Server as HttpServer } from "node:http";
 import jwt from "jsonwebtoken";
 import { Server as SocketIOServer, type Socket } from "socket.io";
+import { buildAllowedOriginSet, isOriginAllowed } from "../config/cors.js";
 import { prisma } from "../config/database.js";
 import { env } from "../config/env.js";
 import { getSupabaseAdminClient } from "../services/adminAuth.service.js";
@@ -60,16 +61,7 @@ export type SocketPrincipal =
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const ALLOWED_ORIGINS = new Set(
-  [
-    process.env.ADMIN_WEB_URL,
-    process.env.CLIENT_URL,
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "http://localhost:3001",
-    "http://127.0.0.1:3001",
-  ].filter((v): v is string => Boolean(v && v.trim()))
-);
+const ALLOWED_ORIGINS = buildAllowedOriginSet();
 
 let ioInstance: SocketIOServer | null = null;
 
@@ -295,11 +287,7 @@ export const initSocketServer = (httpServer: HttpServer): SocketIOServer => {
   const io = new SocketIOServer(httpServer, {
     cors: {
       origin: (origin, callback) => {
-        if (
-          !origin ||
-          ALLOWED_ORIGINS.has(origin) ||
-          env.nodeEnv !== "production"
-        ) {
+        if (isOriginAllowed(origin, ALLOWED_ORIGINS)) {
           callback(null, true);
           return;
         }

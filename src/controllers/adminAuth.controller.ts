@@ -1,19 +1,11 @@
-import type { CookieOptions, Response } from "express";
-import { env } from "../config/env.js";
+import type { Response } from "express";
+import { buildSessionCookieOptions } from "../config/cors.js";
 import * as adminAuthService from "../services/adminAuth.service.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { requireAdminId, sendSuccess } from "../utils/controllerHelpers.js";
 
 export const ADMIN_ACCESS_COOKIE = "moffin_admin_token";
 export const ADMIN_REFRESH_COOKIE = "moffin_admin_refresh";
-
-const buildCookieOptions = (maxAgeMs: number): CookieOptions => ({
-  httpOnly: true,
-  sameSite: "lax",
-  secure: env.nodeEnv === "production",
-  path: "/",
-  maxAge: maxAgeMs,
-});
 
 const parseCookieValue = (cookieHeader: string | undefined, name: string): string | null => {
   if (!cookieHeader) return null;
@@ -36,11 +28,11 @@ const attachSessionCookies = (
   expiresInSeconds?: number
 ) => {
   const accessMs = Math.max(3600, Number(expiresInSeconds ?? 3600)) * 1000;
-  res.cookie(ADMIN_ACCESS_COOKIE, accessToken, buildCookieOptions(accessMs));
+  res.cookie(ADMIN_ACCESS_COOKIE, accessToken, buildSessionCookieOptions(accessMs));
   res.cookie(
     ADMIN_REFRESH_COOKIE,
     refreshToken,
-    buildCookieOptions(30 * 24 * 60 * 60 * 1000)
+    buildSessionCookieOptions(30 * 24 * 60 * 60 * 1000)
   );
 };
 
@@ -71,8 +63,9 @@ export const adminRefresh = asyncHandler(async (req, res) => {
 });
 
 export const adminLogout = asyncHandler(async (_req, res) => {
-  res.clearCookie(ADMIN_ACCESS_COOKIE, { path: "/" });
-  res.clearCookie(ADMIN_REFRESH_COOKIE, { path: "/" });
+  const clearOpts = buildSessionCookieOptions();
+  res.clearCookie(ADMIN_ACCESS_COOKIE, clearOpts);
+  res.clearCookie(ADMIN_REFRESH_COOKIE, clearOpts);
   sendSuccess(res, 200, "Logged out successfully", {});
 });
 

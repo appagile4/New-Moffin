@@ -3,7 +3,8 @@ import cors from "cors";
 import express from "express";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
-import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
+import { buildAllowedOriginSet, isOriginAllowed } from "./config/cors.js";
+import { AppError, errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
 import adminVendorRoutes from "./routes/adminVendor.routes.js";
 import bloggerRoutes from "./routes/blogger.routes.js";
 import clientRoutes from "./routes/client.routes.js";
@@ -18,30 +19,22 @@ const app = express();
 
 app.set("trust proxy", 1);
 
-const allowedOrigins = new Set(
-  [
-    process.env.ADMIN_WEB_URL,
-    process.env.CLIENT_URL,
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "http://localhost:3001",
-    "http://127.0.0.1:3001",
-  ].filter((v): v is string => Boolean(v && v.trim()))
-);
+const allowedOrigins = buildAllowedOriginSet();
 
-app.use(helmet());
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins.has(origin) || process.env.NODE_ENV !== "production") {
+      if (isOriginAllowed(origin, allowedOrigins)) {
         callback(null, true);
         return;
       }
-      callback(new Error("Origin not allowed by CORS"));
+      callback(new AppError("Origin not allowed by CORS", 403));
     },
     credentials: true,
+    exposedHeaders: ["Content-Disposition", "X-App-Version"],
   })
 );
+app.use(helmet());
 app.use(compression());
 
 const apiLimiter = rateLimit({

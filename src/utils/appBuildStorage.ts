@@ -3,8 +3,12 @@ import fs from "fs";
 import path from "path";
 
 export const APP_BUILDS_DIR = path.resolve(process.cwd(), "uploads", "app-builds");
+export const APP_BUILD_CHUNKS_DIR = path.join(APP_BUILDS_DIR, ".chunks");
 export const ALLOWED_APP_BUILD_EXTENSIONS = new Set([".apk", ".aab", ".ipa", ".zip"]);
 export const MAX_APP_BUILD_BYTES = 250 * 1024 * 1024; // 250 MB
+export const APP_BUILD_CHUNK_SIZE_BYTES = 4 * 1024 * 1024; // 4 MB
+export const APP_BUILD_MAX_CHUNK_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
+export const APP_BUILD_CHUNK_SESSION_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 
 export const ensureAppBuildsDirSync = (): string => {
   fs.mkdirSync(APP_BUILDS_DIR, { recursive: true });
@@ -133,4 +137,76 @@ export const purgeAllAppBuildFilesExcept = async (
     }
   }
   return deletedCount;
+};
+
+const CHUNK_UPLOAD_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const resolveSafeChunkDir = (uploadId?: string | null): string | null => {
+  if (!uploadId || typeof uploadId !== "string") {
+    return null;
+  }
+  const trimmed = uploadId.trim();
+  if (!CHUNK_UPLOAD_UUID_REGEX.test(trimmed)) {
+    return null;
+  }
+  const chunksRootWithSep = APP_BUILD_CHUNKS_DIR.endsWith(path.sep)
+    ? APP_BUILD_CHUNKS_DIR
+    : `${APP_BUILD_CHUNKS_DIR}${path.sep}`;
+  const candidate = path.resolve(APP_BUILD_CHUNKS_DIR, trimmed);
+  if (!candidate.startsWith(chunksRootWithSep)) {
+    return null;
+  }
+  return candidate;
+};
+
+export const ensureChunkDir = async (uploadId: string): Promise<string> => {
+  const dir = resolveSafeChunkDir(uploadId);
+  if (!dir) {
+    throw new Error("Invalid chunk upload session id");
+  }
+  await fs.promises.mkdir(dir, { recursive: true });
+  return dir;
+};
+
+export const deleteChunkDir = async (uploadId: string): Promise<void> => {
+  const dir = resolveSafeChunkDir(uploadId);
+  if (!dir) return;
+  try {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  } catch (err) {
+    console.warn(`[AppBuildStorage] Failed deleting chunk dir ${dir}:`, err);
+  }
+};
+
+export const purgeExpiredChunkSessions = async (
+  maxAgeMs = APP_BUILD_CHUNK_SESSION_TTL_MS
+): Promise<number> => {
+  try {
+    await fs.promises.mkdir(APP_BUILD_CHUNKS_DIR, { recursive: true });
+    const entries = await fs.promises.readdir(APP_BUILD_CHUNKS_DIR, {
+      withFileTypes: true,
+    });
+    const now = Date.now();
+    let deletedCount = 0;
+
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const dirPath = resolveSafeChunkDir(entry.name);
+      if (!dirPath) continue;
+      try {
+        const stat = await fs.promises.stat(dirPath);
+        if (now - stat.mtimeMs >= maxAgeMs) {
+          await fs.promises.rm(dirPath, { recursive: true, force: true });
+          deletedCount += 1;
+        }
+      } catch {
+        // Ignore directories removed concurrently
+      }
+    }
+    return deletedCount;
+  } catch (err) {
+    console.warn("[AppBuildStorage] Failed purging expired chunk dirs:", err);
+    return 0;
+  }
 };

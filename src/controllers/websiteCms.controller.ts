@@ -1,4 +1,5 @@
 import type { CookieOptions } from "express";
+import { buildSessionCookieOptions } from "../config/cors.js";
 import { env } from "../config/env.js";
 import { BLOGGER_ACCESS_COOKIE } from "../middleware/bloggerAuthMiddleware.js";
 import { AppError } from "../middleware/errorHandler.js";
@@ -6,13 +7,10 @@ import * as websiteCmsService from "../services/websiteCms.service.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { requireAdminId, sendSuccess } from "../utils/controllerHelpers.js";
 
-const buildBloggerCookieOptions = (): CookieOptions => ({
-  httpOnly: true,
-  sameSite: "lax",
-  secure: env.nodeEnv === "production",
-  path: "/",
-  maxAge: 7 * 24 * 60 * 60 * 1000,
-});
+const BLOGGER_COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+const buildBloggerCookieOptions = (): CookieOptions =>
+  buildSessionCookieOptions(BLOGGER_COOKIE_MAX_AGE_MS);
 
 // -------------------- PUBLIC WEBSITE CONTROLLERS --------------------
 
@@ -149,6 +147,68 @@ export const adminDeleteAppBuild = asyncHandler(async (req, res) => {
   sendSuccess(res, 200, "App build deleted from server successfully", data);
 });
 
+export const adminInitChunkedAppBuild = asyncHandler(async (req, res) => {
+  const adminId = requireAdminId(req);
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const data = await websiteCmsService.initWebsiteAppBuildChunkSession(
+    {
+      fileName: body.fileName,
+      fileSize: body.fileSize,
+      totalChunks: body.totalChunks,
+      chunkSize: body.chunkSize,
+      version: body.version,
+      notes: body.notes,
+    },
+    adminId
+  );
+  sendSuccess(res, 201, "Chunked app build upload session initialized", data);
+});
+
+export const adminUploadAppBuildChunk = asyncHandler(async (req, res) => {
+  const adminId = requireAdminId(req);
+  const uploadId = String(req.params.uploadId);
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const data = await websiteCmsService.saveWebsiteAppBuildChunk(
+    uploadId,
+    body.chunkIndex ?? req.query.chunkIndex,
+    req.file,
+    adminId
+  );
+  sendSuccess(res, 200, "App build chunk uploaded", data);
+});
+
+export const adminCompleteChunkedAppBuild = asyncHandler(async (req, res) => {
+  const adminId = requireAdminId(req);
+  const uploadId = String(req.params.uploadId);
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const data = await websiteCmsService.completeWebsiteAppBuildChunkSession(
+    uploadId,
+    {
+      version: body.version,
+      notes: body.notes,
+    },
+    adminId
+  );
+  sendSuccess(
+    res,
+    200,
+    data.replacedPreviousBuild
+      ? "New app build uploaded and previous build deleted successfully"
+      : "App build uploaded successfully",
+    data
+  );
+});
+
+export const adminAbortChunkedAppBuild = asyncHandler(async (req, res) => {
+  const adminId = requireAdminId(req);
+  const uploadId = String(req.params.uploadId);
+  const data = await websiteCmsService.abortWebsiteAppBuildChunkSession(
+    uploadId,
+    adminId
+  );
+  sendSuccess(res, 200, "Chunked app build upload cancelled", data);
+});
+
 export const adminCreateBlogger = asyncHandler(async (req, res) => {
   const adminId = requireAdminId(req);
   const body = (req.body ?? {}) as Record<string, unknown>;
@@ -221,7 +281,10 @@ export const bloggerLogin = asyncHandler(async (req, res) => {
 });
 
 export const bloggerLogout = asyncHandler(async (_req, res) => {
-  res.clearCookie(BLOGGER_ACCESS_COOKIE, { path: "/" });
+  const { maxAge: _maxAge, ...clearCookieOptions } = buildSessionCookieOptions(
+    BLOGGER_COOKIE_MAX_AGE_MS
+  );
+  res.clearCookie(BLOGGER_ACCESS_COOKIE, clearCookieOptions);
   sendSuccess(res, 200, "Blogger signed out successfully", {});
 });
 
