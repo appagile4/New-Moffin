@@ -1,10 +1,19 @@
 "use client";
 
-import { AtSign, Instagram, Mail, MapPin, Phone } from "lucide-react";
+import {
+  AtSign,
+  Download,
+  Instagram,
+  Mail,
+  MapPin,
+  Phone,
+  Smartphone,
+} from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   fetchPublicWebsiteBundle,
+  getPublicAppDownloadUrl,
   subscribePublicWebsiteRealtime,
 } from "@/lib/publicWebsiteApi";
 import type { WebsiteSettingsRecord } from "@/types/website";
@@ -51,7 +60,23 @@ const DEFAULT_SETTINGS: WebsiteSettingsRecord = {
   supportEmail: "sales@mofinn.com",
   officeLocation:
     "Mofinn Global Payments HQ · Bin Dasmal Building 1, Office 80 Al Quoz Industrial First, Dubai - UAE",
+  appBuildFileName: null,
+  appBuildOriginalName: null,
+  appBuildVersion: null,
+  appBuildSizeBytes: null,
+  appBuildMimeType: null,
+  appBuildNotes: null,
+  appBuildUploadedAt: null,
+  appBuildAvailable: false,
   updatedAt: "",
+};
+
+const formatAppBuildSize = (bytes?: number | null): string | null => {
+  if (!bytes || bytes <= 0) return null;
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
 
 export function LandingFooter(_props: LandingFooterProps = {}) {
@@ -345,7 +370,53 @@ export function LandingFooter(_props: LandingFooterProps = {}) {
                 </div>
               </div>
 
-              <p className="mt-8 text-xs text-slate-500">
+              <div className="mt-6 flex flex-col gap-1.5 md:items-end">
+                {settings.appBuildAvailable ? (
+                  <a
+                    href={getPublicAppDownloadUrl(
+                      settings.appBuildUploadedAt || settings.appBuildFileName
+                    )}
+                    download={settings.appBuildOriginalName || undefined}
+                    className="group inline-flex items-center gap-3 rounded-xl border border-[#0CD5EA]/40 bg-gradient-to-r from-[#2621F3]/90 via-[#1E3A8A]/90 to-[#0891B2]/90 px-4 py-2.5 text-left text-white shadow-lg shadow-cyan-950/30 transition-all hover:border-[#0CD5EA] hover:brightness-110"
+                  >
+                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/15 text-[#0CD5EA] transition-transform group-hover:scale-105">
+                      <Download className="h-4 w-4" />
+                    </span>
+                    <span className="flex flex-col leading-tight">
+                      <span className="text-xs font-bold tracking-wide">
+                        Download Mofinn App
+                      </span>
+                      <span className="text-[11px] text-cyan-100/80">
+                        {[
+                          settings.appBuildVersion
+                            ? `v${settings.appBuildVersion}`
+                            : null,
+                          formatAppBuildSize(settings.appBuildSizeBytes),
+                          settings.appBuildOriginalName
+                            ?.split(".")
+                            .pop()
+                            ?.toUpperCase() || "APK",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    aria-disabled="true"
+                    title="Mobile app build will be available soon"
+                    className="inline-flex cursor-not-allowed items-center gap-2.5 rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 text-xs font-medium text-slate-400 opacity-75"
+                  >
+                    <Smartphone className="h-4 w-4 text-slate-500" />
+                    <span>Download Mofinn App · Coming Soon</span>
+                  </button>
+                )}
+              </div>
+
+              <p className="mt-6 text-xs text-slate-500">
                 Copyright © 2026. All Rights Reserved
               </p>
             </div>

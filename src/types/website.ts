@@ -12,6 +12,14 @@ export interface WebsiteSettingsRecord {
   supportPhone: string;
   supportEmail: string;
   officeLocation: string;
+  appBuildFileName?: string | null;
+  appBuildOriginalName?: string | null;
+  appBuildVersion?: string | null;
+  appBuildSizeBytes?: number | null;
+  appBuildMimeType?: string | null;
+  appBuildNotes?: string | null;
+  appBuildUploadedAt?: string | null;
+  appBuildAvailable?: boolean;
   updatedBy?: string | null;
   updatedAt: string;
 }

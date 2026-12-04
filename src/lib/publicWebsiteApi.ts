@@ -36,6 +36,12 @@ async function publicRequest<T>(
 export const fetchPublicWebsiteBundle = (): Promise<PublicWebsiteBundleResponse> =>
   publicRequest<PublicWebsiteBundleResponse>("/website/public");
 
+export const getPublicAppDownloadUrl = (cacheKey?: string | null): string => {
+  const base = `${API_BASE_URL}/website/app-download`;
+  if (!cacheKey) return base;
+  return `${base}?v=${encodeURIComponent(cacheKey)}`;
+};
+
 export const fetchPublicBlogs = (params?: {
   category?: string;
   search?: string;
