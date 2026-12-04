@@ -34,55 +34,55 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
+import Svg, {
+  Circle,
+  Defs,
+  LinearGradient,
+  Rect,
+  Stop,
+} from "react-native-svg";
 
-const MANAGEMENT_LINKS = [
+const TREASURY_LINKS = [
   {
     title: "Top-Up Requests",
-    subtitle: "Create requests & upload payment proofs",
+    subtitle: "Add wallet balance & upload proofs",
     route: "/Screens/vendor/topups" as const,
     icon: "arrow-up-circle-outline" as const,
-    color: "#15803D",
-    iconBg: "#DCFCE7",
   },
   {
     title: "Commission Withdrawals",
     subtitle: "Request payouts (Minimum ₹25,000)",
     route: "/Screens/vendor/withdrawals" as const,
     icon: "cash-outline" as const,
-    color: "#7E22CE",
-    iconBg: "#F3E8FF",
   },
   {
     title: "Bank Accounts",
     subtitle: "Manage saved settlement accounts",
     route: "/Screens/vendor/bank-accounts" as const,
     icon: "business-outline" as const,
-    color: "#1D4ED8",
-    iconBg: "#DBEAFE",
   },
   {
     title: "Payment Wallets & UPI",
     subtitle: "Manage wallet IDs & QR codes",
     route: "/Screens/vendor/wallets" as const,
     icon: "qr-code-outline" as const,
-    color: "#EA580C",
-    iconBg: "#FFEDD5",
   },
+];
+
+const COMPLIANCE_LINKS = [
   {
+    key: "documents" as const,
     title: "Identity Documents",
     subtitle: "Upload & review verification files",
     route: "/Screens/vendor/documents" as const,
     icon: "document-text-outline" as const,
-    color: "#0F766E",
-    iconBg: "#CCFBF1",
   },
   {
+    key: "tiers" as const,
     title: "Partner Tiers",
     subtitle: "Explore all 31 tiers & monthly progress",
     route: "/Screens/vendor/tiers" as const,
     icon: "trophy-outline" as const,
-    color: "#2621F3",
-    iconBg: "#E0E7FF",
   },
 ];
 
@@ -96,9 +96,8 @@ export default function VendorProfileScreen() {
     isUploadingPhoto,
     error: statusError,
   } = useAppSelector((state) => state.vendorAuth);
-  const { fcfsStatus, tierProgress, isSaving, isLoadingDashboard } = useAppSelector(
-    (state) => state.vendorPortal
-  );
+  const { fcfsStatus, tierProgress, isSaving, isLoadingDashboard } =
+    useAppSelector((state) => state.vendorPortal);
 
   const [editOpen, setEditOpen] = useState(false);
   const [firstNameInput, setFirstNameInput] = useState("");
@@ -106,6 +105,7 @@ export default function VendorProfileScreen() {
   const [mobileInput, setMobileInput] = useState("");
   const [whatsappInput, setWhatsappInput] = useState("");
   const [telegramInput, setTelegramInput] = useState("");
+  const [focusedField, setFocusedField] = useState<string | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -136,6 +136,7 @@ export default function VendorProfileScreen() {
       vendor.localWhatsappNumber || vendor.whatsappNumber || ""
     );
     setTelegramInput(vendor.telegramId || "");
+    setFocusedField(null);
     setEditError(null);
     setEditOpen(true);
   };
@@ -198,10 +199,18 @@ export default function VendorProfileScreen() {
     return (
       <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
         <View style={styles.emptyContainer}>
-          <Ionicons name="person-circle-outline" size={56} color="#94A3B8" />
-          <Text style={styles.emptyTitle}>You are not signed in</Text>
+          <View style={styles.emptyIconCircle}>
+            <Ionicons name="person-outline" size={28} color="#475569" />
+          </View>
+          <Text style={styles.emptyTitle}>Session Not Active</Text>
+          <Text style={styles.emptySubtitle}>
+            Sign in to view your Moffin partner credentials and payouts.
+          </Text>
           <Pressable
-            style={styles.loginBackBtn}
+            style={({ pressed }) => [
+              styles.loginBackBtn,
+              pressed ? styles.pressedFade : null,
+            ]}
             onPress={() => router.replace("/(auth)/login_Register/vendorlogin")}
           >
             <Text style={styles.loginBackText}>Sign In</Text>
@@ -222,29 +231,30 @@ export default function VendorProfileScreen() {
   const verificationMeta =
     vendor.verificationStatus === "approved"
       ? {
-          label: "Verified",
-          icon: "checkmark-circle" as const,
-          bg: "#ECFDF5",
-          border: "#A7F3D0",
-          text: "#047857",
+          label: "Verified Partner",
+          shortLabel: "Verified",
+          dot: "#34D399",
+          pillBg: "#ECFDF5",
+          pillText: "#047857",
         }
       : vendor.verificationStatus === "rejected"
         ? {
-            label: "Verification Rejected",
-            icon: "close-circle" as const,
-            bg: "#FEF2F2",
-            border: "#FECACA",
-            text: "#B91C1C",
+            label: "Action Required",
+            shortLabel: "Rejected",
+            dot: "#F87171",
+            pillBg: "#FEF2F2",
+            pillText: "#B91C1C",
           }
         : {
-            label: "Pending Verification",
-            icon: "time" as const,
-            bg: "#FFFBEB",
-            border: "#FDE68A",
-            text: "#B45309",
+            label: "Verification Pending",
+            shortLabel: "Pending",
+            dot: "#FBBF24",
+            pillBg: "#FFFBEB",
+            pillText: "#B45309",
           };
 
-  const tierName = tierProgress?.currentTierName || vendor.currentTier || "Bronze V";
+  const tierName =
+    tierProgress?.currentTierName || vendor.currentTier || "Bronze V";
   const commissionRate =
     tierProgress?.effectiveCommissionRate ?? vendor.effectiveCommissionRate;
 
@@ -260,19 +270,20 @@ export default function VendorProfileScreen() {
         }
         showsVerticalScrollIndicator={false}
       >
+        {/* Minimal Editorial Top Header */}
         <View style={styles.topBar}>
-          <View>
-            <Text style={styles.screenTitle}>Profile</Text>
-            <Text style={styles.memberCode}>Partner ID {memberCode}</Text>
-          </View>
+          <Text style={styles.screenTitle}>Account</Text>
           <Pressable
-            style={styles.editTopButton}
+            style={({ pressed }) => [
+              styles.editTopButton,
+              pressed ? styles.editTopButtonPressed : null,
+            ]}
             onPress={openEditModal}
             accessibilityRole="button"
             accessibilityLabel="Edit profile"
           >
-            <Ionicons name="create-outline" size={16} color="#2621F3" />
-            <Text style={styles.editTopButtonText}>Edit</Text>
+            <Ionicons name="pencil-outline" size={14} color="#0F172A" />
+            <Text style={styles.editTopButtonText}>Edit Details</Text>
           </Pressable>
         </View>
 
@@ -283,330 +294,530 @@ export default function VendorProfileScreen() {
           </View>
         ) : null}
 
-        <View style={styles.heroCard}>
-          <View style={styles.heroTopRow}>
-            <Pressable
-              onPress={handlePickAndUploadPhoto}
-              disabled={isUploadingPhoto}
-              style={styles.avatarTapTarget}
-              accessibilityRole="button"
-              accessibilityLabel="Upload or change profile photo"
-            >
-              {vendor.profilePhoto ? (
-                <Image
-                  source={{ uri: vendor.profilePhoto }}
-                  style={styles.avatarImage}
-                  contentFit="cover"
-                />
-              ) : (
-                <View style={styles.avatarFallback}>
-                  <Text style={styles.avatarInitials}>{initials}</Text>
-                </View>
-              )}
-              <View style={styles.cameraBadge}>
-                {isUploadingPhoto ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <Ionicons name="camera" size={12} color="#FFFFFF" />
-                )}
-              </View>
-            </Pressable>
+        {/* Partner Credential Surface */}
+        <View style={styles.partnerCard}>
+          <Svg
+            style={StyleSheet.absoluteFill}
+            viewBox="0 0 360 190"
+            preserveAspectRatio="none"
+          >
+            <Defs>
+              <LinearGradient
+                id="partnerSurfaceGrad"
+                x1="0"
+                y1="0"
+                x2="1"
+                y2="1"
+              >
+                <Stop offset="0" stopColor="#0F172A" stopOpacity="1" />
+                <Stop offset="0.62" stopColor="#181B44" stopOpacity="1" />
+                <Stop offset="1" stopColor="#1F246B" stopOpacity="1" />
+              </LinearGradient>
+            </Defs>
+            <Rect
+              x="0"
+              y="0"
+              width="360"
+              height="190"
+              rx="20"
+              fill="url(#partnerSurfaceGrad)"
+            />
+            <Circle
+              cx="326"
+              cy="28"
+              r="78"
+              fill="none"
+              stroke="rgba(255,255,255,0.05)"
+              strokeWidth="1"
+            />
+            <Circle
+              cx="326"
+              cy="28"
+              r="116"
+              fill="none"
+              stroke="rgba(255,255,255,0.035)"
+              strokeWidth="1"
+            />
+          </Svg>
 
-            <View style={styles.profileMeta}>
-              <Text style={styles.vendorName} numberOfLines={1}>
-                {vendor.firstName} {vendor.lastName}
-              </Text>
-              <Text style={styles.vendorEmail} numberOfLines={1}>
-                {vendor.email}
-              </Text>
-
-              <View style={styles.badgeRow}>
-                <View
-                  style={[
-                    styles.statusPill,
-                    {
-                      backgroundColor: verificationMeta.bg,
-                      borderColor: verificationMeta.border,
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name={verificationMeta.icon}
-                    size={12}
-                    color={verificationMeta.text}
+          <View style={styles.partnerCardBody}>
+            <View style={styles.partnerHeaderRow}>
+              <Pressable
+                onPress={handlePickAndUploadPhoto}
+                disabled={isUploadingPhoto}
+                style={({ pressed }) => [
+                  styles.avatarTapTarget,
+                  pressed ? styles.pressedFade : null,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Upload or change profile photo"
+              >
+                {vendor.profilePhoto ? (
+                  <Image
+                    source={{ uri: vendor.profilePhoto }}
+                    style={styles.avatarImage}
+                    contentFit="cover"
                   />
-                  <Text
+                ) : (
+                  <View style={styles.avatarFallback}>
+                    <Text style={styles.avatarInitials}>{initials}</Text>
+                  </View>
+                )}
+                <View style={styles.cameraBadge}>
+                  {isUploadingPhoto ? (
+                    <ActivityIndicator size="small" color="#0F172A" />
+                  ) : (
+                    <Ionicons name="camera" size={11} color="#0F172A" />
+                  )}
+                </View>
+              </Pressable>
+
+              <View style={styles.partnerIdentity}>
+                <Text style={styles.vendorName} numberOfLines={1}>
+                  {vendor.firstName} {vendor.lastName}
+                </Text>
+                <Text style={styles.vendorEmail} numberOfLines={1}>
+                  {vendor.email}
+                </Text>
+
+                <View style={styles.verificationLine}>
+                  <View
                     style={[
-                      styles.statusPillText,
-                      { color: verificationMeta.text },
+                      styles.verificationDot,
+                      { backgroundColor: verificationMeta.dot },
                     ]}
-                  >
+                  />
+                  <Text style={styles.verificationText}>
                     {verificationMeta.label}
                   </Text>
                 </View>
+              </View>
+            </View>
 
-                <Pressable
-                  style={styles.tierPill}
-                  onPress={() => router.push("/Screens/vendor/tiers")}
-                >
-                  <Ionicons name="trophy" size={11} color="#2621F3" />
-                  <Text style={styles.tierPillText}>
-                    {tierName} · {commissionRate}%
+            <View style={styles.partnerDivider} />
+
+            <View style={styles.telemetryStrip}>
+              <Pressable
+                style={styles.telemetryCell}
+                onPress={() => router.push("/Screens/vendor/tiers")}
+                hitSlop={6}
+              >
+                <Text style={styles.telemetryLabel}>PARTNER TIER</Text>
+                <View style={styles.telemetryValueRow}>
+                  <Text style={styles.telemetryValue} numberOfLines={1}>
+                    {tierName}
                   </Text>
-                </Pressable>
+                  <Ionicons
+                    name="chevron-forward"
+                    size={12}
+                    color="rgba(226, 232, 240, 0.72)"
+                  />
+                </View>
+              </Pressable>
+
+              <View style={styles.telemetrySeparator} />
+
+              <View style={styles.telemetryCell}>
+                <Text style={styles.telemetryLabel}>COMMISSION</Text>
+                <Text style={styles.telemetryValue} numberOfLines={1}>
+                  {commissionRate ?? 0}%
+                </Text>
+              </View>
+
+              <View style={styles.telemetrySeparator} />
+
+              <View style={styles.telemetryCell}>
+                <Text style={styles.telemetryLabel}>PARTNER ID</Text>
+                <Text style={styles.telemetryValue} numberOfLines={1}>
+                  {memberCode}
+                </Text>
               </View>
             </View>
           </View>
         </View>
 
+        {/* Order Queue Snapshot */}
         {fcfsStatus ? (
-          <View style={styles.priorityCard}>
-            <View style={styles.priorityHeader}>
-              <View style={styles.priorityTitleRow}>
-                <View style={styles.priorityIconBox}>
-                  <Ionicons name="flash-outline" size={16} color="#2621F3" />
+          <View style={styles.sectionBlock}>
+            <Text style={styles.sectionLabel}>ORDER ALLOCATION</Text>
+            <View style={styles.surfaceCard}>
+              <View style={styles.priorityTopRow}>
+                <View style={styles.priorityTitleGroup}>
+                  <Ionicons name="pulse-outline" size={16} color="#0F172A" />
+                  <Text style={styles.priorityHeading}>Queue Standing</Text>
                 </View>
-                <Text style={styles.priorityTitle}>Order Priority</Text>
+                <View style={styles.rankTag}>
+                  <Text style={styles.rankTagText}>
+                    Position #{fcfsStatus.priorityPosition} of{" "}
+                    {fcfsStatus.totalVendorsInQueue}
+                  </Text>
+                </View>
               </View>
-              <View style={styles.priorityBadge}>
-                <Text style={styles.priorityBadgeText}>
-                  Rank #{fcfsStatus.priorityPosition} of{" "}
-                  {fcfsStatus.totalVendorsInQueue}
-                </Text>
-              </View>
-            </View>
 
-            <View style={styles.priorityStatsRow}>
-              <View style={styles.priorityStatCell}>
-                <Text style={styles.priorityStatLabel}>Ahead</Text>
-                <Text style={styles.priorityStatValue}>
-                  {fcfsStatus.aheadInQueue}
-                </Text>
-              </View>
-              <View style={styles.priorityStatDivider} />
-              <View style={styles.priorityStatCell}>
-                <Text style={styles.priorityStatLabel}>Allocated Orders</Text>
-                <Text style={styles.priorityStatValue}>
-                  {fcfsStatus.totalAllocatedTransactions}
-                </Text>
-              </View>
-              <View style={styles.priorityStatDivider} />
-              <View style={styles.priorityStatCell}>
-                <Text style={styles.priorityStatLabel}>Volume</Text>
-                <Text style={styles.priorityStatValue} numberOfLines={1}>
-                  ₹{fcfsStatus.totalAllocatedVolume.toLocaleString("en-IN")}
-                </Text>
+              <View style={styles.statsDivider} />
+
+              <View style={styles.statsRow}>
+                <View style={styles.statCol}>
+                  <Text style={styles.statValue}>
+                    {fcfsStatus.aheadInQueue}
+                  </Text>
+                  <Text style={styles.statCaption}>Ahead</Text>
+                </View>
+
+                <View style={styles.statVerticalLine} />
+
+                <View style={styles.statCol}>
+                  <Text style={styles.statValue}>
+                    {fcfsStatus.totalAllocatedTransactions}
+                  </Text>
+                  <Text style={styles.statCaption}>Allocated</Text>
+                </View>
+
+                <View style={styles.statVerticalLine} />
+
+                <View style={styles.statCol}>
+                  <Text style={styles.statValue} numberOfLines={1}>
+                    ₹{fcfsStatus.totalAllocatedVolume.toLocaleString("en-IN")}
+                  </Text>
+                  <Text style={styles.statCaption}>Volume</Text>
+                </View>
               </View>
             </View>
           </View>
         ) : null}
 
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Account & Banking</Text>
-          {MANAGEMENT_LINKS.map((link, index) => (
-            <Pressable
-              key={link.route}
-              style={({ pressed }) => [
-                styles.menuRow,
-                index === MANAGEMENT_LINKS.length - 1 ? styles.lastRow : null,
-                pressed ? styles.rowPressed : null,
-              ]}
-              onPress={() => router.push(link.route)}
-            >
-              <View style={[styles.menuIconBox, { backgroundColor: link.iconBg }]}>
-                <Ionicons name={link.icon} size={18} color={link.color} />
+        {/* Treasury & Payout Settings */}
+        <View style={styles.sectionBlock}>
+          <Text style={styles.sectionLabel}>TREASURY & PAYOUTS</Text>
+          <View style={styles.groupedListCard}>
+            {TREASURY_LINKS.map((link, index) => (
+              <View key={link.route}>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.listRow,
+                    pressed ? styles.listRowPressed : null,
+                  ]}
+                  onPress={() => router.push(link.route)}
+                >
+                  <View style={styles.monochromeIconWell}>
+                    <Ionicons name={link.icon} size={18} color="#1E293B" />
+                  </View>
+                  <View style={styles.rowTextWrap}>
+                    <Text style={styles.rowTitle}>{link.title}</Text>
+                    <Text style={styles.rowSubtitle}>{link.subtitle}</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+                </Pressable>
+                {index < TREASURY_LINKS.length - 1 ? (
+                  <View style={styles.insetSeparator} />
+                ) : null}
               </View>
-              <View style={styles.menuTextGroup}>
-                <Text style={styles.menuTitle}>{link.title}</Text>
-                <Text style={styles.menuSubtitle}>{link.subtitle}</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={16} color="#9CA3AF" />
-            </Pressable>
-          ))}
+            ))}
+          </View>
         </View>
 
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Personal Details</Text>
+        {/* Compliance & Partner Program */}
+        <View style={styles.sectionBlock}>
+          <Text style={styles.sectionLabel}>COMPLIANCE & TIERS</Text>
+          <View style={styles.groupedListCard}>
+            {COMPLIANCE_LINKS.map((link, index) => {
+              const trailingBadge =
+                link.key === "documents" ? (
+                  <View
+                    style={[
+                      styles.inlineStatusPill,
+                      { backgroundColor: verificationMeta.pillBg },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.inlineStatusText,
+                        { color: verificationMeta.pillText },
+                      ]}
+                    >
+                      {verificationMeta.shortLabel}
+                    </Text>
+                  </View>
+                ) : (
+                  <Text style={styles.inlineMetaValue}>{tierName}</Text>
+                );
 
-          <View style={styles.detailRow}>
-            <View style={styles.detailLeft}>
-              <Ionicons name="call-outline" size={16} color="#64748B" />
-              <Text style={styles.detailLabel}>Mobile Number</Text>
-            </View>
-            <Text style={styles.detailValue}>
-              {country?.flag ? `${country.flag} ` : ""}
-              {vendor.mobileNumber}
-            </Text>
+              return (
+                <View key={link.route}>
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.listRow,
+                      pressed ? styles.listRowPressed : null,
+                    ]}
+                    onPress={() => router.push(link.route)}
+                  >
+                    <View style={styles.monochromeIconWell}>
+                      <Ionicons name={link.icon} size={18} color="#1E293B" />
+                    </View>
+                    <View style={styles.rowTextWrap}>
+                      <Text style={styles.rowTitle}>{link.title}</Text>
+                      <Text style={styles.rowSubtitle}>{link.subtitle}</Text>
+                    </View>
+                    {trailingBadge}
+                    <Ionicons
+                      name="chevron-forward"
+                      size={16}
+                      color="#94A3B8"
+                    />
+                  </Pressable>
+                  {index < COMPLIANCE_LINKS.length - 1 ? (
+                    <View style={styles.insetSeparator} />
+                  ) : null}
+                </View>
+              );
+            })}
           </View>
+        </View>
 
-          <View style={styles.detailRow}>
-            <View style={styles.detailLeft}>
-              <Ionicons name="globe-outline" size={16} color="#64748B" />
-              <Text style={styles.detailLabel}>Country</Text>
-            </View>
-            <Text style={styles.detailValue}>
-              {vendor.countryName || vendor.countryIso || "Not specified"}
-              {vendor.countryCode ? ` (${vendor.countryCode})` : ""}
-            </Text>
-          </View>
-
-          <View style={styles.detailRow}>
-            <View style={styles.detailLeft}>
-              <Ionicons name="logo-whatsapp" size={16} color="#64748B" />
-              <Text style={styles.detailLabel}>WhatsApp</Text>
-            </View>
-            <Text style={styles.detailValue}>
-              {vendor.whatsappNumber || "Not provided"}
-            </Text>
-          </View>
-
-          <View style={styles.detailRow}>
-            <View style={styles.detailLeft}>
-              <Ionicons name="paper-plane-outline" size={16} color="#64748B" />
-              <Text style={styles.detailLabel}>Telegram</Text>
-            </View>
-            <Text style={styles.detailValue}>
-              {vendor.telegramId || "Not provided"}
-            </Text>
-          </View>
-
-          <View style={[styles.detailRow, styles.lastRow]}>
-            <View style={styles.detailLeft}>
-              <Ionicons
-                name="shield-checkmark-outline"
-                size={16}
-                color="#64748B"
-              />
-              <Text style={styles.detailLabel}>Account Status</Text>
-            </View>
-            <View
-              style={[
-                styles.activePill,
-                { backgroundColor: vendor.isActive ? "#ECFDF5" : "#FEF2F2" },
-              ]}
-            >
-              <View
-                style={[
-                  styles.activeDot,
-                  { backgroundColor: vendor.isActive ? "#10B981" : "#EF4444" },
-                ]}
-              />
-              <Text
-                style={[
-                  styles.activePillText,
-                  { color: vendor.isActive ? "#047857" : "#B91C1C" },
-                ]}
-              >
-                {vendor.isActive ? "Active" : "Inactive"}
+        {/* Contact & Account Details */}
+        <View style={styles.sectionBlock}>
+          <Text style={styles.sectionLabel}>CONTACT & REGION</Text>
+          <View style={styles.groupedListCard}>
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Mobile</Text>
+              <Text style={styles.detailValue}>
+                {country?.flag ? `${country.flag} ` : ""}
+                {vendor.mobileNumber}
               </Text>
             </View>
+            <View style={styles.plainSeparator} />
+
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Country</Text>
+              <Text style={styles.detailValue}>
+                {vendor.countryName || vendor.countryIso || "Not specified"}
+                {vendor.countryCode ? ` (${vendor.countryCode})` : ""}
+              </Text>
+            </View>
+            <View style={styles.plainSeparator} />
+
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>WhatsApp</Text>
+              <Text
+                style={[
+                  styles.detailValue,
+                  !vendor.whatsappNumber ? styles.detailMuted : null,
+                ]}
+              >
+                {vendor.whatsappNumber || "Not linked"}
+              </Text>
+            </View>
+            <View style={styles.plainSeparator} />
+
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Telegram</Text>
+              <Text
+                style={[
+                  styles.detailValue,
+                  !vendor.telegramId ? styles.detailMuted : null,
+                ]}
+              >
+                {vendor.telegramId || "Not linked"}
+              </Text>
+            </View>
+            <View style={styles.plainSeparator} />
+
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Account Status</Text>
+              <View style={styles.accountStatusInline}>
+                <View
+                  style={[
+                    styles.statusCircleDot,
+                    {
+                      backgroundColor: vendor.isActive ? "#10B981" : "#EF4444",
+                    },
+                  ]}
+                />
+                <Text
+                  style={[
+                    styles.detailValue,
+                    { color: vendor.isActive ? "#047857" : "#B91C1C" },
+                  ]}
+                >
+                  {vendor.isActive ? "Active" : "Inactive"}
+                </Text>
+              </View>
+            </View>
           </View>
         </View>
 
+        {/* Quiet Executive Sign-Out Control */}
         <Pressable
           style={({ pressed }) => [
-            styles.logoutBottomButton,
-            pressed ? styles.logoutBottomButtonPressed : null,
+            styles.signOutCard,
+            pressed ? styles.signOutCardPressed : null,
           ]}
           onPress={handleSignOut}
           accessibilityRole="button"
           accessibilityLabel="Sign Out"
         >
-          <Ionicons name="log-out-outline" size={18} color="#DC2626" />
-          <Text style={styles.logoutBottomText}>Sign Out</Text>
+          <Ionicons name="log-out-outline" size={17} color="#DC2626" />
+          <Text style={styles.signOutText}>Sign Out</Text>
         </Pressable>
+
+        <Text style={styles.footerFootnote}>
+          Moffin Partner Portal · {memberCode}
+        </Text>
       </ScrollView>
 
+      {/* Native Bottom-Sheet Style Edit Modal */}
       <Modal
         visible={editOpen}
         transparent
-        animationType="fade"
+        animationType="slide"
         onRequestClose={() => setEditOpen(false)}
       >
         <KeyboardAvoidingView
           style={styles.backdrop}
           behavior={Platform.OS === "ios" ? "padding" : "height"}
         >
-          <View style={[styles.modalCard, { maxHeight: "88%" }]}>
+          <Pressable
+            style={styles.backdropTapDismiss}
+            onPress={() => setEditOpen(false)}
+          />
+          <View
+            style={[
+              styles.sheetCard,
+              {
+                maxHeight: "88%",
+                paddingBottom: Math.max(insets.bottom, 22),
+              },
+            ]}
+          >
+            <View style={styles.sheetHandle} />
+
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Edit Profile</Text>
+              <View>
+                <Text style={styles.modalTitle}>Edit Account Details</Text>
+                <Text style={styles.modalSubtitle}>
+                  Update your partner contact information
+                </Text>
+              </View>
               <Pressable
                 style={styles.modalCloseBtn}
                 onPress={() => setEditOpen(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close edit sheet"
               >
-                <Ionicons name="close" size={20} color="#64748B" />
+                <Ionicons name="close" size={18} color="#475569" />
               </Pressable>
             </View>
 
             <ScrollView
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{
-                paddingBottom: getBottomSafePadding(insets, 40),
-              }}
             >
-              <Text style={styles.inputLabel}>First Name</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Enter first name"
-                placeholderTextColor="#94A3B8"
-                value={firstNameInput}
-                onChangeText={setFirstNameInput}
-              />
+              <View style={styles.twoColRow}>
+                <View style={styles.halfField}>
+                  <Text style={styles.inputLabel}>First Name</Text>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      focusedField === "firstName" ? styles.inputFocused : null,
+                    ]}
+                    placeholder="First name"
+                    placeholderTextColor="#94A3B8"
+                    value={firstNameInput}
+                    onChangeText={setFirstNameInput}
+                    onFocus={() => setFocusedField("firstName")}
+                    onBlur={() => setFocusedField(null)}
+                  />
+                </View>
 
-              <Text style={styles.inputLabel}>Last Name</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Enter last name"
-                placeholderTextColor="#94A3B8"
-                value={lastNameInput}
-                onChangeText={setLastNameInput}
-              />
+                <View style={styles.halfField}>
+                  <Text style={styles.inputLabel}>Last Name</Text>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      focusedField === "lastName" ? styles.inputFocused : null,
+                    ]}
+                    placeholder="Last name"
+                    placeholderTextColor="#94A3B8"
+                    value={lastNameInput}
+                    onChangeText={setLastNameInput}
+                    onFocus={() => setFocusedField("lastName")}
+                    onBlur={() => setFocusedField(null)}
+                  />
+                </View>
+              </View>
 
               <Text style={styles.inputLabel}>Mobile Number</Text>
               <TextInput
-                style={styles.input}
+                style={[
+                  styles.input,
+                  focusedField === "mobile" ? styles.inputFocused : null,
+                ]}
                 placeholder="Enter mobile number"
                 placeholderTextColor="#94A3B8"
                 keyboardType="phone-pad"
                 value={mobileInput}
                 onChangeText={setMobileInput}
+                onFocus={() => setFocusedField("mobile")}
+                onBlur={() => setFocusedField(null)}
               />
 
               <Text style={styles.inputLabel}>WhatsApp Number</Text>
               <TextInput
-                style={styles.input}
+                style={[
+                  styles.input,
+                  focusedField === "whatsapp" ? styles.inputFocused : null,
+                ]}
                 placeholder="Optional"
                 placeholderTextColor="#94A3B8"
                 keyboardType="phone-pad"
                 value={whatsappInput}
                 onChangeText={setWhatsappInput}
+                onFocus={() => setFocusedField("whatsapp")}
+                onBlur={() => setFocusedField(null)}
               />
 
               <Text style={styles.inputLabel}>Telegram Username</Text>
               <TextInput
-                style={styles.input}
-                placeholder="Optional"
+                style={[
+                  styles.input,
+                  focusedField === "telegram" ? styles.inputFocused : null,
+                ]}
+                placeholder="Optional (e.g. @username)"
                 placeholderTextColor="#94A3B8"
                 autoCapitalize="none"
                 value={telegramInput}
                 onChangeText={setTelegramInput}
+                onFocus={() => setFocusedField("telegram")}
+                onBlur={() => setFocusedField(null)}
               />
 
               {editError ? (
-                <Text style={styles.modalErrorText}>{editError}</Text>
+                <View style={styles.modalErrorBox}>
+                  <Ionicons
+                    name="alert-circle-outline"
+                    size={15}
+                    color="#B91C1C"
+                  />
+                  <Text style={styles.modalErrorText}>{editError}</Text>
+                </View>
               ) : null}
 
               <View style={styles.modalActions}>
                 <Pressable
-                  style={styles.cancelBtn}
+                  style={({ pressed }) => [
+                    styles.cancelBtn,
+                    pressed ? styles.pressedFade : null,
+                  ]}
                   onPress={() => setEditOpen(false)}
                   disabled={isSaving}
                 >
                   <Text style={styles.cancelBtnText}>Cancel</Text>
                 </Pressable>
                 <Pressable
-                  style={styles.saveBtn}
+                  style={({ pressed }) => [
+                    styles.saveBtn,
+                    pressed ? styles.pressedFade : null,
+                  ]}
                   onPress={handleSaveProfile}
                   disabled={isSaving}
                 >
@@ -628,29 +839,47 @@ export default function VendorProfileScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#F8FAFC",
+    backgroundColor: "#F6F7FB",
   },
   scrollContent: {
     paddingHorizontal: 18,
     paddingTop: 8,
-    paddingBottom: 32,
+  },
+  pressedFade: {
+    opacity: 0.78,
   },
   emptyContainer: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
-    padding: 24,
-    gap: 14,
+    padding: 28,
+  },
+  emptyIconCircle: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: "#EEF2F7",
+    justifyContent: "center",
+    alignItems: "center",
+    marginBottom: 14,
   },
   emptyTitle: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#334155",
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  emptySubtitle: {
+    fontSize: 13.5,
+    color: "#64748B",
+    textAlign: "center",
+    marginTop: 6,
+    marginBottom: 20,
+    lineHeight: 19,
   },
   loginBackBtn: {
-    backgroundColor: "#2621F3",
-    paddingHorizontal: 22,
-    paddingVertical: 12,
+    backgroundColor: "#0F172A",
+    paddingHorizontal: 26,
+    paddingVertical: 13,
     borderRadius: 12,
   },
   loginBackText: {
@@ -662,36 +891,33 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 14,
+    marginBottom: 16,
     paddingTop: 4,
   },
   screenTitle: {
-    fontSize: 22,
+    fontSize: 25,
     fontWeight: "800",
-    color: "#0F172A",
-    letterSpacing: -0.3,
-  },
-  memberCode: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#64748B",
-    marginTop: 2,
+    color: "#0B1220",
+    letterSpacing: -0.5,
   },
   editTopButton: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    backgroundColor: "#EEF2FF",
+    gap: 6,
+    backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "#C7D2FE",
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 10,
+    borderColor: "#E2E8F0",
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  editTopButtonPressed: {
+    backgroundColor: "#F1F5F9",
   },
   editTopButtonText: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#2621F3",
+    fontSize: 12.5,
+    fontWeight: "600",
+    color: "#0F172A",
   },
   errorBanner: {
     flexDirection: "row",
@@ -711,260 +937,284 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: "500",
   },
-  heroCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    padding: 16,
-    marginBottom: 14,
+  partnerCard: {
+    borderRadius: 20,
+    overflow: "hidden",
+    marginBottom: 22,
+    backgroundColor: "#0F172A",
     shadowColor: "#0F172A",
-    shadowOpacity: 0.03,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 1,
+    shadowOpacity: 0.14,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
   },
-  heroTopRow: {
+  partnerCardBody: {
+    padding: 18,
+  },
+  partnerHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 14,
   },
   avatarTapTarget: {
     position: "relative",
-    width: 68,
-    height: 68,
+    width: 62,
+    height: 62,
   },
   avatarImage: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: "#E2E8F0",
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+    borderWidth: 2,
+    borderColor: "rgba(255,255,255,0.28)",
+    backgroundColor: "#1E293B",
   },
   avatarFallback: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
+    width: 62,
+    height: 62,
+    borderRadius: 31,
     backgroundColor: "#2621F3",
+    borderWidth: 2,
+    borderColor: "rgba(255,255,255,0.28)",
     justifyContent: "center",
     alignItems: "center",
   },
   avatarInitials: {
     color: "#FFFFFF",
-    fontSize: 22,
-    fontWeight: "800",
+    fontSize: 21,
+    fontWeight: "700",
+    letterSpacing: 0.4,
   },
   cameraBadge: {
     position: "absolute",
     right: -2,
     bottom: -2,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: "#0F172A",
-    borderWidth: 2,
-    borderColor: "#FFFFFF",
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1.5,
+    borderColor: "#0F172A",
     justifyContent: "center",
     alignItems: "center",
   },
-  profileMeta: {
+  partnerIdentity: {
     flex: 1,
   },
   vendorName: {
-    fontSize: 18,
-    fontWeight: "800",
-    color: "#0F172A",
-    letterSpacing: -0.2,
+    fontSize: 18.5,
+    fontWeight: "700",
+    color: "#FFFFFF",
+    letterSpacing: -0.3,
   },
   vendorEmail: {
-    fontSize: 13,
-    color: "#64748B",
+    fontSize: 12.5,
+    color: "rgba(226, 232, 240, 0.76)",
     marginTop: 2,
   },
-  badgeRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 7,
-    marginTop: 10,
-  },
-  statusPill: {
+  verificationLine: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 1,
+    gap: 6,
+    marginTop: 8,
   },
-  statusPillText: {
-    fontSize: 11,
-    fontWeight: "700",
+  verificationDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
   },
-  tierPill: {
+  verificationText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#E2E8F0",
+  },
+  partnerDivider: {
+    height: 1,
+    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    marginVertical: 15,
+  },
+  telemetryStrip: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: "#EEF2FF",
-    borderWidth: 1,
-    borderColor: "#C7D2FE",
   },
-  tierPillText: {
+  telemetryCell: {
+    flex: 1,
+  },
+  telemetrySeparator: {
+    width: 1,
+    height: 28,
+    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    marginHorizontal: 10,
+  },
+  telemetryLabel: {
+    fontSize: 9.5,
+    fontWeight: "600",
+    color: "rgba(203, 213, 225, 0.72)",
+    letterSpacing: 0.8,
+    marginBottom: 4,
+  },
+  telemetryValueRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+  },
+  telemetryValue: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#FFFFFF",
+    fontVariant: ["tabular-nums"],
+  },
+  sectionBlock: {
+    marginBottom: 20,
+  },
+  sectionLabel: {
     fontSize: 11,
     fontWeight: "700",
-    color: "#2621F3",
+    color: "#64748B",
+    letterSpacing: 0.9,
+    marginBottom: 8,
+    paddingHorizontal: 4,
   },
-  priorityCard: {
+  surfaceCard: {
     backgroundColor: "#FFFFFF",
-    borderRadius: 16,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    padding: 15,
-    marginBottom: 14,
-    shadowColor: "#0F172A",
-    shadowOpacity: 0.025,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 1,
+    borderColor: "#E8ECF4",
+    paddingVertical: 14,
+    paddingHorizontal: 16,
   },
-  priorityHeader: {
+  priorityTopRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 12,
   },
-  priorityTitleRow: {
+  priorityTitleGroup: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 7,
   },
-  priorityIconBox: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    backgroundColor: "#EEF2FF",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  priorityTitle: {
+  priorityHeading: {
     fontSize: 14,
     fontWeight: "700",
     color: "#0F172A",
   },
-  priorityBadge: {
-    backgroundColor: "#2621F3",
+  rankTag: {
+    backgroundColor: "#F1F5F9",
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
   },
-  priorityBadgeText: {
-    fontSize: 11,
+  rankTagText: {
+    fontSize: 11.5,
     fontWeight: "700",
-    color: "#FFFFFF",
+    color: "#1E293B",
+    fontVariant: ["tabular-nums"],
   },
-  priorityStatsRow: {
+  statsDivider: {
+    height: 1,
+    backgroundColor: "#F1F5F9",
+    marginVertical: 12,
+  },
+  statsRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#F8FAFC",
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    borderWidth: 1,
-    borderColor: "#F1F5F9",
   },
-  priorityStatCell: {
+  statCol: {
     flex: 1,
     alignItems: "center",
   },
-  priorityStatDivider: {
+  statVerticalLine: {
     width: 1,
-    height: 24,
-    backgroundColor: "#E2E8F0",
+    height: 26,
+    backgroundColor: "#EEF2F7",
   },
-  priorityStatLabel: {
+  statValue: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#0F172A",
+    fontVariant: ["tabular-nums"],
+  },
+  statCaption: {
     fontSize: 11,
     color: "#64748B",
     fontWeight: "500",
-    marginBottom: 2,
+    marginTop: 2,
   },
-  priorityStatValue: {
-    fontSize: 13.5,
-    fontWeight: "800",
-    color: "#0F172A",
-  },
-  card: {
+  groupedListCard: {
     backgroundColor: "#FFFFFF",
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    borderRadius: 16,
-    paddingHorizontal: 15,
-    paddingTop: 14,
-    paddingBottom: 6,
-    marginBottom: 14,
-    shadowColor: "#0F172A",
-    shadowOpacity: 0.02,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 1,
+    borderColor: "#E8ECF4",
+    overflow: "hidden",
   },
-  sectionTitle: {
-    fontSize: 13.5,
-    fontWeight: "700",
-    color: "#0F172A",
-    marginBottom: 8,
-    letterSpacing: 0.1,
-  },
-  menuRow: {
+  listRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 11,
-    borderBottomWidth: 1,
-    borderBottomColor: "#F1F5F9",
+    paddingVertical: 13,
+    paddingHorizontal: 15,
     gap: 12,
+    backgroundColor: "#FFFFFF",
   },
-  rowPressed: {
-    opacity: 0.72,
+  listRowPressed: {
+    backgroundColor: "#F8FAFC",
   },
-  menuIconBox: {
+  monochromeIconWell: {
     width: 36,
     height: 36,
     borderRadius: 10,
+    backgroundColor: "#F4F6FA",
+    borderWidth: 1,
+    borderColor: "#EBF0F7",
     justifyContent: "center",
     alignItems: "center",
   },
-  menuTextGroup: {
+  rowTextWrap: {
     flex: 1,
   },
-  menuTitle: {
-    fontSize: 13.5,
-    fontWeight: "700",
+  rowTitle: {
+    fontSize: 14,
+    fontWeight: "600",
     color: "#0F172A",
   },
-  menuSubtitle: {
-    fontSize: 11.5,
+  rowSubtitle: {
+    fontSize: 12,
     color: "#64748B",
-    marginTop: 1,
+    marginTop: 1.5,
+  },
+  insetSeparator: {
+    height: 1,
+    backgroundColor: "#F1F5F9",
+    marginLeft: 63,
+  },
+  plainSeparator: {
+    height: 1,
+    backgroundColor: "#F1F5F9",
+    marginLeft: 16,
+  },
+  inlineStatusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  inlineStatusText: {
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  inlineMetaValue: {
+    fontSize: 12.5,
+    fontWeight: "600",
+    color: "#475569",
   },
   detailRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: "#F1F5F9",
-    gap: 12,
-  },
-  lastRow: {
-    borderBottomWidth: 0,
-  },
-  detailLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
+    paddingVertical: 13.5,
+    paddingHorizontal: 16,
+    gap: 14,
   },
   detailLabel: {
-    fontSize: 13,
+    fontSize: 13.5,
     color: "#64748B",
     fontWeight: "500",
   },
@@ -974,95 +1224,144 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     textAlign: "right",
     flexShrink: 1,
+    fontVariant: ["tabular-nums"],
   },
-  activePill: {
+  detailMuted: {
+    color: "#94A3B8",
+    fontWeight: "500",
+  },
+  accountStatusInline: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
   },
-  activeDot: {
+  statusCircleDot: {
     width: 7,
     height: 7,
     borderRadius: 4,
   },
-  activePillText: {
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  logoutBottomButton: {
+  signOutCard: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    backgroundColor: "#FEF2F2",
+    backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "#FECACA",
-    borderRadius: 14,
+    borderColor: "#E8ECF4",
+    borderRadius: 16,
     paddingVertical: 14,
-    marginTop: 4,
+    marginTop: 2,
   },
-  logoutBottomButtonPressed: {
-    opacity: 0.78,
+  signOutCardPressed: {
+    backgroundColor: "#FEF2F2",
+    borderColor: "#FECACA",
   },
-  logoutBottomText: {
+  signOutText: {
     color: "#DC2626",
-    fontSize: 14.5,
-    fontWeight: "700",
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  footerFootnote: {
+    textAlign: "center",
+    fontSize: 11.5,
+    color: "#94A3B8",
+    fontWeight: "500",
+    marginTop: 14,
+    fontVariant: ["tabular-nums"],
   },
   backdrop: {
     flex: 1,
     backgroundColor: "rgba(15, 23, 42, 0.45)",
-    justifyContent: "center",
-    paddingHorizontal: 18,
+    justifyContent: "flex-end",
   },
-  modalCard: {
+  backdropTapDismiss: {
+    flex: 1,
+  },
+  sheetCard: {
     backgroundColor: "#FFFFFF",
-    borderRadius: 18,
-    padding: 18,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+  },
+  sheetHandle: {
+    alignSelf: "center",
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#CBD5E1",
+    marginBottom: 14,
   },
   modalHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 14,
+    alignItems: "flex-start",
+    marginBottom: 16,
   },
   modalTitle: {
-    fontSize: 17,
-    fontWeight: "800",
+    fontSize: 18,
+    fontWeight: "700",
     color: "#0F172A",
+    letterSpacing: -0.3,
+  },
+  modalSubtitle: {
+    fontSize: 12.5,
+    color: "#64748B",
+    marginTop: 2,
   },
   modalCloseBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: "#F1F5F9",
     justifyContent: "center",
     alignItems: "center",
+  },
+  twoColRow: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  halfField: {
+    flex: 1,
   },
   inputLabel: {
     fontSize: 12,
     fontWeight: "600",
     color: "#475569",
-    marginBottom: 4,
+    marginBottom: 5,
   },
   input: {
     backgroundColor: "#F8FAFC",
     borderWidth: 1,
     borderColor: "#E2E8F0",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    borderRadius: 12,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
     fontSize: 14,
     color: "#0F172A",
-    marginBottom: 10,
+    marginBottom: 12,
+  },
+  inputFocused: {
+    borderColor: "#2621F3",
+    backgroundColor: "#FFFFFF",
+  },
+  modalErrorBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    backgroundColor: "#FEF2F2",
+    borderWidth: 1,
+    borderColor: "#FECACA",
+    borderRadius: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    marginBottom: 12,
   },
   modalErrorText: {
+    flex: 1,
     color: "#B91C1C",
     fontSize: 12.5,
-    marginBottom: 10,
+    fontWeight: "500",
   },
   modalActions: {
     flexDirection: "row",
@@ -1072,20 +1371,20 @@ const styles = StyleSheet.create({
   cancelBtn: {
     flex: 1,
     backgroundColor: "#F1F5F9",
-    borderRadius: 11,
-    paddingVertical: 12,
+    borderRadius: 12,
+    paddingVertical: 13,
     alignItems: "center",
   },
   cancelBtnText: {
-    color: "#475569",
+    color: "#334155",
     fontSize: 14,
-    fontWeight: "700",
+    fontWeight: "600",
   },
   saveBtn: {
     flex: 1,
-    backgroundColor: "#2621F3",
-    borderRadius: 11,
-    paddingVertical: 12,
+    backgroundColor: "#0F172A",
+    borderRadius: 12,
+    paddingVertical: 13,
     alignItems: "center",
   },
   saveBtnText: {
