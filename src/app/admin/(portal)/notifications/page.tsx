@@ -943,7 +943,7 @@ export default function AdminNotificationsPage() {
 
               <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-wrap">
                 {message.trim() ||
-                  "Your broadcast message will appear here on the user's iOS lock screen, Android notification tray, and Moffin in-app Notification Center."}
+                  "Your broadcast message will appear here on the user's iOS lock screen, Android notification tray, and Mofinn in-app Notification Center."}
               </p>
 
               {imageUrl.trim() && (
@@ -1199,7 +1199,7 @@ export default function AdminNotificationsPage() {
                   )}
                 </div>
 
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="rounded-2xl border border-slate-200 p-3">
                     <p className="text-[11px] font-semibold text-slate-500">In-App Created</p>
                     <p className="font-mono text-lg font-extrabold text-slate-900">

@@ -13,19 +13,19 @@ export default function AboutUsPage() {
       heroSubtitle="Mofinn unifies global acquiring, 260+ local payment methods, real-time open banking, and regulated crypto settlement behind one resilient platform."
     >
       {/* Mission & Stats Strip */}
-      <section className="mx-auto w-[80%] py-16 sm:py-20 space-y-16">
-        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-center">
-          <div className="space-y-5 lg:col-span-6">
-            <h2 className="text-3xl font-bold tracking-tight text-[#0A0E1A] sm:text-4xl">
+      <section className="landing-container py-[clamp(2.25rem,5.5vh,5rem)] space-y-[clamp(2.5rem,6vh,4rem)]">
+        <div className="grid grid-cols-1 gap-8 sm:gap-10 lg:grid-cols-12 lg:items-center">
+          <div className="space-y-4 sm:space-y-5 lg:col-span-6">
+            <h2 className="fluid-subsection-title font-bold tracking-tight text-[#0A0E1A] sm:text-[clamp(1.6rem,2.8vw,2.25rem)]">
               Transforming payments from back-office plumbing into customer loyalty
             </h2>
-            <p className="text-[15px] leading-[1.75] text-slate-600">
+            <p className="fluid-body-lead text-slate-600">
               Modern commerce spans continents, currencies, and local wallets.
               Mofinn eliminates fragmented PSP integrations by giving enterprises
               and scaling businesses a single orchestration layer for pay-ins,
               treasury payouts, and compliance monitoring.
             </p>
-            <p className="text-[15px] leading-[1.75] text-slate-600">
+            <p className="fluid-body-lead text-slate-600">
               Headquartered in Dubai with global infrastructure nodes across EMEA,
               APAC, LATAM, and North America, our engineering and risk teams help
               over 150,000 merchants approve more genuine buyers while reducing
@@ -48,13 +48,13 @@ export default function AboutUsPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 lg:col-span-6">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-6">
             {GLOBAL_STATS.map((stat) => (
               <div
                 key={stat.id}
-                className="rounded-2xl border border-indigo-100 bg-[#F5F7FF] p-7"
+                className="rounded-2xl border border-indigo-100 bg-[#F5F7FF] p-[clamp(1.15rem,2.6vw,1.75rem)]"
               >
-                <p className="text-4xl font-bold text-[#2621F3] sm:text-5xl">
+                <p className="fluid-stat-value font-bold text-[#2621F3]">
                   {stat.value}
                 </p>
                 <p className="mt-2 text-xs font-semibold uppercase tracking-wide text-slate-600">
@@ -66,7 +66,7 @@ export default function AboutUsPage() {
         </div>
 
         {/* Core Pillars */}
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {[
             {
               icon: ShieldCheck,
@@ -88,7 +88,7 @@ export default function AboutUsPage() {
             return (
               <div
                 key={pillar.title}
-                className="rounded-2xl border border-slate-200 bg-white p-7 shadow-xs"
+                className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-7 shadow-xs"
               >
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-50 text-[#2621F3]">
                   <Icon className="h-5 w-5" />
@@ -105,7 +105,7 @@ export default function AboutUsPage() {
         </div>
 
         {/* Leadership Commitments */}
-        <div className="rounded-2xl bg-[#050507] p-8 text-white sm:p-12">
+        <div className="rounded-2xl bg-[#050507] p-6 text-white sm:p-10 lg:p-12">
           <h3 className="text-2xl font-bold">Our Global Standards</h3>
           <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[

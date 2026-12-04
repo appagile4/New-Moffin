@@ -73,12 +73,12 @@ export default function SupportPage() {
       heroTitle="How can our support team help?"
       heroSubtitle="Search integration documentation, settlement FAQs, or raise a direct technical support inquiry with Mofinn Operations."
     >
-      <section className="mx-auto w-[80%] py-16 space-y-12">
+      <section className="landing-container py-12 sm:py-16 space-y-10 sm:space-y-12">
         {/* System Health Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-6 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-5 sm:px-6 py-4">
           <div className="flex items-center gap-3">
-            <span className="h-3 w-3 rounded-full bg-emerald-500 animate-pulse" />
-            <p className="text-sm font-bold text-slate-900">
+            <span className="h-3 w-3 shrink-0 rounded-full bg-emerald-500 animate-pulse" />
+            <p className="text-xs sm:text-sm font-bold text-slate-900">
               All Payment Rails &amp; Socket APIs Operational
             </p>
           </div>
@@ -87,14 +87,14 @@ export default function SupportPage() {
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-10">
           {/* Left 7 Cols: Searchable FAQs */}
           <div className="space-y-5 lg:col-span-7">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-2xl font-bold text-[#0A0E1A]">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <h2 className="text-xl sm:text-2xl font-bold text-[#0A0E1A]">
                 Knowledge Base &amp; FAQs
               </h2>
-              <div className="relative min-w-[220px]">
+              <div className="relative w-full sm:w-60">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
@@ -127,7 +127,7 @@ export default function SupportPage() {
               {filteredFaqs.map((faq) => (
                 <div
                   key={faq.question}
-                  className="rounded-2xl border border-slate-200 bg-white p-6"
+                  className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6"
                 >
                   <span className="inline-block rounded bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#2621F3]">
                     {faq.category}
@@ -145,7 +145,7 @@ export default function SupportPage() {
 
           {/* Right 5 Cols: Raise Support Ticket */}
           <div className="lg:col-span-5">
-            <div className="rounded-2xl border border-indigo-200 bg-white p-7 shadow-sm">
+            <div className="rounded-2xl border border-indigo-200 bg-white p-5 sm:p-7 shadow-sm">
               <div className="flex items-center gap-2.5">
                 <LifeBuoy className="h-5 w-5 text-[#3529FF]" />
                 <h3 className="text-xl font-bold text-slate-900">

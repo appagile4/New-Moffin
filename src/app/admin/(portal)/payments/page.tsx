@@ -911,7 +911,7 @@ function PaymentsContent() {
       {/* Modal: Reject Proof */}
       {rejectConfId && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
-          <div className="glass-panel-elevated w-full max-w-md rounded-2xl p-6 space-y-4 text-xs">
+          <div className="glass-panel-elevated max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl p-5 sm:p-6 space-y-4 text-xs">
             <h3 className="text-sm font-bold text-slate-900">
               Reject Top-Up Confirmation Proof
             </h3>
@@ -948,7 +948,7 @@ function PaymentsContent() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
           <form
             onSubmit={(e) => void handleSendVendorWithdrawal(e)}
-            className="glass-panel-elevated w-full max-w-md rounded-2xl p-6 space-y-4 text-xs"
+            className="glass-panel-elevated max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl p-5 sm:p-6 space-y-4 text-xs"
           >
             <h3 className="text-sm font-bold text-slate-900">
               Submit Vendor Withdrawal Payout Proof
@@ -1002,7 +1002,7 @@ function PaymentsContent() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
           <form
             onSubmit={(e) => void handleRejectVendorWithdrawal(e)}
-            className="glass-panel-elevated w-full max-w-md rounded-2xl p-6 space-y-4 text-xs"
+            className="glass-panel-elevated max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl p-5 sm:p-6 space-y-4 text-xs"
           >
             <h3 className="text-sm font-bold text-slate-900">
               Reject Vendor Withdrawal Request
@@ -1415,7 +1415,7 @@ function PaymentsContent() {
                     <h4 className="font-bold text-slate-900">
                       Commission Deduction & Payout Proof
                     </h4>
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="font-semibold text-slate-700">
                           Admin Commission (%)
@@ -1442,7 +1442,7 @@ function PaymentsContent() {
                       </div>
                     </div>
 
-                    <div className="rounded-xl bg-white/80 p-3 font-mono flex items-center justify-between">
+                    <div className="rounded-xl bg-white/80 p-3 font-mono flex flex-wrap items-center justify-between gap-2">
                       <span className="font-sans font-semibold text-slate-700">
                         Calculated Net Paid to Client:
                       </span>

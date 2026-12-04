@@ -162,10 +162,10 @@ export function CustomerStoriesSection() {
   };
 
   return (
-    <section className="relative overflow-hidden bg-[#050507] py-16 text-white sm:py-24">
+    <section className="relative overflow-hidden bg-[#050507] py-[clamp(2.5rem,6.5vh,5.5rem)] text-white">
       <OrbitRings
         stroke="rgba(53, 41, 255, 0.28)"
-        className="pointer-events-none absolute -right-24 bottom-0 h-[430px] w-[430px]"
+        className="pointer-events-none absolute -right-24 bottom-0 h-[clamp(240px,42vmin,430px)] w-[clamp(240px,42vmin,430px)]"
       />
       <FourPointStar
         size={14}
@@ -178,17 +178,17 @@ export function CustomerStoriesSection() {
         className="pointer-events-none absolute right-[40%] bottom-10"
       />
 
-      {/* Heading Split aligned with 80% page grid */}
-      <div className="relative z-10 mx-auto w-[80%]">
-        <div className="mb-14 flex flex-col justify-between gap-6 md:flex-row md:items-end">
-          <h2 className="text-[36px] font-bold leading-[1.12] tracking-tight text-white sm:text-[48px]">
+      {/* Heading Split aligned with page grid */}
+      <div className="landing-container relative z-10">
+        <div className="mb-[clamp(1.75rem,4.5vh,3.5rem)] flex flex-col justify-between gap-5 sm:gap-6 md:flex-row md:items-end">
+          <h2 className="fluid-section-title font-bold tracking-tight text-white">
             Customer Stories with
             <br />
             their business Journey
           </h2>
 
           <div className="flex flex-col items-start gap-4 md:items-end">
-            <p className="max-w-lg text-[15px] leading-[1.68] text-slate-400 sm:text-[16px]">
+            <p className="fluid-body-lead max-w-lg text-slate-400">
               In the experience economy, every payment is a moment that shapes
               how customers feel. Mofinn helps merchants deliver seamless,
               secure payment experiences that drive loyalty and growth.
@@ -207,7 +207,7 @@ export function CustomerStoriesSection() {
               </button>
               <button
                 type="button"
-                onClick={() => slideBy(-440)}
+                onClick={() => slideBy(-340)}
                 aria-label="Previous customer stories"
                 className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-white/5 text-slate-300 transition-colors hover:border-white/30 hover:bg-white/10 cursor-pointer"
               >
@@ -215,7 +215,7 @@ export function CustomerStoriesSection() {
               </button>
               <button
                 type="button"
-                onClick={() => slideBy(440)}
+                onClick={() => slideBy(340)}
                 aria-label="Next customer stories"
                 className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-white/5 text-slate-300 transition-colors hover:border-white/30 hover:bg-white/10 cursor-pointer"
               >
@@ -241,43 +241,37 @@ export function CustomerStoriesSection() {
         onBlurCapture={() => {
           pausedRef.current = false;
         }}
-        className="relative z-10 flex w-full overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        style={{
-          maskImage:
-            "linear-gradient(to right, transparent 0%, black 8%, black 92%, transparent 100%)",
-          WebkitMaskImage:
-            "linear-gradient(to right, transparent 0%, black 8%, black 92%, transparent 100%)",
-        }}
+        className="relative z-10 flex w-full overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,transparent_0%,black_3%,black_97%,transparent_100%)] sm:[mask-image:linear-gradient(to_right,transparent_0%,black_8%,black_92%,transparent_100%)]"
       >
         {STORY_LOOPS.map((loopIdx) => (
           <div
             key={loopIdx}
             aria-hidden={loopIdx > 0}
-            className="flex shrink-0 gap-6 pr-6"
+            className="flex shrink-0 gap-4 sm:gap-6 pr-4 sm:pr-6"
           >
             {stories.map((story) => (
               <article
                 key={`${loopIdx}-${story.id}`}
-                className="flex w-[340px] shrink-0 flex-col justify-between rounded-xl border border-white/10 bg-[#121316]/90 p-7 sm:w-[440px]"
+                className="flex w-[clamp(245px,min(78vw,60vh),430px)] shrink-0 flex-col justify-between rounded-xl border border-white/10 bg-[#121316]/90 p-[clamp(1.1rem,2.6vw,1.75rem)]"
               >
                 <div>
-                  <div className="flex items-center justify-between">
-                    <span className="font-serif text-[26px] font-bold tracking-tight text-white/85">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-serif text-[clamp(1.2rem,2.1vw,1.62rem)] font-bold tracking-tight text-white/85">
                       {story.brand}
                     </span>
 
-                    <span className="inline-flex items-center gap-1.5 rounded bg-[#22C55E] px-3 py-1 text-xs font-bold text-white">
+                    <span className="shrink-0 inline-flex items-center gap-1.5 rounded bg-[#22C55E] px-2.5 sm:px-3 py-1 text-xs font-bold text-white">
                       <Star className="h-3.5 w-3.5 fill-white text-white" />
                       {story.rating}
                     </span>
                   </div>
 
-                  <p className="mt-6 text-[14.5px] leading-[1.68] text-slate-300 sm:text-[15px]">
+                  <p className="mt-5 sm:mt-6 text-[14px] leading-[1.68] text-slate-300 sm:text-[15px]">
                     {story.quote}
                   </p>
                 </div>
 
-                <p className="mt-7 text-right text-xs font-medium text-slate-400">
+                <p className="mt-6 sm:mt-7 text-right text-xs font-medium text-slate-400">
                   {story.date}
                 </p>
               </article>
@@ -291,7 +285,7 @@ export function CustomerStoriesSection() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
           <form
             onSubmit={(e) => void handleReviewSubmit(e)}
-            className="w-full max-w-lg rounded-2xl border border-white/15 bg-[#0E1018] p-6 text-white shadow-2xl space-y-4"
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/15 bg-[#0E1018] p-5 sm:p-6 text-white shadow-2xl space-y-4"
           >
             <div className="flex items-start justify-between">
               <div>

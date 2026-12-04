@@ -91,7 +91,7 @@ export default function BlogDetailPage() {
       heroTitle={post?.title || "Article Reader"}
       heroSubtitle={post?.excerpt || "Insights & Research from Mofinn Editorial"}
     >
-      <section className="mx-auto w-[80%] py-14 sm:py-16">
+      <section className="landing-container py-12 sm:py-16">
         <Link
           href="/news-insights"
           className="inline-flex items-center gap-2 text-xs font-bold text-[#3529FF] hover:underline"
@@ -103,7 +103,7 @@ export default function BlogDetailPage() {
         {loading ? (
           <div className="mt-8 h-96 animate-pulse rounded-2xl bg-slate-100" />
         ) : errorMsg || !post ? (
-          <div className="mt-8 rounded-2xl border border-slate-200 bg-slate-50 p-10 text-center">
+          <div className="mt-8 rounded-2xl border border-slate-200 bg-slate-50 p-8 sm:p-10 text-center">
             <p className="text-base font-bold text-slate-900">
               {errorMsg || "Article not available"}
             </p>
@@ -115,7 +115,7 @@ export default function BlogDetailPage() {
             </Link>
           </div>
         ) : (
-          <div className="mt-8 grid grid-cols-1 gap-10 lg:grid-cols-12">
+          <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-10">
             {/* Article Content */}
             <article className="space-y-6 lg:col-span-8">
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 aspect-[16/9]">
@@ -126,7 +126,7 @@ export default function BlogDetailPage() {
                 />
               </div>
 
-              <div className="flex flex-wrap items-center gap-4 border-b border-slate-200 pb-4 text-xs text-slate-500">
+              <div className="flex flex-wrap items-center gap-3 sm:gap-4 border-b border-slate-200 pb-4 text-xs text-slate-500">
                 <span className="font-bold text-slate-900">
                   By {post.authorName}
                 </span>
@@ -152,7 +152,7 @@ export default function BlogDetailPage() {
                 )}
               </div>
 
-              <div className="space-y-4 whitespace-pre-line text-[15.5px] leading-[1.8] text-slate-700">
+              <div className="space-y-4 whitespace-pre-line text-[14.5px] sm:text-[15.5px] leading-[1.8] text-slate-700 break-words">
                 {post.content}
               </div>
 
@@ -173,7 +173,7 @@ export default function BlogDetailPage() {
                         key={rev.id}
                         className="rounded-xl border border-slate-200 bg-slate-50 p-4"
                       >
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs font-bold text-slate-900">
                             {rev.reviewerName}
                             {rev.companyName ? ` · ${rev.companyName}` : ""}
@@ -197,7 +197,7 @@ export default function BlogDetailPage() {
             <aside className="space-y-6 lg:col-span-4">
               <form
                 onSubmit={(e) => void handleSubmitArticleReview(e)}
-                className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4"
+                className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4"
               >
                 <h3 className="text-base font-bold text-slate-900">
                   Review This Article

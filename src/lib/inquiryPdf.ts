@@ -308,7 +308,7 @@ export function downloadInquiriesPdf(
   const link = document.createElement("a");
   const stamp = new Date().toISOString().slice(0, 10);
   link.href = url;
-  link.download = `moffin-inquiries-${stamp}.pdf`;
+  link.download = `mofinn-inquiries-${stamp}.pdf`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

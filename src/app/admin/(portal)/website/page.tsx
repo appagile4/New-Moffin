@@ -784,7 +784,7 @@ export default function HandleWebsitePage() {
         <div className="space-y-4">
           <div className="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5 flex-1">
-              <div className="relative min-w-[220px] flex-1 max-w-sm">
+              <div className="relative w-full sm:min-w-[220px] sm:flex-1 sm:max-w-sm">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
@@ -1643,7 +1643,7 @@ export default function HandleWebsitePage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
           <form
             onSubmit={(e) => void handleSaveInquiryModal(e)}
-            className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl space-y-4"
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 sm:p-6 shadow-2xl space-y-4"
           >
             <div className="flex items-start justify-between">
               <div>
@@ -1729,7 +1729,7 @@ export default function HandleWebsitePage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
           <form
             onSubmit={(e) => void handleResetBloggerPassword(e)}
-            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4"
+            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 sm:p-6 shadow-2xl space-y-4"
           >
             <div className="flex items-start justify-between">
               <div>

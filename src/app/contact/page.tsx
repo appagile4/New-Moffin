@@ -38,15 +38,15 @@ export default function ContactPage() {
       heroTitle="Let's scale your global payments together"
       heroSubtitle="Reach our merchant solutions architects, settlement specialists, and technical onboarding team."
     >
-      <section className="mx-auto w-[80%] pt-12">
+      <section className="landing-container pt-[clamp(1.5rem,4vh,3rem)]">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div className="rounded-2xl border border-slate-200 bg-[#F5F7FF] p-5 flex items-start gap-3.5">
             <Phone className="h-5 w-5 text-[#2621F3] shrink-0 mt-0.5" />
-            <div>
+            <div className="min-w-0">
               <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Global Sales Desk
               </p>
-              <p className="mt-1 text-sm font-semibold text-slate-900">
+              <p className="mt-1 text-sm font-semibold text-slate-900 break-words">
                 {settings?.supportPhone || "+971 58 191 0073"}
               </p>
             </div>
@@ -54,11 +54,11 @@ export default function ContactPage() {
 
           <div className="rounded-2xl border border-slate-200 bg-[#F5F7FF] p-5 flex items-start gap-3.5">
             <Mail className="h-5 w-5 text-[#2621F3] shrink-0 mt-0.5" />
-            <div>
+            <div className="min-w-0">
               <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Merchant Support
               </p>
-              <p className="mt-1 text-sm font-semibold text-slate-900">
+              <p className="mt-1 text-sm font-semibold text-slate-900 break-all">
                 {settings?.supportEmail || "sales@mofinn.com"}
               </p>
             </div>
@@ -66,11 +66,11 @@ export default function ContactPage() {
 
           <div className="rounded-2xl border border-slate-200 bg-[#F5F7FF] p-5 flex items-start gap-3.5">
             <MapPin className="h-5 w-5 text-[#2621F3] shrink-0 mt-0.5" />
-            <div>
+            <div className="min-w-0">
               <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Headquarters
               </p>
-              <p className="mt-1 text-xs font-medium text-slate-700">
+              <p className="mt-1 text-xs font-medium text-slate-700 break-words">
                 {settings?.officeLocation ||
                   "Bin Dasmal Building 1, Office 80 Al Quoz Industrial First, Dubai - UAE"}
               </p>

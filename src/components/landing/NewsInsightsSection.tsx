@@ -67,12 +67,12 @@ export function NewsInsightsSection({
   }, [loadArticles]);
 
   return (
-    <section id="news" className="bg-white pt-8 pb-24 sm:pb-28">
-      <div className="mx-auto w-[80%]">
+    <section id="news" className="bg-white pt-[clamp(1.25rem,3vh,2rem)] pb-[clamp(2.5rem,6.5vh,5.5rem)]">
+      <div className="landing-container">
         {/* Heading Row */}
-        <div className="mb-12 flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
+        <div className="mb-[clamp(1.75rem,4vh,3rem)] flex flex-col justify-between gap-4 sm:flex-row sm:items-center sm:gap-6">
           <div className="max-w-xl">
-            <h2 className="text-[32px] font-bold tracking-tight text-[#0A0E1A] sm:text-[40px]">
+            <h2 className="fluid-section-title font-bold tracking-tight text-[#0A0E1A]">
               News &amp; Insights
             </h2>
             <p className="mt-2.5 text-[13.5px] leading-[1.65] text-slate-500">
@@ -85,7 +85,7 @@ export function NewsInsightsSection({
           <div className="shrink-0">
             <Link
               href="/news-insights"
-              className="inline-flex items-center gap-3.5 rounded-sm bg-[#3529FF] px-7 py-3.5 text-xs font-bold uppercase tracking-[0.08em] text-white shadow-[0_10px_24px_rgba(53,41,255,0.32)] transition-all hover:bg-[#493EFF]"
+              className="inline-flex items-center gap-3.5 rounded-sm bg-[#3529FF] px-6 sm:px-7 py-3.5 text-xs font-bold uppercase tracking-[0.08em] text-white shadow-[0_10px_24px_rgba(53,41,255,0.32)] transition-all hover:bg-[#493EFF]"
             >
               <span>VIEW ALL</span>
               <span className="text-xs text-white">▶</span>
@@ -94,7 +94,7 @@ export function NewsInsightsSection({
         </div>
 
         {/* 3-Column Articles Grid */}
-        <div className="grid grid-cols-1 gap-7 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-7 sm:grid-cols-2 lg:grid-cols-3">
           {articles.map((article) => (
             <article
               key={article.id}
@@ -176,7 +176,7 @@ export function NewsInsightsSection({
       {/* Fallback Article Reader Modal */}
       {activeArticle && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
             <div className="relative aspect-[16/9] w-full bg-slate-100">
               <img
                 src={activeArticle.image}

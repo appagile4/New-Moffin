@@ -75,12 +75,12 @@ export default function BloggerLoginPage() {
       />
 
       <div className="relative z-10 w-full max-w-md space-y-5">
-        <div className="glass-panel-elevated rounded-3xl p-7 sm:p-9">
-          <div className="mb-6 flex items-center justify-between gap-3">
+        <div className="glass-panel-elevated rounded-3xl p-5 sm:p-9">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <Link href="/" className="focus:outline-none">
               <MofinnLogo light={false} showSubline />
             </Link>
-            <span className="rounded-full border border-indigo-600/20 bg-indigo-500/10 px-3 py-1 text-[11px] font-bold text-[#2621F3]">
+            <span className="shrink-0 rounded-full border border-indigo-600/20 bg-indigo-500/10 px-3 py-1 text-[11px] font-bold text-[#2621F3]">
               Blogger Studio
             </span>
           </div>
@@ -170,7 +170,7 @@ export default function BloggerLoginPage() {
             </button>
           </form>
 
-          <div className="mt-6 flex items-center justify-between border-t border-slate-200 pt-4 text-xs text-slate-500">
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 text-xs text-slate-500">
             <Link href="/" className="font-medium hover:text-slate-900">
               &larr; Back to Mofinn
             </Link>

@@ -92,19 +92,19 @@ export default function PrivacySettingsPage() {
       heroTitle="Privacy Settings"
       heroSubtitle="Manage how Mofinn processes diagnostic cookies, analytics preferences, and data subject privacy rights."
     >
-      <section className="mx-auto w-[80%] py-16">
-        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
+      <section className="landing-container py-12 sm:py-16">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-10">
           {/* Consent Preferences */}
-          <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-7 lg:col-span-6">
+          <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-7 lg:col-span-6">
             <div className="flex items-center gap-2.5">
-              <ShieldCheck className="h-5 w-5 text-[#2621F3]" />
-              <h2 className="text-xl font-bold text-slate-900">
+              <ShieldCheck className="h-5 w-5 shrink-0 text-[#2621F3]" />
+              <h2 className="text-lg sm:text-xl font-bold text-slate-900">
                 Cookie &amp; Telemetry Preferences
               </h2>
             </div>
 
             <div className="space-y-4">
-              <div className="flex items-start justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="flex flex-wrap sm:flex-nowrap items-start justify-between gap-3 sm:gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
                 <div>
                   <p className="text-sm font-bold text-slate-900">
                     Strictly Necessary &amp; Authentication
@@ -114,7 +114,7 @@ export default function PrivacySettingsPage() {
                     and authenticated portal sessions.
                   </p>
                 </div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-bold text-emerald-800">
+                <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-bold text-emerald-800">
                   <Lock className="h-3 w-3" /> Always Active
                 </span>
               </div>
@@ -133,7 +133,7 @@ export default function PrivacySettingsPage() {
                   type="checkbox"
                   checked={analyticsEnabled}
                   onChange={(e) => setAnalyticsEnabled(e.target.checked)}
-                  className="mt-1 h-4 w-4 rounded border-slate-300 text-[#3529FF]"
+                  className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300 text-[#3529FF]"
                 />
               </label>
 
@@ -150,15 +150,15 @@ export default function PrivacySettingsPage() {
                   type="checkbox"
                   checked={personalizationEnabled}
                   onChange={(e) => setPersonalizationEnabled(e.target.checked)}
-                  className="mt-1 h-4 w-4 rounded border-slate-300 text-[#3529FF]"
+                  className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300 text-[#3529FF]"
                 />
               </label>
             </div>
 
-            <div className="flex items-center justify-between pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
               {savedNotice ? (
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
-                  <CheckCircle2 className="h-4 w-4" />
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
                   Preferences saved in your browser.
                 </span>
               ) : (
@@ -175,7 +175,7 @@ export default function PrivacySettingsPage() {
           </div>
 
           {/* Data Request Form */}
-          <div className="rounded-2xl border border-indigo-200 bg-white p-7 lg:col-span-6">
+          <div className="rounded-2xl border border-indigo-200 bg-white p-5 sm:p-7 lg:col-span-6">
             <h2 className="text-xl font-bold text-slate-900">
               Data Subject Rights Request
             </h2>

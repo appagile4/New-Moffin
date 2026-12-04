@@ -369,7 +369,7 @@ function VendorsContent() {
       {/* Reject Reason Modal */}
       {rejectTargetId && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
-          <div className="glass-panel-elevated w-full max-w-md rounded-2xl p-6 space-y-4">
+          <div className="glass-panel-elevated max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900">
                 Reject Vendor KYC Application

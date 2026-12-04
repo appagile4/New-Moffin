@@ -147,16 +147,16 @@ export function LandingFooter(_props: LandingFooterProps = {}) {
 
   return (
     <div className="bg-white pt-4">
-      <footer className="rounded-t-[28px] border-t-[3px] border-[#0CD5EA] bg-[#040406] text-slate-300">
-        <div className="mx-auto w-[80%] pt-14 pb-10">
+      <footer className="rounded-t-[24px] sm:rounded-t-[28px] border-t-[3px] border-[#0CD5EA] bg-[#040406] text-slate-300">
+        <div className="landing-container pt-[clamp(2.25rem,5vh,3.5rem)] pb-[clamp(1.75rem,4vh,2.5rem)]">
           {/* Upper 5-Column Directory */}
-          <div className="grid grid-cols-2 gap-9 sm:grid-cols-3 lg:grid-cols-12">
+          <div className="grid grid-cols-1 gap-8 min-[420px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-12 lg:gap-9">
             {/* OUR BUSINESS */}
             <div className="lg:col-span-2">
               <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
                 OUR BUSINESS
               </h3>
-              <ul className="mt-5 space-y-3 text-[13px]">
+              <ul className="mt-4 sm:mt-5 space-y-2.5 sm:space-y-3 text-[13px]">
                 <li>
                   <Link
                     href="/about-us"
@@ -185,11 +185,11 @@ export function LandingFooter(_props: LandingFooterProps = {}) {
             </div>
 
             {/* SERVICES & SOLUTIONS (2 Sub-columns matching design) */}
-            <div className="col-span-2 lg:col-span-4">
+            <div className="min-[420px]:col-span-2 lg:col-span-4">
               <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
                 SERVICES &amp; SOLUTIONS
               </h3>
-              <div className="mt-5 grid grid-cols-2 gap-6 text-[13px]">
+              <div className="mt-4 sm:mt-5 grid grid-cols-1 gap-x-6 gap-y-2.5 text-[13px] sm:grid-cols-2">
                 <ul className="space-y-2.5">
                   {SERVICES_COL_1.map((service) => (
                     <li key={service.href}>
@@ -222,7 +222,7 @@ export function LandingFooter(_props: LandingFooterProps = {}) {
               <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
                 INDUSTRIES
               </h3>
-              <ul className="mt-5 space-y-3 text-[13px]">
+              <ul className="mt-4 sm:mt-5 space-y-2.5 sm:space-y-3 text-[13px]">
                 {FOOTER_INDUSTRIES.map((item) => (
                   <li key={item.href}>
                     <Link
@@ -241,7 +241,7 @@ export function LandingFooter(_props: LandingFooterProps = {}) {
               <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
                 HELP &amp; SUPPORT
               </h3>
-              <ul className="mt-5 space-y-3 text-[13px]">
+              <ul className="mt-4 sm:mt-5 space-y-2.5 sm:space-y-3 text-[13px]">
                 <li>
                   <Link
                     href="/contact"
@@ -274,7 +274,7 @@ export function LandingFooter(_props: LandingFooterProps = {}) {
               <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
                 PRIVACY CENTER
               </h3>
-              <ul className="mt-5 space-y-3 text-[13px]">
+              <ul className="mt-4 sm:mt-5 space-y-2.5 sm:space-y-3 text-[13px]">
                 <li>
                   <Link
                     href="/privacy-settings"
@@ -304,12 +304,12 @@ export function LandingFooter(_props: LandingFooterProps = {}) {
           </div>
 
           {/* Lower Bar: Social Links & Contact Us */}
-          <div className="mt-14 flex flex-col justify-between gap-8 border-t border-white/8 pt-9 md:flex-row md:items-end">
+          <div className="mt-12 sm:mt-14 flex flex-col justify-between gap-8 border-t border-white/8 pt-8 sm:pt-9 md:flex-row md:items-end">
             <div>
               <h4 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
                 OUR SOCIAL LINKS
               </h4>
-              <div className="mt-3.5 flex items-center gap-3">
+              <div className="mt-3.5 flex flex-wrap items-center gap-3">
                 {socialItems.map((social) => {
                   const activeUrl = social.href?.trim();
                   return activeUrl ? (
@@ -338,10 +338,10 @@ export function LandingFooter(_props: LandingFooterProps = {}) {
 
               <div className="mt-6 space-y-1.5">
                 <div className="flex items-center gap-1.5 text-xs font-medium text-[#0CD5EA]">
-                  <MapPin className="h-4 w-4" />
+                  <MapPin className="h-4 w-4 shrink-0" />
                   <span>Location</span>
                 </div>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs leading-relaxed text-slate-500 max-w-md">
                   {settings.officeLocation}
                 </p>
               </div>
@@ -352,19 +352,19 @@ export function LandingFooter(_props: LandingFooterProps = {}) {
                 <h4 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
                   CONTACT US
                 </h4>
-                <div className="mt-3.5 flex flex-wrap items-center gap-6 text-[13px] text-slate-300">
+                <div className="mt-3.5 flex flex-wrap items-center gap-x-6 gap-y-3 text-[13px] text-slate-300">
                   <a
                     href={telHref}
                     className="inline-flex items-center gap-2 transition-colors hover:text-white"
                   >
-                    <Phone className="h-4 w-4 text-[#0CD5EA]" />
+                    <Phone className="h-4 w-4 shrink-0 text-[#0CD5EA]" />
                     <span>{settings.supportPhone}</span>
                   </a>
                   <a
                     href={`mailto:${settings.supportEmail}`}
-                    className="inline-flex items-center gap-2 transition-colors hover:text-white"
+                    className="inline-flex items-center gap-2 break-all transition-colors hover:text-white"
                   >
-                    <Mail className="h-4 w-4 text-[#0CD5EA]" />
+                    <Mail className="h-4 w-4 shrink-0 text-[#0CD5EA]" />
                     <span>{settings.supportEmail}</span>
                   </a>
                 </div>
@@ -377,9 +377,9 @@ export function LandingFooter(_props: LandingFooterProps = {}) {
                       settings.appBuildUploadedAt || settings.appBuildFileName
                     )}
                     download={settings.appBuildOriginalName || undefined}
-                    className="group inline-flex items-center gap-3 rounded-xl border border-[#0CD5EA]/40 bg-gradient-to-r from-[#2621F3]/90 via-[#1E3A8A]/90 to-[#0891B2]/90 px-4 py-2.5 text-left text-white shadow-lg shadow-cyan-950/30 transition-all hover:border-[#0CD5EA] hover:brightness-110"
+                    className="group inline-flex w-full sm:w-auto items-center justify-center sm:justify-start gap-3 rounded-xl border border-[#0CD5EA]/40 bg-gradient-to-r from-[#2621F3]/90 via-[#1E3A8A]/90 to-[#0891B2]/90 px-4 py-2.5 text-left text-white shadow-lg shadow-cyan-950/30 transition-all hover:border-[#0CD5EA] hover:brightness-110"
                   >
-                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/15 text-[#0CD5EA] transition-transform group-hover:scale-105">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/15 text-[#0CD5EA] transition-transform group-hover:scale-105">
                       <Download className="h-4 w-4" />
                     </span>
                     <span className="flex flex-col leading-tight">
@@ -408,9 +408,9 @@ export function LandingFooter(_props: LandingFooterProps = {}) {
                     disabled
                     aria-disabled="true"
                     title="Mobile app build will be available soon"
-                    className="inline-flex cursor-not-allowed items-center gap-2.5 rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 text-xs font-medium text-slate-400 opacity-75"
+                    className="inline-flex w-full sm:w-auto cursor-not-allowed items-center justify-center sm:justify-start gap-2.5 rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 text-xs font-medium text-slate-400 opacity-75"
                   >
-                    <Smartphone className="h-4 w-4 text-slate-500" />
+                    <Smartphone className="h-4 w-4 shrink-0 text-slate-500" />
                     <span>Download Mofinn App · Coming Soon</span>
                   </button>
                 )}

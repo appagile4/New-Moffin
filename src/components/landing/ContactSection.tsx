@@ -96,12 +96,12 @@ export function ContactSection({
   };
 
   return (
-    <section id="contact" className="bg-white py-20 sm:py-26">
-      <div className="mx-auto w-[80%]">
-        <div className="grid grid-cols-1 items-stretch gap-7 lg:grid-cols-12">
+    <section id="contact" className="bg-white py-[clamp(2rem,5.5vh,5.25rem)]">
+      <div className="landing-container">
+        <div className="grid grid-cols-1 items-stretch gap-5 sm:gap-7 lg:grid-cols-12">
           {/* LEFT ELECTRIC BLUE GUIDE PANEL */}
           <div
-            className="relative flex flex-col justify-between overflow-hidden rounded-2xl p-8 text-white shadow-[0_24px_50px_-18px_rgba(38,33,243,0.45)] lg:col-span-5 sm:p-10"
+            className="relative flex flex-col justify-between overflow-hidden rounded-2xl p-[clamp(1.25rem,2.8vw,2.5rem)] text-white shadow-[0_24px_50px_-18px_rgba(38,33,243,0.45)] lg:col-span-5"
             style={{
               background:
                 "linear-gradient(155deg, #3D3BFF 0%, #2722EF 54%, #1A14CC 100%)",
@@ -109,7 +109,7 @@ export function ContactSection({
           >
             <OrbitRings
               stroke="rgba(255, 255, 255, 0.16)"
-              className="absolute -right-24 top-16 h-[380px] w-[380px]"
+              className="absolute -right-24 top-16 h-[clamp(220px,36vmin,380px)] w-[clamp(220px,36vmin,380px)]"
             />
 
             <div className="relative z-10">
@@ -123,18 +123,18 @@ export function ContactSection({
                 Contact US
               </div>
 
-              <h2 className="mt-6 text-[28px] font-bold leading-snug tracking-tight sm:text-[32px]">
+              <h2 className="fluid-subsection-title mt-[clamp(0.9rem,2.2vh,1.5rem)] font-bold tracking-tight">
                 Unlock your payment potential
               </h2>
 
-              <p className="mt-3 text-[13.5px] leading-[1.65] text-indigo-100/85">
+              <p className="mt-2.5 text-[13.5px] leading-[1.6] text-indigo-100/85">
                 In the experience economy, every payment is a moment that shapes
                 how customers feel. Mofinn helps merchants deliver seamless,
                 secure payment experiences that drive loyalty and growth.
               </p>
 
               {/* Step Switcher List */}
-              <div className="mt-9 space-y-3">
+              <div className="mt-[clamp(1.25rem,3vh,2.25rem)] space-y-2.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -142,7 +142,7 @@ export function ContactSection({
                     onStepChange(1);
                     setErrorMsg(null);
                   }}
-                  className={`flex w-full items-center justify-between rounded-md px-5 py-3 text-left text-[13px] font-semibold transition-all cursor-pointer ${
+                  className={`flex w-full items-center justify-between gap-2 rounded-md px-4 sm:px-5 py-2.5 sm:py-3 text-left text-[13px] font-semibold transition-all cursor-pointer ${
                     step === 1 && !submitted
                       ? "bg-[#050508] text-white shadow-md"
                       : "text-indigo-100/85 hover:bg-white/10"
@@ -150,7 +150,7 @@ export function ContactSection({
                 >
                   <span>Step 1 : Personal Information</span>
                   {step === 1 && !submitted && (
-                    <span className="text-xs text-[#2AD5E8]">▶</span>
+                    <span className="shrink-0 text-xs text-[#2AD5E8]">▶</span>
                   )}
                 </button>
 
@@ -161,7 +161,7 @@ export function ContactSection({
                     onStepChange(2);
                     setErrorMsg(null);
                   }}
-                  className={`flex w-full items-center justify-between rounded-md px-5 py-3 text-left text-[13px] font-semibold transition-all cursor-pointer ${
+                  className={`flex w-full items-center justify-between gap-2 rounded-md px-4 sm:px-5 py-2.5 sm:py-3 text-left text-[13px] font-semibold transition-all cursor-pointer ${
                     step === 2 && !submitted
                       ? "bg-[#050508] text-white shadow-md"
                       : "text-indigo-100/85 hover:bg-white/10"
@@ -169,27 +169,27 @@ export function ContactSection({
                 >
                   <span>Step 2 : Product Interest</span>
                   {step === 2 && !submitted && (
-                    <span className="text-xs text-[#2AD5E8]">▶</span>
+                    <span className="shrink-0 text-xs text-[#2AD5E8]">▶</span>
                   )}
                 </button>
               </div>
             </div>
 
             {/* Bottom 3D Transparent Envelope Graphic */}
-            <div className="relative z-10 mt-8 flex justify-end sm:pr-4">
+            <div className="relative z-10 mt-5 sm:mt-6 flex justify-end sm:pr-4">
               <img
                 src="/images/landing/envelope-3d.png"
                 alt="Contact inbox notification"
                 loading="lazy"
-                className="h-52 w-auto object-contain drop-shadow-[0_24px_38px_rgba(5,5,25,0.4)] sm:h-56"
+                className="h-[clamp(105px,22vh,215px)] w-auto object-contain drop-shadow-[0_24px_38px_rgba(5,5,25,0.4)]"
               />
             </div>
           </div>
 
           {/* RIGHT WHITE FORM PANEL */}
-          <div className="flex flex-col justify-between rounded-2xl border border-slate-200 border-t-4 border-t-[#3529FF] bg-white p-7 shadow-[0_20px_50px_-22px_rgba(15,23,42,0.14)] lg:col-span-7 sm:p-10">
+          <div className="flex flex-col justify-between rounded-2xl border border-slate-200 border-t-4 border-t-[#3529FF] bg-white p-[clamp(1.25rem,2.8vw,2.5rem)] shadow-[0_20px_50px_-22px_rgba(15,23,42,0.14)] lg:col-span-7">
             {submitted ? (
-              <div className="flex flex-1 flex-col items-center justify-center py-12 text-center">
+              <div className="flex flex-1 flex-col items-center justify-center py-10 sm:py-12 text-center">
                 <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
                   <CheckCircle2 className="h-9 w-9" />
                 </div>
@@ -219,21 +219,21 @@ export function ContactSection({
                 className="flex flex-1 flex-col justify-between"
               >
                 <div>
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3.5">
-                      <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 text-[#3529FF]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 text-[#3529FF]">
                         <User className="h-5 w-5" />
                       </div>
-                      <h3 className="text-[24px] font-bold tracking-tight text-[#0A0E1A]">
+                      <h3 className="text-[clamp(1.18rem,1.9vw,1.5rem)] font-bold tracking-tight text-[#0A0E1A]">
                         Personal Information
                       </h3>
                     </div>
-                    <span className="text-xs font-medium text-slate-400">
+                    <span className="whitespace-nowrap text-xs font-medium text-slate-400">
                       Step 1 of 2
                     </span>
                   </div>
 
-                  <p className="mt-3.5 text-[13.5px] leading-relaxed text-slate-500">
+                  <p className="mt-3 text-[13.5px] leading-relaxed text-slate-500">
                     In the experience economy, every payment is a moment that
                     shapes how customers feel. Mofinn helps merchants deliver
                     seamless, secure payment experiences that drive loyalty and
@@ -246,7 +246,7 @@ export function ContactSection({
                     </p>
                   )}
 
-                  <div className="mt-6 space-y-5">
+                  <div className="mt-[clamp(1rem,2.5vh,1.5rem)] space-y-[clamp(0.75rem,2vh,1.25rem)]">
                     <div>
                       <label className="mb-1.5 block text-[12.5px] font-bold text-slate-800">
                         Full Name
@@ -256,11 +256,11 @@ export function ContactSection({
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
                         placeholder="Henry Harvey"
-                        className="w-full rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3529FF] focus:outline-none"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-4 py-[clamp(0.55rem,1.2vh,0.75rem)] text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3529FF] focus:outline-none"
                       />
                     </div>
 
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-3.5 sm:gap-4 sm:grid-cols-2">
                       <div>
                         <label className="mb-1.5 block text-[12.5px] font-bold text-slate-800">
                           Email
@@ -270,7 +270,7 @@ export function ContactSection({
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
                           placeholder="henry@company.com"
-                          className="w-full rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3529FF] focus:outline-none"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-4 py-[clamp(0.55rem,1.2vh,0.75rem)] text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3529FF] focus:outline-none"
                         />
                       </div>
 
@@ -283,12 +283,12 @@ export function ContactSection({
                           value={phone}
                           onChange={(e) => setPhone(e.target.value)}
                           placeholder="+1 (555) 234-5678"
-                          className="w-full rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3529FF] focus:outline-none"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-4 py-[clamp(0.55rem,1.2vh,0.75rem)] text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3529FF] focus:outline-none"
                         />
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-3.5 sm:gap-4 sm:grid-cols-2">
                       <div>
                         <label className="mb-1.5 block text-[12.5px] font-bold text-slate-800">
                           Company
@@ -298,7 +298,7 @@ export function ContactSection({
                           value={company}
                           onChange={(e) => setCompany(e.target.value)}
                           placeholder="Acme Commerce Ltd."
-                          className="w-full rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3529FF] focus:outline-none"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-4 py-[clamp(0.55rem,1.2vh,0.75rem)] text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3529FF] focus:outline-none"
                         />
                       </div>
 
@@ -309,7 +309,7 @@ export function ContactSection({
                         <select
                           value={industry}
                           onChange={(e) => onIndustryChange(e.target.value)}
-                          className="w-full rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 focus:border-[#3529FF] focus:outline-none"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-4 py-[clamp(0.55rem,1.2vh,0.75rem)] text-sm text-slate-900 focus:border-[#3529FF] focus:outline-none"
                         >
                           <option value="">Select Industry</option>
                           {INDUSTRIES_LIST.map((ind) => (
@@ -330,7 +330,7 @@ export function ContactSection({
                         value={country}
                         onChange={(e) => setCountry(e.target.value)}
                         placeholder="United Kingdom"
-                        className="w-full rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3529FF] focus:outline-none"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-4 py-[clamp(0.55rem,1.2vh,0.75rem)] text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3529FF] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -338,7 +338,7 @@ export function ContactSection({
 
                 <button
                   type="submit"
-                  className="relative mt-8 flex w-full items-center justify-center rounded-md bg-[#050508] px-6 py-4 text-sm font-bold text-white transition-colors hover:bg-slate-900 cursor-pointer"
+                  className="relative mt-[clamp(1.25rem,3vh,2rem)] flex w-full items-center justify-center rounded-md bg-[#050508] px-10 py-[clamp(0.75rem,1.6vh,1rem)] text-sm font-bold text-white transition-colors hover:bg-slate-900 cursor-pointer"
                 >
                   <span>Continue</span>
                   <span className="absolute right-5 text-base text-[#2AD5E8]">
@@ -352,21 +352,21 @@ export function ContactSection({
                 className="flex flex-1 flex-col justify-between"
               >
                 <div>
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3.5">
-                      <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 text-[#3529FF]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 text-[#3529FF]">
                         <Layers className="h-5 w-5" />
                       </div>
-                      <h3 className="text-[24px] font-bold tracking-tight text-[#0A0E1A]">
+                      <h3 className="text-[clamp(1.18rem,1.9vw,1.5rem)] font-bold tracking-tight text-[#0A0E1A]">
                         Product Interest
                       </h3>
                     </div>
-                    <span className="text-xs font-medium text-slate-400">
+                    <span className="whitespace-nowrap text-xs font-medium text-slate-400">
                       Step 2 of 2
                     </span>
                   </div>
 
-                  <p className="mt-3.5 text-[13.5px] leading-relaxed text-slate-500">
+                  <p className="mt-3 text-[13.5px] leading-relaxed text-slate-500">
                     Choose the payment capabilities and estimated transaction
                     volume for your business rollout.
                   </p>
@@ -377,7 +377,7 @@ export function ContactSection({
                     </p>
                   )}
 
-                  <div className="mt-6 space-y-5">
+                  <div className="mt-[clamp(1rem,2.5vh,1.5rem)] space-y-5">
                     <div>
                       <label className="mb-2 block text-[12.5px] font-bold text-slate-800">
                         Solutions Required
@@ -390,7 +390,7 @@ export function ContactSection({
                               key={offer.id}
                               type="button"
                               onClick={() => onToggleProduct(offer.title)}
-                              className={`rounded-lg border px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                              className={`rounded-lg border px-3 sm:px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer ${
                                 active
                                   ? "border-[#3529FF] bg-[#3529FF] text-white"
                                   : "border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300"
@@ -410,7 +410,7 @@ export function ContactSection({
                       <select
                         value={monthlyVolume}
                         onChange={(e) => setMonthlyVolume(e.target.value)}
-                        className="w-full rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 focus:border-[#3529FF] focus:outline-none"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-4 py-[clamp(0.55rem,1.2vh,0.75rem)] text-sm text-slate-900 focus:border-[#3529FF] focus:outline-none"
                       >
                         <option value="Under $100K / month">Under $100K / month</option>
                         <option value="$100K - $1M / month">$100K - $1M / month</option>
@@ -428,27 +428,27 @@ export function ContactSection({
                         value={notes}
                         onChange={(e) => setNotes(e.target.value)}
                         placeholder="Share target regions, currencies, or integration timelines..."
-                        className="w-full rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3529FF] focus:outline-none"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-4 py-[clamp(0.55rem,1.2vh,0.75rem)] text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3529FF] focus:outline-none"
                       />
                     </div>
                   </div>
                 </div>
 
-                <div className="mt-8 flex items-center gap-3">
+                <div className="mt-[clamp(1.25rem,3vh,2rem)] flex flex-col-reverse sm:flex-row sm:items-center gap-3">
                   <button
                     type="button"
                     onClick={() => {
                       setErrorMsg(null);
                       onStepChange(1);
                     }}
-                    className="rounded-md border border-slate-300 bg-white px-6 py-4 text-sm font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    className="rounded-md border border-slate-300 bg-white px-6 py-[clamp(0.75rem,1.6vh,1rem)] text-sm font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
                   >
                     Back
                   </button>
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="relative flex flex-1 items-center justify-center rounded-md bg-[#050508] px-6 py-4 text-sm font-bold text-white transition-colors hover:bg-slate-900 disabled:opacity-60 cursor-pointer"
+                    className="relative flex flex-1 items-center justify-center rounded-md bg-[#050508] px-11 py-[clamp(0.75rem,1.6vh,1rem)] text-sm font-bold text-white transition-colors hover:bg-slate-900 disabled:opacity-60 cursor-pointer"
                   >
                     <span>{submitting ? "Submitting..." : "Submit Request"}</span>
                     <span className="absolute right-5 text-base text-[#2AD5E8]">

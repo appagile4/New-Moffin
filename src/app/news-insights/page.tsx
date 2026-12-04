@@ -96,16 +96,16 @@ export default function NewsInsightsPage() {
       heroTitle="News & Insights"
       heroSubtitle="Market analysis, payment orchestration strategies, regulatory insights, and product releases from Mofinn Editorial."
     >
-      <section className="mx-auto w-[80%] py-14 sm:py-16 space-y-10">
+      <section className="landing-container py-12 sm:py-16 space-y-8 sm:space-y-10">
         {/* Filter & Writer Portal Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-6">
+        <div className="flex flex-col gap-4 border-b border-slate-200 pb-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap gap-2">
             {categories.map((cat) => (
               <button
                 key={cat}
                 type="button"
                 onClick={() => setCategory(cat)}
-                className={`rounded-full px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                className={`rounded-full px-3.5 sm:px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
                   category === cat
                     ? "bg-[#3529FF] text-white"
                     : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
@@ -116,20 +116,20 @@ export default function NewsInsightsPage() {
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
+            <div className="relative w-full sm:w-56">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search articles..."
-                className="rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-900 focus:border-[#3529FF] focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-900 focus:border-[#3529FF] focus:outline-none"
               />
             </div>
             <Link
               href="/blogger-login"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-[#2621F3] hover:bg-indigo-100"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-[#2621F3] hover:bg-indigo-100"
             >
               <PenTool className="h-3.5 w-3.5" />
               Blogger Studio
@@ -138,7 +138,7 @@ export default function NewsInsightsPage() {
         </div>
 
         {loading ? (
-          <div className="grid grid-cols-1 gap-7 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-7 sm:grid-cols-2 lg:grid-cols-3">
             {[1, 2, 3].map((idx) => (
               <div
                 key={idx}
@@ -147,11 +147,11 @@ export default function NewsInsightsPage() {
             ))}
           </div>
         ) : filtered.length === 0 ? (
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-12 text-center text-sm text-slate-500">
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-10 sm:p-12 text-center text-sm text-slate-500">
             No published articles matched your search.
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-7 sm:grid-cols-2 lg:grid-cols-3 lg:gap-8">
             {filtered.map((post) => (
               <article
                 key={post.id}

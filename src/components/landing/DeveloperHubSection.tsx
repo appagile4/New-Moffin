@@ -37,7 +37,7 @@ export function DeveloperHubSection({
     <section className="relative overflow-hidden bg-[#050507] text-white">
       <div className="grid w-full grid-cols-1 lg:grid-cols-12">
         {/* Left Exact Engineer Photo touching left screen edge + Cyan Curved Divider */}
-        <div className="relative min-h-[340px] overflow-hidden lg:col-span-7 lg:min-h-[470px]">
+        <div className="relative min-h-[clamp(200px,36vh,340px)] overflow-hidden lg:col-span-7 lg:min-h-[clamp(320px,52vh,460px)]">
           <img
             src="/images/landing/dev-hub-engineer.jpg"
             alt="Developer Hub Engineer Workstation"
@@ -47,7 +47,7 @@ export function DeveloperHubSection({
           <svg
             viewBox="0 0 220 400"
             preserveAspectRatio="none"
-            className="pointer-events-none absolute inset-y-0 right-0 hidden h-full w-36 sm:block"
+            className="pointer-events-none absolute inset-y-0 right-0 hidden h-full w-28 sm:block md:w-36"
             aria-hidden="true"
           >
             <path
@@ -62,26 +62,26 @@ export function DeveloperHubSection({
         </div>
 
         {/* Right Dark Terminal Column */}
-        <div className="flex flex-col justify-center bg-[#050507] px-8 py-14 sm:px-14 lg:col-span-5 lg:pl-12 lg:pr-[10vw] lg:py-20">
-          <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-white shadow-md">
-            <Terminal className="h-7 w-7 text-[#2621F3]" strokeWidth={2.5} />
+        <div className="flex flex-col justify-center bg-[#050507] px-[clamp(1.25rem,4vw,3.5rem)] py-[clamp(2rem,5.5vh,4.75rem)] lg:col-span-5 lg:pl-12 lg:pr-[6vw] xl:pr-[10vw]">
+          <div className="flex h-[clamp(2.75rem,5vh,3.5rem)] w-[clamp(2.75rem,5vh,3.5rem)] items-center justify-center rounded-xl bg-white shadow-md">
+            <Terminal className="h-6 w-6 sm:h-7 sm:w-7 text-[#2621F3]" strokeWidth={2.5} />
           </div>
 
-          <h2 className="mt-7 text-[26px] font-bold tracking-tight text-white sm:text-[30px]">
+          <h2 className="fluid-subsection-title mt-5 sm:mt-7 font-bold tracking-tight text-white">
             Developer Hub : API &amp; Integrations
           </h2>
 
-          <p className="mt-4 max-w-md text-[14px] leading-[1.68] text-slate-400">
+          <p className="mt-3.5 sm:mt-4 max-w-md text-[14px] leading-[1.68] text-slate-400">
             In the experience economy, every payment is a moment that shapes how
             customers feel. Mofinn helps merchants deliver seamless, secure
             payment experiences that drive loyalty and growth.
           </p>
 
-          <div className="mt-8 flex flex-wrap items-center gap-3">
+          <div className="mt-7 sm:mt-8 flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={() => setDevModalOpen(true)}
-              className="rounded-sm bg-[#3529FF] px-7 py-3.5 text-xs font-bold uppercase tracking-[0.09em] text-white shadow-[0_10px_28px_rgba(53,41,255,0.45)] transition-all hover:bg-[#493EFF] cursor-pointer"
+              className="w-full sm:w-auto rounded-sm bg-[#3529FF] px-7 py-3.5 text-center text-xs font-bold uppercase tracking-[0.09em] text-white shadow-[0_10px_28px_rgba(53,41,255,0.45)] transition-all hover:bg-[#493EFF] cursor-pointer"
             >
               MEET DEV TEAM
             </button>
@@ -92,7 +92,7 @@ export function DeveloperHubSection({
       {/* Interactive API & Dev Sandbox Modal */}
       {devModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-xl rounded-2xl border border-white/15 bg-[#0B0D14] p-6 text-white shadow-2xl">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-white/15 bg-[#0B0D14] p-5 sm:p-6 text-white shadow-2xl">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-400">

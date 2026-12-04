@@ -37,8 +37,8 @@ function BentoCardArtwork({
 
 function StandardBentoCard({
   item,
-  cardClassName = "min-h-[385px] sm:h-[420px]",
-  artClassName = "h-[215px] sm:h-[230px]",
+  cardClassName = "min-h-[clamp(250px,38vh,360px)] lg:h-[clamp(300px,44vh,415px)]",
+  artClassName = "h-[clamp(125px,24vh,225px)]",
 }: {
   item: BentoFeatureItem;
   cardClassName?: string;
@@ -48,23 +48,23 @@ function StandardBentoCard({
 
   return (
     <article
-      className={`group relative flex flex-col justify-between overflow-hidden rounded-xl border border-slate-200/60 p-6 transition-transform duration-300 hover:-translate-y-1 sm:p-7 ${cardClassName}`}
+      className={`group relative flex flex-col justify-between overflow-hidden rounded-xl border border-slate-200/60 p-[clamp(1.25rem,2.6vw,1.75rem)] transition-transform duration-300 hover:-translate-y-1 ${cardClassName}`}
       style={{ background: item.gradient }}
     >
       {isTextTop ? (
         <>
           <div className="relative z-20">
-            <h3 className="text-[22px] font-bold tracking-tight text-[#0A0E1A]">
+            <h3 className="text-[clamp(1.12rem,1.65vw,1.35rem)] font-bold tracking-tight text-[#0A0E1A]">
               {item.title}
             </h3>
-            <p className="mt-2.5 text-[13.5px] leading-[1.6] text-slate-600">
+            <p className="mt-2 text-[13.5px] leading-[1.6] text-slate-600">
               {item.description}
             </p>
           </div>
           <BentoCardArtwork
             src={item.image}
             alt={item.title}
-            className={`mt-2 -mb-2 w-full ${artClassName}`}
+            className={`mt-3 -mb-2 w-full ${artClassName}`}
           />
         </>
       ) : (
@@ -72,13 +72,13 @@ function StandardBentoCard({
           <BentoCardArtwork
             src={item.image}
             alt={item.title}
-            className={`-mt-2 mb-2 w-full ${artClassName}`}
+            className={`-mt-2 mb-3 w-full ${artClassName}`}
           />
           <div className="relative z-20">
-            <h3 className="text-[22px] font-bold tracking-tight text-[#0A0E1A]">
+            <h3 className="text-[clamp(1.12rem,1.65vw,1.35rem)] font-bold tracking-tight text-[#0A0E1A]">
               {item.title}
             </h3>
-            <p className="mt-2.5 text-[13.5px] leading-[1.6] text-slate-600">
+            <p className="mt-2 text-[13.5px] leading-[1.6] text-slate-600">
               {item.description}
             </p>
           </div>
@@ -96,12 +96,12 @@ export function WhyChooseSection() {
   return (
     <section
       id="why-mofinn"
-      className="relative overflow-hidden bg-white pt-32 pb-20 sm:pt-36 sm:pb-24 lg:pt-28"
+      className="relative overflow-hidden bg-white pt-[clamp(3.25rem,8vh,7rem)] pb-[clamp(2.5rem,6.5vh,5.5rem)]"
     >
       {/* Top-left delicate orbit decoration matching screenshot */}
       <OrbitRings
         stroke="rgba(59, 40, 255, 0.28)"
-        className="absolute -left-24 -top-24 h-[360px] w-[360px]"
+        className="absolute -left-24 -top-24 h-[clamp(240px,36vmin,360px)] w-[clamp(240px,36vmin,360px)]"
       />
       <FourPointStar
         size={13}
@@ -114,16 +114,16 @@ export function WhyChooseSection() {
         className="pointer-events-none absolute left-48 top-24"
       />
 
-      <div className="relative z-10 mx-auto w-[80%]">
+      <div className="landing-container relative z-10">
         {/* Heading split row */}
-        <div className="mb-14 flex flex-col justify-between gap-6 md:flex-row md:items-end">
+        <div className="mb-[clamp(1.75rem,4vh,3.25rem)] flex flex-col justify-between gap-4 sm:gap-6 md:flex-row md:items-end">
           <div className="relative">
-            <h2 className="text-[36px] font-bold leading-[1.12] tracking-tight text-[#0B1021] sm:text-[46px]">
+            <h2 className="fluid-section-title font-bold tracking-tight text-[#0B1021]">
               Why Choose
               <br />
               M<span className="relative inline-block">
                 o
-                <span className="absolute -top-2.5 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-[#0B1021]" />
+                <span className="absolute -top-2 sm:-top-2.5 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-[#0B1021]" />
               </span>
               finn
             </h2>
@@ -135,53 +135,53 @@ export function WhyChooseSection() {
         </div>
 
         {/* Row 1: 3 Equal Bento Cards */}
-        <div className="grid grid-cols-1 gap-7 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3 lg:gap-7">
           {rowOne.map((item) => (
             <StandardBentoCard key={item.id} item={item} />
           ))}
         </div>
 
         {/* Row 2: Wide Security Card (7 cols) + Integration Card (5 cols) */}
-        <div className="mt-7 grid grid-cols-1 gap-7 md:grid-cols-12">
+        <div className="mt-5 sm:mt-6 lg:mt-7 grid grid-cols-1 gap-5 sm:gap-6 lg:grid-cols-12 lg:gap-7">
           {/* Wide Card: Security & Compliance */}
           <article
-            className="relative flex min-h-[340px] flex-col justify-between overflow-hidden rounded-xl border border-slate-200/60 p-7 transition-transform duration-300 hover:-translate-y-1 md:col-span-7 sm:h-[370px] sm:p-8"
+            className="relative flex min-h-[clamp(250px,36vh,320px)] flex-col justify-between overflow-hidden rounded-xl border border-slate-200/60 p-[clamp(1.25rem,2.8vw,2rem)] transition-transform duration-300 hover:-translate-y-1 lg:col-span-7 lg:h-[clamp(285px,40vh,370px)]"
             style={{ background: securityCard.gradient }}
           >
             <OrbitRings
               stroke="rgba(59, 130, 246, 0.22)"
-              className="absolute right-4 -bottom-24 h-96 w-96"
+              className="absolute right-4 -bottom-24 h-[clamp(220px,34vmin,360px)] w-[clamp(220px,34vmin,360px)]"
             />
             <FourPointStar
               size={12}
               color="#2DD4E8"
               className="pointer-events-none absolute right-24 top-16"
             />
-            <div className="relative z-20 max-w-md">
-              <h3 className="text-[22px] font-bold tracking-tight text-[#0A0E1A]">
+            <div className="relative z-20 lg:max-w-sm xl:max-w-md">
+              <h3 className="text-[clamp(1.12rem,1.65vw,1.35rem)] font-bold tracking-tight text-[#0A0E1A]">
                 {securityCard.title}
               </h3>
-              <p className="mt-3 text-[13.5px] leading-[1.65] text-slate-600">
+              <p className="mt-2.5 text-[13.5px] leading-[1.65] text-slate-600">
                 {securityCard.description}
               </p>
             </div>
 
-            <div className="pointer-events-none relative z-10 mt-2 flex justify-end md:mt-0 md:block">
+            <div className="pointer-events-none relative z-10 mt-4 flex justify-center sm:justify-end lg:mt-0 lg:block">
               <img
                 src={securityCard.image}
                 alt={securityCard.title}
                 loading="lazy"
-                className="h-56 w-auto object-contain drop-shadow-[0_14px_24px_rgba(38,33,243,0.14)] md:absolute md:-bottom-10 md:right-8 md:h-[268px]"
+                className="h-[clamp(135px,24vh,210px)] w-auto object-contain drop-shadow-[0_14px_24px_rgba(38,33,243,0.14)] lg:absolute lg:-bottom-10 lg:right-4 xl:right-8 lg:h-[clamp(190px,29vh,265px)]"
               />
             </div>
           </article>
 
           {/* Narrower Card: Seamless Integration */}
-          <div className="md:col-span-5">
+          <div className="lg:col-span-5">
             <StandardBentoCard
               item={integrationCard}
-              cardClassName="min-h-[340px] sm:h-[370px]"
-              artClassName="h-[190px] sm:h-[205px]"
+              cardClassName="min-h-[clamp(250px,36vh,320px)] lg:h-[clamp(285px,40vh,370px)]"
+              artClassName="h-[clamp(120px,22vh,205px)]"
             />
           </div>
         </div>

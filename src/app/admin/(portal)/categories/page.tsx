@@ -274,7 +274,7 @@ export default function AdminCategoriesPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
           <form
             onSubmit={(e) => void handleSave(e)}
-            className="glass-panel-elevated w-full max-w-lg rounded-2xl p-6 space-y-4 text-xs"
+            className="glass-panel-elevated max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl p-5 sm:p-6 space-y-4 text-xs"
           >
             <div className="flex items-center justify-between border-b border-slate-900/10 pb-3">
               <h3 className="text-sm font-bold text-slate-900">
@@ -289,7 +289,7 @@ export default function AdminCategoriesPage() {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="font-semibold text-slate-700">Display Name</label>
                 <input

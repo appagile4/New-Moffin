@@ -58,24 +58,24 @@ export default function ServiceDetailPage() {
       heroTitle={service.title}
       heroSubtitle={service.summary}
     >
-      <section className="mx-auto w-[80%] py-16 space-y-16">
+      <section className="landing-container py-[clamp(2rem,5vh,4rem)] space-y-[clamp(2.25rem,5.5vh,4rem)]">
         {/* Visual Hero Split */}
-        <div className="grid grid-cols-1 items-center gap-12 rounded-2xl border border-slate-200 bg-[#F5F7FF] p-8 sm:p-12 lg:grid-cols-12">
-          <div className="space-y-5 lg:col-span-6">
-            <h2 className="text-2xl font-bold tracking-tight text-[#0A0E1A] sm:text-3xl">
+        <div className="grid grid-cols-1 items-center gap-[clamp(1.5rem,4vh,3rem)] rounded-2xl border border-slate-200 bg-[#F5F7FF] p-[clamp(1.15rem,3vw,3rem)] lg:grid-cols-12">
+          <div className="space-y-4 sm:space-y-5 lg:col-span-6">
+            <h2 className="fluid-subsection-title font-bold tracking-tight text-[#0A0E1A]">
               {service.headline}
             </h2>
             <p className="text-sm leading-relaxed text-slate-600">
               {service.summary}
             </p>
 
-            <div className="grid grid-cols-3 gap-4 pt-3">
+            <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-3 sm:gap-4 sm:pt-3">
               {service.metrics.map((m) => (
                 <div
                   key={m.label}
-                  className="rounded-xl border border-indigo-100 bg-white p-4"
+                  className="rounded-xl border border-indigo-100 bg-white p-3.5 sm:p-4"
                 >
-                  <p className="text-xl font-bold text-[#2621F3] sm:text-2xl">
+                  <p className="text-[clamp(1.15rem,2vw,1.5rem)] font-bold text-[#2621F3]">
                     {m.value}
                   </p>
                   <p className="mt-1 text-[11px] font-medium text-slate-500">
@@ -86,70 +86,70 @@ export default function ServiceDetailPage() {
             </div>
           </div>
 
-          <div className="relative flex min-h-[280px] items-center justify-center lg:col-span-6">
+          <div className="relative flex min-h-[clamp(185px,32vh,280px)] items-center justify-center overflow-hidden rounded-xl lg:col-span-6">
             <OrbitRings
               stroke="rgba(53, 41, 255, 0.22)"
-              className="absolute h-[360px] w-[360px]"
+              className="absolute h-[clamp(200px,42vmin,360px)] w-[clamp(200px,42vmin,360px)]"
             />
             <FourPointStar
               size={14}
               color="#3529FF"
-              className="absolute left-12 top-14"
+              className="absolute left-6 sm:left-12 top-10 sm:top-14"
             />
             <FourPointStar
               size={12}
               color="#2AD5E8"
-              className="absolute right-14 bottom-12"
+              className="absolute right-8 sm:right-14 bottom-10 sm:bottom-12"
             />
             {service.isLogoShowcase ? (
-              <div className="relative z-10 grid grid-cols-3 items-center gap-6 rounded-2xl bg-white/80 p-6 backdrop-blur-xs">
+              <div className="relative z-10 grid grid-cols-2 sm:grid-cols-3 items-center gap-4 sm:gap-6 rounded-2xl bg-white/80 p-4 sm:p-6 backdrop-blur-xs">
                 <img
                   src="/images/landing/logo-paypal.png"
                   alt="PayPal"
-                  className="h-8 w-auto object-contain mx-auto"
+                  className="h-[clamp(1.4rem,3vw,2rem)] w-auto object-contain mx-auto"
                 />
                 <img
                   src="/images/landing/logo-playplus.png"
                   alt="Play+"
-                  className="h-9 w-auto object-contain mx-auto"
+                  className="h-[clamp(1.5rem,3.2vw,2.25rem)] w-auto object-contain mx-auto"
                 />
                 <img
                   src="/images/landing/logo-applepay.png"
                   alt="Apple Pay"
-                  className="h-7 w-auto object-contain mx-auto"
+                  className="h-[clamp(1.25rem,2.6vw,1.75rem)] w-auto object-contain mx-auto"
                 />
                 <img
                   src="/images/landing/logo-pix.png"
                   alt="Pix"
-                  className="h-9 w-auto object-contain mx-auto"
+                  className="h-[clamp(1.5rem,3.2vw,2.25rem)] w-auto object-contain mx-auto"
                 />
                 <img
                   src="/images/landing/logo-googlepay.png"
                   alt="Google Pay"
-                  className="h-7 w-auto object-contain mx-auto"
+                  className="h-[clamp(1.25rem,2.6vw,1.75rem)] w-auto object-contain mx-auto"
                 />
                 <img
                   src="/images/landing/logo-alipay.png"
                   alt="Alipay"
-                  className="h-7 w-auto object-contain mx-auto"
+                  className="h-[clamp(1.25rem,2.6vw,1.75rem)] w-auto object-contain mx-auto"
                 />
               </div>
             ) : (
               <img
                 src={service.image}
                 alt={service.title}
-                className="relative z-10 max-h-[280px] w-auto object-contain drop-shadow-[0_18px_32px_rgba(38,33,243,0.18)]"
+                className="relative z-10 max-h-[clamp(155px,30vh,280px)] w-auto object-contain drop-shadow-[0_18px_32px_rgba(38,33,243,0.18)]"
               />
             )}
           </div>
         </div>
 
         {/* Capabilities */}
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
           {service.capabilities.map((cap) => (
             <div
               key={cap.title}
-              className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
+              className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs"
             >
               <h3 className="text-base font-bold text-slate-900">
                 {cap.title}
@@ -162,16 +162,16 @@ export default function ServiceDetailPage() {
         </div>
 
         {/* Integration Flow + Live Sales Request */}
-        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-10">
           <div className="space-y-5 lg:col-span-6">
-            <h3 className="text-2xl font-bold text-[#0A0E1A]">
+            <h3 className="text-xl sm:text-2xl font-bold text-[#0A0E1A]">
               How Integration Works
             </h3>
             <div className="space-y-4">
               {service.integrationSteps.map((step, i) => (
                 <div
                   key={step}
-                  className="flex items-start gap-4 rounded-xl border border-slate-200 bg-white p-5"
+                  className="flex items-start gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
                 >
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#3529FF] text-xs font-bold text-white">
                     {i + 1}
@@ -198,7 +198,7 @@ export default function ServiceDetailPage() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-indigo-200 bg-white p-7 shadow-sm lg:col-span-6">
+          <div className="rounded-2xl border border-indigo-200 bg-white p-5 sm:p-7 shadow-sm lg:col-span-6">
             <h3 className="text-xl font-bold text-slate-900">
               Enable {service.title} for Your Business
             </h3>

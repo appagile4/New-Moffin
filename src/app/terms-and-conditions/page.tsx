@@ -31,7 +31,7 @@ export default function TermsAndConditionsPage() {
       heroTitle="Terms & Conditions"
       heroSubtitle="Commercial and platform terms governing use of Mofinn websites, APIs, merchant portals, and settlement services."
     >
-      <section className="mx-auto w-[80%] max-w-4xl py-16 space-y-8">
+      <section className="landing-container max-w-4xl py-12 sm:py-16 space-y-6 sm:space-y-8">
         <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
           Effective Date: December 1, 2026 · Mofinn Global Payments HQ
         </p>

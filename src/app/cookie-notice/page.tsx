@@ -39,7 +39,7 @@ export default function CookieNoticePage() {
       heroTitle="Cookie Notice"
       heroSubtitle="Transparent overview of how Mofinn uses essential security cookies and local storage technologies."
     >
-      <section className="mx-auto w-[80%] py-16 space-y-10 max-w-5xl">
+      <section className="landing-container max-w-5xl py-12 sm:py-16 space-y-8 sm:space-y-10">
         <div className="space-y-4 text-sm leading-[1.8] text-slate-600">
           <p>
             Last updated: December 2026. Mofinn Global Payments HQ uses essential

@@ -56,9 +56,9 @@ export default function IndustryDetailPage() {
       heroTitle={industry.title}
       heroSubtitle={industry.summary}
     >
-      <section className="mx-auto w-[80%] py-16 space-y-14">
+      <section className="landing-container py-[clamp(2rem,5vh,4rem)] space-y-[clamp(2rem,5vh,3.5rem)]">
         {/* Hero Visual Card */}
-        <div className="grid grid-cols-1 items-center gap-10 rounded-2xl border border-slate-200 bg-white p-7 shadow-xs lg:grid-cols-12">
+        <div className="grid grid-cols-1 items-center gap-[clamp(1.25rem,3vw,2.5rem)] rounded-2xl border border-slate-200 bg-white p-[clamp(1.1rem,2.5vw,1.75rem)] shadow-xs lg:grid-cols-12">
           <div className="overflow-hidden rounded-xl bg-slate-100 aspect-[16/10] lg:col-span-5">
             <img
               src={industry.image}
@@ -67,7 +67,7 @@ export default function IndustryDetailPage() {
             />
           </div>
 
-          <div className="space-y-5 lg:col-span-7">
+          <div className="space-y-4 sm:space-y-5 lg:col-span-7">
             <div className="flex flex-wrap gap-2">
               {industry.badges.map((b) => (
                 <span
@@ -78,7 +78,7 @@ export default function IndustryDetailPage() {
                 </span>
               ))}
             </div>
-            <h2 className="text-2xl font-bold text-[#0A0E1A] sm:text-3xl">
+            <h2 className="text-xl font-bold text-[#0A0E1A] sm:text-3xl">
               {industry.headline}
             </h2>
             <ul className="space-y-2.5">
@@ -96,9 +96,9 @@ export default function IndustryDetailPage() {
         </div>
 
         {/* Recommended Rails + Compliance + Contact */}
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-6 sm:gap-8 lg:grid-cols-12">
           <div className="space-y-6 lg:col-span-6">
-            <div className="rounded-2xl border border-slate-200 bg-[#F5F7FF] p-6">
+            <div className="rounded-2xl border border-slate-200 bg-[#F5F7FF] p-5 sm:p-6">
               <h3 className="text-base font-bold text-slate-900">
                 Recommended Payment Rails
               </h3>
@@ -118,9 +118,9 @@ export default function IndustryDetailPage() {
               </div>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-6">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
               <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
-                <ShieldCheck className="h-5 w-5 text-[#2621F3]" />
+                <ShieldCheck className="h-5 w-5 shrink-0 text-[#2621F3]" />
                 Compliance &amp; Security Standards
               </h3>
               <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -136,7 +136,7 @@ export default function IndustryDetailPage() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-indigo-200 bg-white p-7 shadow-sm lg:col-span-6">
+          <div className="rounded-2xl border border-indigo-200 bg-white p-5 sm:p-7 shadow-sm lg:col-span-6">
             <h3 className="text-xl font-bold text-slate-900">
               Speak with a {industry.title} Specialist
             </h3>

@@ -53,11 +53,11 @@ export default function CareersPage() {
       heroTitle="Build the financial rails powering global digital commerce"
       heroSubtitle="Join engineers, risk strategists, and payments architects across Dubai, London, and remote hubs worldwide."
     >
-      <section className="mx-auto w-[80%] py-16 sm:py-20">
-        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
+      <section className="landing-container py-12 sm:py-16 lg:py-20">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-10">
           {/* Left 7 Cols: Open Roles */}
           <div className="space-y-5 lg:col-span-7">
-            <h2 className="text-2xl font-bold text-[#0A0E1A]">
+            <h2 className="text-xl sm:text-2xl font-bold text-[#0A0E1A]">
               Open Positions ({CAREER_OPENINGS.length})
             </h2>
 
@@ -66,7 +66,7 @@ export default function CareersPage() {
               return (
                 <article
                   key={role.id}
-                  className={`rounded-2xl border p-6 transition-all ${
+                  className={`rounded-2xl border p-5 sm:p-6 transition-all ${
                     isSelected
                       ? "border-[#3529FF] bg-[#F5F7FF]"
                       : "border-slate-200 bg-white hover:border-slate-300"
@@ -118,7 +118,7 @@ export default function CareersPage() {
 
           {/* Right 5 Cols: Live Application Form */}
           <div className="lg:col-span-5">
-            <div className="sticky top-8 rounded-2xl border border-indigo-200 bg-white p-7 shadow-sm">
+            <div className="rounded-2xl border border-indigo-200 bg-white p-5 sm:p-7 shadow-sm lg:sticky lg:top-8">
               <h3 className="text-xl font-bold text-slate-900">
                 Quick Role Application
               </h3>

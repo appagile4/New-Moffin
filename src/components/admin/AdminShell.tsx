@@ -104,7 +104,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
               </div>
               <div>
                 <p className="text-sm font-semibold text-slate-900">
-                  Moffin SuperAdmin Console
+                  Mofinn SuperAdmin Console
                 </p>
                 <p className="text-xs text-slate-500">
                   Verifying authenticated Supabase session...
@@ -136,7 +136,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             {(!collapsed || isMobile) && (
               <div className="min-w-0">
                 <p className="truncate text-sm font-bold tracking-tight text-slate-900">
-                  Moffin Core
+                  Mofinn Core
                 </p>
                 <p className="truncate text-[11px] font-medium text-slate-500">
                   SuperAdmin Plane
@@ -231,7 +231,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           collapsed ? "w-[88px]" : "w-[264px]"
         }`}
       >
-        <div className="glass-panel sticky top-3 h-[calc(100vh-1.5rem)] rounded-2xl">
+        <div className="glass-panel sticky top-3 h-[calc(100vh-1.5rem)] overflow-y-auto rounded-2xl">
           {SidebarContent(false)}
         </div>
       </aside>
@@ -243,7 +243,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             className="fixed inset-0 bg-slate-900/35 backdrop-blur-xs"
             onClick={() => setMobileOpen(false)}
           />
-          <div className="glass-panel-elevated relative z-10 m-3 w-72 rounded-2xl">
+          <div className="glass-panel-elevated relative z-10 m-3 max-h-[calc(100vh-1.5rem)] w-[min(84vw,288px)] overflow-y-auto rounded-2xl">
             {SidebarContent(true)}
           </div>
         </div>

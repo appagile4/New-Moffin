@@ -575,14 +575,14 @@ export function RespondTopUpModal({
                           : "border-slate-900/10 bg-white/80"
                     }`}
                   >
-                    <label className="flex flex-1 min-w-[240px] items-start gap-3 cursor-pointer">
+                    <label className="flex flex-1 min-w-0 sm:min-w-[240px] items-start gap-3 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleDestination(d.id)}
                         className="mt-1 h-4 w-4 rounded accent-indigo-600"
                       />
-                      <div className="space-y-1">
+                      <div className="space-y-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           {isBank ? (
                             <Landmark className="h-3.5 w-3.5 text-indigo-700" />
@@ -611,7 +611,7 @@ export function RespondTopUpModal({
                             </span>
                           )}
                         </div>
-                        <p className="font-mono text-[11px] text-slate-700">
+                        <p className="font-mono text-[11px] text-slate-700 break-words">
                           {isBank
                             ? `${d.bankName || d.name} · Acct: ${d.accountNumber || "Configure in Destinations"} · IFSC: ${d.ifscCode || "--"}`
                             : `${d.walletName || d.name} · ID/VPA: ${d.walletId || "Configure in Destinations"}`}
@@ -625,7 +625,7 @@ export function RespondTopUpModal({
                     </label>
 
                     {splitMode && (
-                      <div className="w-44 shrink-0">
+                      <div className="w-full sm:w-44 shrink-0">
                         <label className="block text-[10px] font-bold uppercase tracking-wider text-indigo-800 mb-1">
                           Split Amount (₹)
                         </label>

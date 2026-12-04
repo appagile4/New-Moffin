@@ -413,8 +413,8 @@ export default function BloggerDashboardPage() {
     <div className="min-h-screen bg-slate-50 text-slate-900">
       {/* Top Editorial Navigation Header */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur-md">
-        <div className="mx-auto flex w-[92%] max-w-[1440px] flex-wrap items-center justify-between gap-4 py-3.5">
-          <div className="flex items-center gap-4">
+        <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3 sm:gap-4 px-4 sm:px-6 lg:px-8 py-3.5">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
             <Link href="/">
               <MofinnLogo light={false} showSubline />
             </Link>
@@ -423,7 +423,7 @@ export default function BloggerDashboardPage() {
               <p className="text-xs font-bold uppercase tracking-wider text-[#2621F3]">
                 Blogger &amp; SEO Dashboard
               </p>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 break-all sm:break-normal">
                 Signed in as{" "}
                 <span className="font-semibold text-slate-800">
                   {bundle.blogger.name}
@@ -433,7 +433,7 @@ export default function BloggerDashboardPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Link
               href="/news-insights"
               target="_blank"
@@ -454,7 +454,7 @@ export default function BloggerDashboardPage() {
         </div>
       </header>
 
-      <main className="mx-auto w-[92%] max-w-[1440px] py-6 space-y-6">
+      <main className="mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {toast && (
           <ToastBanner
             tone={toast.tone}
@@ -464,7 +464,7 @@ export default function BloggerDashboardPage() {
         )}
 
         {/* Stats Strip */}
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-3 lg:grid-cols-6">
           {[
             { label: "Total Articles", val: bundle.stats.totalPosts },
             { label: "Published Live", val: bundle.stats.publishedPosts },
@@ -489,29 +489,29 @@ export default function BloggerDashboardPage() {
 
         {/* Mode Switcher */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-2.5">
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setTab("posts")}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-2 rounded-xl px-3.5 sm:px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
                 tab === "posts"
                   ? "bg-slate-900 text-white"
                   : "text-slate-600 hover:bg-slate-100"
               }`}
             >
-              <FileEdit className="h-4 w-4" />
+              <FileEdit className="h-4 w-4 shrink-0" />
               Write &amp; Edit Blog + SEO Tools
             </button>
             <button
               type="button"
               onClick={() => setTab("reviews")}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-2 rounded-xl px-3.5 sm:px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
                 tab === "reviews"
                   ? "bg-slate-900 text-white"
                   : "text-slate-600 hover:bg-slate-100"
               }`}
             >
-              <MessageSquareQuote className="h-4 w-4" />
+              <MessageSquareQuote className="h-4 w-4 shrink-0" />
               Check Reviews ({bundle.stats.pendingReviews} Pending)
             </button>
           </div>
@@ -520,7 +520,7 @@ export default function BloggerDashboardPage() {
             <button
               type="button"
               onClick={resetComposer}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2621F3] px-4 py-2 text-xs font-bold text-white hover:bg-[#3833FF] cursor-pointer"
+              className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-[#2621F3] px-4 py-2 text-xs font-bold text-white hover:bg-[#3833FF] cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
               New Blog Article
@@ -536,8 +536,8 @@ export default function BloggerDashboardPage() {
               className="grid grid-cols-1 gap-6 lg:grid-cols-12"
             >
               {/* Left 7 Cols: Article Editor */}
-              <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-7">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xs lg:col-span-7">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
                   <div>
                     <h2 className="text-base font-bold text-slate-900">
                       {editingPostId
@@ -1071,8 +1071,8 @@ export default function BloggerDashboardPage() {
         {/* TAB 2: CHECK & MODERATE REVIEWS */}
         {tab === "reviews" && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
-              <div className="relative min-w-[220px] flex-1 max-w-sm">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+              <div className="relative w-full sm:min-w-[220px] sm:flex-1 sm:max-w-sm">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
@@ -1116,12 +1116,12 @@ export default function BloggerDashboardPage() {
                 filteredReviews.map((rev) => (
                   <article
                     key={rev.id}
-                    className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
+                    className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs space-y-4"
                   >
                     <div className="space-y-2.5">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
                             <h3 className="text-sm font-bold text-slate-900">
                               {rev.companyName || rev.reviewerName}
                             </h3>
@@ -1171,7 +1171,7 @@ export default function BloggerDashboardPage() {
                           {rev.reviewType.replace(/_/g, " ")}
                         </span>
 
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap gap-2">
                           <button
                             type="button"
                             onClick={() =>
