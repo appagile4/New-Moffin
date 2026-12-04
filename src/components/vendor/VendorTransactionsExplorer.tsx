@@ -1,11 +1,22 @@
 import { Feather, Ionicons } from "@expo/vector-icons";
 import React, { useMemo, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { CardListSkeleton } from "@/components/vendor/VendorSkeletons";
 import { TransactionRowCard } from "@/components/vendor/TransactionRowCard";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   approveIncomingPaymentThunk,
   approveWithdrawalThunk,
+  fetchIncomingPaymentsThunk,
+  fetchTopUpsBundleThunk,
+  fetchWithdrawalsBundleThunk,
   rejectIncomingPaymentThunk,
   rejectWithdrawalThunk,
 } from "@/store/slices/vendorPortalSlice";
@@ -13,6 +24,7 @@ import type {
   TransactionStatus,
   VendorTransaction,
 } from "@/store/slices/vendorWalletSlice";
+import { confirmPlatformAction, showPlatformAlert } from "@/utils/platformAlert";
 import { buildUnifiedVendorTransactions } from "@/utils/walletMetrics";
 
 export type LedgerTabCategory = "topup" | "deposit" | "withdraw";
@@ -66,12 +78,27 @@ export const VendorTransactionsExplorer: React.FC<
   VendorTransactionsExplorerProps
 > = ({ initialCategory = "deposit", allowApprovalOnPending = true }) => {
   const dispatch = useAppDispatch();
-  const { topUps, incomingPayments, withdrawals, actionPendingId } =
-    useAppSelector((state) => state.vendorPortal);
+  const {
+    topUps,
+    topUpsPagination,
+    isLoadingTopUps,
+    isLoadingMoreTopUps,
+    incomingPayments,
+    incomingPagination,
+    isLoadingIncoming,
+    isLoadingMoreIncoming,
+    withdrawals,
+    withdrawalsPagination,
+    isLoadingWithdrawals,
+    isLoadingMoreWithdrawals,
+    isLoadingDashboard,
+    actionPendingId,
+  } = useAppSelector((state) => state.vendorPortal);
 
   const [selectedCategory, setSelectedCategory] =
     useState<LedgerTabCategory>(initialCategory);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
 
   const unifiedTransactions = useMemo(
     () =>
@@ -86,49 +113,107 @@ export const VendorTransactionsExplorer: React.FC<
   const activeTabMeta =
     CATEGORY_TABS.find((t) => t.key === selectedCategory) ?? CATEGORY_TABS[0];
 
+  const normalizedSearch = searchQuery.trim().toLowerCase();
   const filteredTransactions = unifiedTransactions.filter((txn) => {
     if (txn.type !== selectedCategory) return false;
     if (statusFilter !== "all" && txn.status !== statusFilter) return false;
+    if (normalizedSearch) {
+      const hay = `${txn.partyName} ${txn.subtitle ?? ""} ${txn.txnCode} ${txn.status}`.toLowerCase();
+      if (!hay.includes(normalizedSearch)) return false;
+    }
     return true;
   });
+
+  const activeCategoryPagination =
+    selectedCategory === "deposit"
+      ? incomingPagination
+      : selectedCategory === "topup"
+        ? topUpsPagination
+        : withdrawalsPagination;
+  const activeLoadingInitial =
+    isLoadingDashboard ||
+    (selectedCategory === "deposit"
+      ? isLoadingIncoming
+      : selectedCategory === "topup"
+        ? isLoadingTopUps
+        : isLoadingWithdrawals);
+  const activeLoadingMore =
+    selectedCategory === "deposit"
+      ? isLoadingMoreIncoming
+      : selectedCategory === "topup"
+        ? isLoadingMoreTopUps
+        : isLoadingMoreWithdrawals;
+
+  const handleLoadMoreCategory = () => {
+    const nextPage = (activeCategoryPagination.page || 1) + 1;
+    const limit = activeCategoryPagination.limit || 20;
+    if (selectedCategory === "deposit") {
+      void dispatch(
+        fetchIncomingPaymentsThunk({ page: nextPage, limit, append: true })
+      );
+    } else if (selectedCategory === "topup") {
+      void dispatch(
+        fetchTopUpsBundleThunk({ page: nextPage, limit, append: true })
+      );
+    } else {
+      void dispatch(
+        fetchWithdrawalsBundleThunk({ page: nextPage, limit, append: true })
+      );
+    }
+  };
 
   const handleCycleStatusFilter = () => {
     const idx = STATUS_FILTER_ORDER.indexOf(statusFilter);
     setStatusFilter(STATUS_FILTER_ORDER[(idx + 1) % STATUS_FILTER_ORDER.length]);
   };
 
-  const handleApprove = async (txn: VendorTransaction) => {
-    try {
-      if (txn.sourceKind === "client_payment") {
-        await dispatch(approveIncomingPaymentThunk(txn.txnCode)).unwrap();
-      } else if (txn.sourceKind === "withdrawal") {
-        await dispatch(approveWithdrawalThunk(txn.txnCode)).unwrap();
-      }
-    } catch (err) {
-      Alert.alert(
-        "Action Failed",
-        typeof err === "string" ? err : "Could not approve transaction."
-      );
-    }
+  const handleApprove = (txn: VendorTransaction) => {
+    confirmPlatformAction({
+      title: "Confirm Approval",
+      message: `Confirm and settle ${txn.txnCode}? This updates wallet balances immediately.`,
+      confirmLabel: "Approve",
+      onConfirm: async () => {
+        try {
+          if (txn.sourceKind === "client_payment") {
+            await dispatch(approveIncomingPaymentThunk(txn.txnCode)).unwrap();
+          } else if (txn.sourceKind === "withdrawal") {
+            await dispatch(approveWithdrawalThunk(txn.txnCode)).unwrap();
+          }
+        } catch (err) {
+          showPlatformAlert(
+            "Action Failed",
+            typeof err === "string" ? err : "Could not approve transaction."
+          );
+        }
+      },
+    });
   };
 
-  const handleReject = async (txn: VendorTransaction) => {
-    try {
-      if (txn.sourceKind === "client_payment") {
-        await dispatch(
-          rejectIncomingPaymentThunk({ paymentId: txn.txnCode })
-        ).unwrap();
-      } else if (txn.sourceKind === "withdrawal") {
-        await dispatch(
-          rejectWithdrawalThunk({ withdrawalId: txn.txnCode })
-        ).unwrap();
-      }
-    } catch (err) {
-      Alert.alert(
-        "Action Failed",
-        typeof err === "string" ? err : "Could not reject transaction."
-      );
-    }
+  const handleReject = (txn: VendorTransaction) => {
+    confirmPlatformAction({
+      title: "Reject Transaction",
+      message: `Are you sure you want to reject ${txn.txnCode}?`,
+      confirmLabel: "Reject",
+      destructive: true,
+      onConfirm: async () => {
+        try {
+          if (txn.sourceKind === "client_payment") {
+            await dispatch(
+              rejectIncomingPaymentThunk({ paymentId: txn.txnCode })
+            ).unwrap();
+          } else if (txn.sourceKind === "withdrawal") {
+            await dispatch(
+              rejectWithdrawalThunk({ withdrawalId: txn.txnCode })
+            ).unwrap();
+          }
+        } catch (err) {
+          showPlatformAlert(
+            "Action Failed",
+            typeof err === "string" ? err : "Could not reject transaction."
+          );
+        }
+      },
+    });
   };
 
   const showApprovalButtons =
@@ -225,6 +310,22 @@ export const VendorTransactionsExplorer: React.FC<
         </View>
       </View>
 
+      <View style={styles.searchWrap}>
+        <Ionicons name="search-outline" size={16} color="#9CA3AF" />
+        <TextInput
+          style={styles.searchInput}
+          placeholder={`Search ${selectedCategory} ID, reference, or name...`}
+          placeholderTextColor="#9CA3AF"
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+        />
+        {searchQuery ? (
+          <Pressable onPress={() => setSearchQuery("")} hitSlop={8}>
+            <Ionicons name="close-circle" size={16} color="#9CA3AF" />
+          </Pressable>
+        ) : null}
+      </View>
+
       {statusFilter !== "all" ? (
         <View style={styles.activeFilterRow}>
           <Text style={styles.activeFilterText}>
@@ -236,25 +337,52 @@ export const VendorTransactionsExplorer: React.FC<
         </View>
       ) : null}
 
-      {filteredTransactions.length === 0 ? (
+      {activeLoadingInitial && filteredTransactions.length === 0 ? (
+        <CardListSkeleton count={4} />
+      ) : filteredTransactions.length === 0 ? (
         <View style={styles.emptyBox}>
           <Text style={styles.emptyText}>
             No {selectedCategory} transactions found yet.
           </Text>
         </View>
       ) : (
-        filteredTransactions.map((txn) => (
-          <TransactionRowCard
-            key={`${txn.sourceKind}-${txn.id}`}
-            transaction={txn}
-            showApprovalActions={showApprovalButtons}
-            isBusy={
-              actionPendingId === txn.txnCode || actionPendingId === txn.id
-            }
-            onApprove={handleApprove}
-            onReject={handleReject}
-          />
-        ))
+        <>
+          {filteredTransactions.map((txn) => (
+            <TransactionRowCard
+              key={`${txn.sourceKind}-${txn.id}`}
+              transaction={txn}
+              showApprovalActions={showApprovalButtons}
+              isBusy={
+                actionPendingId === txn.txnCode || actionPendingId === txn.id
+              }
+              onApprove={handleApprove}
+              onReject={handleReject}
+            />
+          ))}
+
+          {activeCategoryPagination.page < activeCategoryPagination.totalPages ? (
+            <Pressable
+              style={styles.loadMoreBtn}
+              disabled={activeLoadingMore}
+              onPress={handleLoadMoreCategory}
+            >
+              {activeLoadingMore ? (
+                <ActivityIndicator size="small" color="#2621F3" />
+              ) : (
+                <Text style={styles.loadMoreBtnText}>
+                  Load More{" "}
+                  {selectedCategory === "deposit"
+                    ? "Deposits"
+                    : selectedCategory === "topup"
+                      ? "Top-Ups"
+                      : "Withdrawals"}{" "}
+                  (Page {activeCategoryPagination.page} of{" "}
+                  {activeCategoryPagination.totalPages})
+                </Text>
+              )}
+            </Pressable>
+          ) : null}
+        </>
       )}
     </View>
   );
@@ -383,5 +511,37 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: 13,
     color: "#6B7280",
+  },
+  searchWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    paddingHorizontal: 11,
+    height: 40,
+    gap: 8,
+    marginBottom: 10,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 13,
+    color: "#111827",
+  },
+  loadMoreBtn: {
+    marginTop: 6,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#C7D2FE",
+    paddingVertical: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  loadMoreBtnText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#2621F3",
   },
 });

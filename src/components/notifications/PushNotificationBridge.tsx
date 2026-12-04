@@ -3,6 +3,7 @@ import { router, useRootNavigationState, useSegments } from "expo-router";
 import { useCallback, useEffect, useRef } from "react";
 import { AppState, Platform } from "react-native";
 import {
+  isAndroidExpoGoRuntime,
   resolveNotificationRoute,
   setupAndroidNotificationChannelsAsync,
 } from "@/services/pushNotifications";
@@ -14,6 +15,7 @@ import {
   prependRealtimeNotification,
   refreshPermissionStateThunk,
   setPendingNotificationRoute,
+  setUnreadCountFromRealtime,
   syncPushRegistrationThunk,
 } from "@/store/slices/notificationsSlice";
 import {
@@ -29,20 +31,23 @@ import type {
   NotificationCategory,
 } from "@/types/notifications";
 
+const VALID_CATEGORIES = new Set<NotificationCategory>([
+  "payment",
+  "admin_response",
+  "withdrawal",
+  "wallet",
+  "kyc",
+  "account",
+  "tier",
+  "announcement",
+  "maintenance",
+  "promotion",
+  "system",
+]);
+
 const normalizeCategory = (raw: unknown): NotificationCategory => {
-  const val = String(raw ?? "announcement");
-  if (
-    val === "payment" ||
-    val === "admin_response" ||
-    val === "withdrawal" ||
-    val === "kyc" ||
-    val === "account" ||
-    val === "tier" ||
-    val === "announcement"
-  ) {
-    return val;
-  }
-  return "announcement";
+  const val = String(raw ?? "announcement") as NotificationCategory;
+  return VALID_CATEGORIES.has(val) ? val : "announcement";
 };
 
 export function PushNotificationBridge() {
@@ -123,7 +128,7 @@ export function PushNotificationBridge() {
   const refreshCategoryDomain = useCallback(
     (category: NotificationCategory) => {
       if (!tokenRef.current) return;
-      if (category === "payment") {
+      if (category === "payment" || category === "wallet" || category === "account") {
         void dispatch(fetchDashboardBundleThunk({ silent: true }));
       } else if (category === "admin_response") {
         void dispatch(fetchTopUpsBundleThunk({ silent: true }));
@@ -192,34 +197,41 @@ export function PushNotificationBridge() {
       handleNotificationResponse
     );
 
-    const pushTokenSub = Notifications.addPushTokenListener((deviceToken) => {
-      const currentToken = tokenRef.current;
-      const currentVendorId = vendorIdRef.current;
-      if (!currentToken || !currentVendorId) return;
+    let pushTokenSub: Notifications.EventSubscription | null = null;
+    if (!isAndroidExpoGoRuntime()) {
+      try {
+        pushTokenSub = Notifications.addPushTokenListener((deviceToken) => {
+          const currentToken = tokenRef.current;
+          const currentVendorId = vendorIdRef.current;
+          if (!currentToken || !currentVendorId) return;
 
-      const serialized =
-        typeof deviceToken.data === "string"
-          ? deviceToken.data
-          : JSON.stringify(deviceToken.data ?? "");
-      if (!serialized || lastNativeTokenRef.current === serialized) {
-        return;
+          const serialized =
+            typeof deviceToken.data === "string"
+              ? deviceToken.data
+              : JSON.stringify(deviceToken.data ?? "");
+          if (!serialized || lastNativeTokenRef.current === serialized) {
+            return;
+          }
+          lastNativeTokenRef.current = serialized;
+
+          void dispatch(
+            syncPushRegistrationThunk({
+              authToken: currentToken,
+              userId: currentVendorId,
+              allowPrompt: false,
+              devicePushToken: deviceToken,
+            })
+          );
+        });
+      } catch {
+        // Remote push token listener is unsupported in Android Expo Go SDK 53+
       }
-      lastNativeTokenRef.current = serialized;
-
-      void dispatch(
-        syncPushRegistrationThunk({
-          authToken: currentToken,
-          userId: currentVendorId,
-          allowPrompt: false,
-          devicePushToken: deviceToken,
-        })
-      );
-    });
+    }
 
     return () => {
       receivedSub.remove();
       responseSub.remove();
-      pushTokenSub.remove();
+      pushTokenSub?.remove();
     };
   }, [dispatch, refreshCategoryDomain]);
 
@@ -279,15 +291,24 @@ export function PushNotificationBridge() {
     if (!token || !vendor?.id) return;
 
     const unsubscribe = subscribeVendorRealtime(
-      ["notification:new"],
-      (_evt, raw) => {
-      const payload = raw as { notification?: AppNotificationItem } | null;
-      const item = payload?.notification;
-      if (!item || !item.id) return;
+      ["notification:new", "notification:unread_count"],
+      (evt, raw) => {
+        if (evt === "notification:unread_count") {
+          const payload = raw as { unreadCount?: unknown } | null;
+          if (typeof payload?.unreadCount === "number") {
+            dispatch(setUnreadCountFromRealtime(payload.unreadCount));
+          }
+          return;
+        }
 
-      dispatch(prependRealtimeNotification(item));
-      refreshCategoryDomain(normalizeCategory(item.category));
-    });
+        const payload = raw as { notification?: AppNotificationItem } | null;
+        const item = payload?.notification;
+        if (!item || !item.id) return;
+
+        dispatch(prependRealtimeNotification(item));
+        refreshCategoryDomain(normalizeCategory(item.category));
+      }
+    );
 
     return () => unsubscribe();
   }, [dispatch, refreshCategoryDomain, token, vendor?.id]);

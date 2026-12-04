@@ -3,9 +3,10 @@ import { Image } from "expo-image";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
+  KeyboardAvoidingView,
   Linking,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -14,7 +15,11 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+import { CardListSkeleton } from "@/components/vendor/VendorSkeletons";
 import { VendorSubScreenHeader } from "@/components/vendor/VendorSubScreenHeader";
 import type { ProfilePhotoAsset } from "@/services/vendorAuthApi";
 import type { VendorDocumentItem } from "@/services/vendorPortalApi";
@@ -25,6 +30,8 @@ import {
   uploadDocumentThunk,
 } from "@/store/slices/vendorPortalSlice";
 import { pickProfilePhotoAsset } from "@/utils/imagePickerHelper";
+import { getBottomSafePadding } from "@/utils/layout";
+import { confirmPlatformAction } from "@/utils/platformAlert";
 import { formatDateTimeLabel } from "@/utils/walletMetrics";
 
 const DOC_TYPES = [
@@ -35,9 +42,12 @@ const DOC_TYPES = [
 ];
 
 export default function VendorDocumentsScreen() {
+  const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.vendorAuth.token);
-  const { documents, isSaving } = useAppSelector((state) => state.vendorPortal);
+  const { documents, isSaving, isLoadingDocuments } = useAppSelector(
+    (state) => state.vendorPortal
+  );
 
   const [refreshing, setRefreshing] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -100,22 +110,24 @@ export default function VendorDocumentsScreen() {
   };
 
   const handleDelete = (doc: VendorDocumentItem) => {
-    Alert.alert("Delete Document", `Remove "${doc.title}"?`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          void dispatch(deleteDocumentThunk(doc.id));
-        },
+    confirmPlatformAction({
+      title: "Delete Document",
+      message: `Remove "${doc.title}"?`,
+      confirmLabel: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void dispatch(deleteDocumentThunk(doc.id));
       },
-    ]);
+    });
   };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: getBottomSafePadding(insets) },
+        ]}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
         }
@@ -137,7 +149,9 @@ export default function VendorDocumentsScreen() {
           }
         />
 
-        {documents.length === 0 ? (
+        {isLoadingDocuments && documents.length === 0 ? (
+          <CardListSkeleton count={3} />
+        ) : documents.length === 0 ? (
           <View style={styles.emptyBox}>
             <Text style={styles.emptyText}>
               No verification documents uploaded yet. Tap Upload to submit.
@@ -213,76 +227,87 @@ export default function VendorDocumentsScreen() {
         animationType="fade"
         onRequestClose={() => setModalOpen(false)}
       >
-        <View style={styles.backdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Upload KYC Document</Text>
-              <Pressable onPress={() => setModalOpen(false)}>
-                <Ionicons name="close" size={22} color="#6B7280" />
-              </Pressable>
-            </View>
-
-            <View style={styles.chipRow}>
-              {DOC_TYPES.map((t) => {
-                const active = docType === t.key;
-                return (
-                  <Pressable
-                    key={t.key}
-                    style={[styles.typeChip, active ? styles.typeChipActive : null]}
-                    onPress={() => setDocType(t.key)}
-                  >
-                    <Text
-                      style={[
-                        styles.typeChipText,
-                        active ? styles.typeChipTextActive : null,
-                      ]}
-                    >
-                      {t.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <TextInput
-              style={styles.input}
-              placeholder="Document Title (e.g. PAN Card Front)"
-              placeholderTextColor="#9CA3AF"
-              value={title}
-              onChangeText={setTitle}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Notes (optional)"
-              placeholderTextColor="#9CA3AF"
-              value={notes}
-              onChangeText={setNotes}
-            />
-
-            <Pressable style={styles.pickBtn} onPress={handlePickFile}>
-              <Ionicons name="image-outline" size={18} color="#2621F3" />
-              <Text style={styles.pickText}>
-                {asset
-                  ? `Selected: ${asset.fileName || "Document Image"}`
-                  : "Choose Document Image *"}
-              </Text>
-            </Pressable>
-
-            {formError ? <Text style={styles.errorText}>{formError}</Text> : null}
-
-            <Pressable
-              style={styles.saveBtn}
-              onPress={handleUpload}
-              disabled={isSaving}
+        <KeyboardAvoidingView
+          style={styles.backdrop}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        >
+          <View style={[styles.modalCard, { maxHeight: "88%" }]}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{
+                paddingBottom: getBottomSafePadding(insets, 36),
+              }}
             >
-              {isSaving ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Text style={styles.saveBtnText}>Upload to Cloudinary</Text>
-              )}
-            </Pressable>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Upload KYC Document</Text>
+                <Pressable onPress={() => setModalOpen(false)}>
+                  <Ionicons name="close" size={22} color="#6B7280" />
+                </Pressable>
+              </View>
+
+              <View style={styles.chipRow}>
+                {DOC_TYPES.map((t) => {
+                  const active = docType === t.key;
+                  return (
+                    <Pressable
+                      key={t.key}
+                      style={[styles.typeChip, active ? styles.typeChipActive : null]}
+                      onPress={() => setDocType(t.key)}
+                    >
+                      <Text
+                        style={[
+                          styles.typeChipText,
+                          active ? styles.typeChipTextActive : null,
+                        ]}
+                      >
+                        {t.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <TextInput
+                style={styles.input}
+                placeholder="Document Title (e.g. PAN Card Front)"
+                placeholderTextColor="#9CA3AF"
+                value={title}
+                onChangeText={setTitle}
+              />
+              <TextInput
+                style={styles.input}
+                placeholder="Notes (optional)"
+                placeholderTextColor="#9CA3AF"
+                value={notes}
+                onChangeText={setNotes}
+              />
+
+              <Pressable style={styles.pickBtn} onPress={handlePickFile}>
+                <Ionicons name="image-outline" size={18} color="#2621F3" />
+                <Text style={styles.pickText}>
+                  {asset
+                    ? `Selected: ${asset.fileName || "Document Image"}`
+                    : "Choose Document Image *"}
+                </Text>
+              </Pressable>
+
+              {formError ? <Text style={styles.errorText}>{formError}</Text> : null}
+
+              <Pressable
+                style={styles.saveBtn}
+                onPress={handleUpload}
+                disabled={isSaving}
+              >
+                {isSaving ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.saveBtnText}>Upload to Cloudinary</Text>
+                )}
+              </Pressable>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );

@@ -266,7 +266,47 @@ export interface VendorTierProgress {
   effectiveCommissionRate: number;
   manualCommissionRate: number | null;
   manualCommissionReason: string | null;
+  silverVAchievementCount?: number;
+  requiredSilverVAchievements?: number;
+  isWithdrawalEligible?: boolean;
+  withdrawalUnlockedAt?: string | null;
+  withdrawalEligibility?: VendorWithdrawalEligibilityReport;
   lastUpdatedAt: string;
+}
+
+export interface VendorSilverVAchievementItem {
+  id: string;
+  tierName: string;
+  year: number;
+  month: number;
+  monthLabel: string | null;
+  achievedTierName: string;
+  totalMonthlyTopUp: number;
+  achievedAt: string;
+  source: string;
+  isVerified: boolean;
+}
+
+export interface VendorWithdrawalEligibilityReport {
+  silverVAchievementCount: number;
+  requiredAchievements: number;
+  remainingAchievements: number;
+  isWithdrawalEligible: boolean;
+  withdrawalUnlockedAt: string | null;
+  eligibilityStatusLabel: "UNLOCKED" | "IN_PROGRESS" | "LOCKED";
+  statusMessage: string;
+  minWithdrawalAmount: number;
+  commissionBalance: number;
+  pendingReservedAmount: number;
+  availableWalletBalance: number;
+  eligibleWithdrawalAmount: number;
+  isAccountActive: boolean;
+  isVendorVerified: boolean;
+  hasVerifiedBankAccount: boolean;
+  canSubmitWithdrawal: boolean;
+  defaultBankAccount: VendorBankAccount | null;
+  verifiedBankAccounts: VendorBankAccount[];
+  achievements: VendorSilverVAchievementItem[];
 }
 
 export interface VendorMonthlyHistoryItem {
@@ -868,6 +908,12 @@ export const rejectIncomingPaymentApi = (
 // COMMISSION WITHDRAWALS
 // =============================================================================
 
+export const getWithdrawalEligibilityApi = (token: string) =>
+  authedJsonRequest<{ eligibility: VendorWithdrawalEligibilityReport }>(
+    token,
+    "/vendors/withdrawals/eligibility"
+  ).then((d) => d.eligibility);
+
 export const getWithdrawalsApi = (
   token: string,
   params: { page?: number; limit?: number; status?: string } = {}
@@ -884,7 +930,19 @@ export const getWithdrawalsApi = (
       totalCommissionEarned: number;
       totalWithdrawn: number;
       minWithdrawalLimit: number;
+      minWithdrawalAmount?: number;
+      availableWalletBalance?: number;
+      pendingReservedAmount?: number;
+      eligibleWithdrawalAmount?: number;
+      silverVAchievementCount?: number;
+      requiredAchievements?: number;
+      isWithdrawalEligible?: boolean;
+      hasVerifiedBankAccount?: boolean;
+      isVendorVerified?: boolean;
+      canSubmitWithdrawal?: boolean;
+      statusMessage?: string;
     };
+    eligibility?: VendorWithdrawalEligibilityReport;
     pagination: PaginationMeta;
   }>(token, `/vendors/withdrawals${suffix}`);
 };

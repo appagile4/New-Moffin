@@ -54,6 +54,7 @@ import {
   type VendorTierItem,
   type VendorTierProgress,
   type VendorWalletSummary,
+  type VendorWithdrawalEligibilityReport,
   type VendorWithdrawalItem,
   type WalletLedgerTransaction,
 } from "@/services/vendorPortalApi";
@@ -67,6 +68,9 @@ export interface VendorPortalState {
   wallet: VendorWalletSummary | null;
   overviewStats: VendorOverviewStats | null;
   ledgerTransactions: WalletLedgerTransaction[];
+  ledgerPagination: PaginationMeta;
+  isLoadingLedger: boolean;
+  isLoadingMoreLedger: boolean;
   commissionTransactions: CommissionTransactionItem[];
   commissionSummary: CommissionTransactionsSummary | null;
   commissionPagination: PaginationMeta;
@@ -74,13 +78,27 @@ export interface VendorPortalState {
   isLoadingMoreCommission: boolean;
   commissionError: string | null;
   bankAccounts: VendorBankAccount[];
+  isLoadingBankAccounts: boolean;
   wallets: VendorPaymentWallet[];
+  isLoadingWallets: boolean;
   documents: VendorDocumentItem[];
+  isLoadingDocuments: boolean;
   destinations: CompanyPaymentDestination[];
   topUps: TopUpRequestItem[];
+  topUpsPagination: PaginationMeta;
+  isLoadingTopUps: boolean;
+  isLoadingMoreTopUps: boolean;
   incomingPayments: ClientPaymentRequestItem[];
+  incomingPagination: PaginationMeta;
+  isLoadingIncoming: boolean;
+  isLoadingMoreIncoming: boolean;
   withdrawals: VendorWithdrawalItem[];
+  withdrawalEligibility: VendorWithdrawalEligibilityReport | null;
+  withdrawalsPagination: PaginationMeta;
+  isLoadingWithdrawals: boolean;
+  isLoadingMoreWithdrawals: boolean;
   tiers: VendorTierItem[];
+  isLoadingTiers: boolean;
   tierProgress: VendorTierProgress | null;
   monthlyHistory: VendorMonthlyHistoryItem[];
   tierMovements: TierMovementItem[];
@@ -92,11 +110,22 @@ export interface VendorPortalState {
   error: string | null;
 }
 
+const DEFAULT_PAGINATION = (limit = 20): PaginationMeta => ({
+  total: 0,
+  page: 1,
+  limit,
+  totalPages: 1,
+  hasMore: false,
+});
+
 const initialState: VendorPortalState = {
   profile: null,
   wallet: null,
   overviewStats: null,
   ledgerTransactions: [],
+  ledgerPagination: DEFAULT_PAGINATION(20),
+  isLoadingLedger: false,
+  isLoadingMoreLedger: false,
   commissionTransactions: [],
   commissionSummary: null,
   commissionPagination: {
@@ -110,13 +139,27 @@ const initialState: VendorPortalState = {
   isLoadingMoreCommission: false,
   commissionError: null,
   bankAccounts: [],
+  isLoadingBankAccounts: false,
   wallets: [],
+  isLoadingWallets: false,
   documents: [],
+  isLoadingDocuments: false,
   destinations: [],
   topUps: [],
+  topUpsPagination: DEFAULT_PAGINATION(20),
+  isLoadingTopUps: false,
+  isLoadingMoreTopUps: false,
   incomingPayments: [],
+  incomingPagination: DEFAULT_PAGINATION(20),
+  isLoadingIncoming: false,
+  isLoadingMoreIncoming: false,
   withdrawals: [],
+  withdrawalEligibility: null,
+  withdrawalsPagination: DEFAULT_PAGINATION(20),
+  isLoadingWithdrawals: false,
+  isLoadingMoreWithdrawals: false,
   tiers: [],
+  isLoadingTiers: false,
   tierProgress: null,
   monthlyHistory: [],
   tierMovements: [],
@@ -146,9 +189,14 @@ export const fetchDashboardBundleThunk = createAsyncThunk<
     wallet: VendorWalletSummary;
     overviewStats: VendorOverviewStats;
     ledgerTransactions: WalletLedgerTransaction[];
+    ledgerPagination: PaginationMeta;
     topUps: TopUpRequestItem[];
+    topUpsPagination: PaginationMeta;
     incomingPayments: ClientPaymentRequestItem[];
+    incomingPagination: PaginationMeta;
     withdrawals: VendorWithdrawalItem[];
+    withdrawalEligibility: VendorWithdrawalEligibilityReport | null;
+    withdrawalsPagination: PaginationMeta;
     tierProgress: VendorTierProgress;
     fcfsStatus: FcfsQueueStatus;
   },
@@ -173,10 +221,10 @@ export const fetchDashboardBundleThunk = createAsyncThunk<
       getVendorFullProfileApi(token),
       getVendorWalletApi(token),
       getVendorOverviewStatsApi(token, timeframe),
-      getVendorWalletTransactionsApi(token, { limit: 40 }),
-      getTopUpsApi(token, { limit: 30 }),
-      getIncomingPaymentRequestsApi(token, { limit: 30 }),
-      getWithdrawalsApi(token, { limit: 30 }),
+      getVendorWalletTransactionsApi(token, { page: 1, limit: 20 }),
+      getTopUpsApi(token, { page: 1, limit: 20 }),
+      getIncomingPaymentRequestsApi(token, { page: 1, limit: 20 }),
+      getWithdrawalsApi(token, { page: 1, limit: 20 }),
       getTierProgressApi(token),
       getFcfsStatusApi(token),
     ]);
@@ -188,15 +236,89 @@ export const fetchDashboardBundleThunk = createAsyncThunk<
       wallet,
       overviewStats,
       ledgerTransactions: ledgerRes.transactions,
+      ledgerPagination: ledgerRes.pagination,
       topUps: topUpsRes.topUps,
+      topUpsPagination: topUpsRes.pagination,
       incomingPayments: incomingRes.transactions,
+      incomingPagination: incomingRes.pagination,
       withdrawals: withdrawalsRes.withdrawals,
+      withdrawalEligibility:
+        withdrawalsRes.eligibility ?? tierProgress.withdrawalEligibility ?? null,
+      withdrawalsPagination: withdrawalsRes.pagination,
       tierProgress,
       fcfsStatus,
     };
   } catch (err) {
     return rejectWithValue(
       toErrorMessage(err, "Failed to load vendor dashboard data.")
+    );
+  }
+});
+
+export const fetchLedgerTransactionsThunk = createAsyncThunk<
+  {
+    transactions: WalletLedgerTransaction[];
+    pagination: PaginationMeta;
+    append: boolean;
+  },
+  {
+    page?: number;
+    limit?: number;
+    transactionType?: string;
+    append?: boolean;
+    silent?: boolean;
+  } | void,
+  { rejectValue: string }
+>("vendorPortal/fetchLedgerTransactions", async (args, { getState, rejectWithValue }) => {
+  try {
+    const token = extractToken(getState);
+    const res = await getVendorWalletTransactionsApi(token, {
+      page: args?.page ?? 1,
+      limit: args?.limit ?? 20,
+      transactionType: args?.transactionType,
+    });
+    return {
+      transactions: res.transactions,
+      pagination: res.pagination,
+      append: Boolean(args?.append),
+    };
+  } catch (err) {
+    return rejectWithValue(
+      toErrorMessage(err, "Failed to load wallet ledger entries.")
+    );
+  }
+});
+
+export const fetchIncomingPaymentsThunk = createAsyncThunk<
+  {
+    transactions: ClientPaymentRequestItem[];
+    pagination: PaginationMeta;
+    append: boolean;
+  },
+  {
+    page?: number;
+    limit?: number;
+    status?: string;
+    append?: boolean;
+    silent?: boolean;
+  } | void,
+  { rejectValue: string }
+>("vendorPortal/fetchIncomingPayments", async (args, { getState, rejectWithValue }) => {
+  try {
+    const token = extractToken(getState);
+    const res = await getIncomingPaymentRequestsApi(token, {
+      page: args?.page ?? 1,
+      limit: args?.limit ?? 20,
+      status: args?.status,
+    });
+    return {
+      transactions: res.transactions,
+      pagination: res.pagination,
+      append: Boolean(args?.append),
+    };
+  } catch (err) {
+    return rejectWithValue(
+      toErrorMessage(err, "Failed to load incoming client payments.")
     );
   }
 });
@@ -541,27 +663,62 @@ export const fetchTopUpsBundleThunk = createAsyncThunk<
   {
     destinations: CompanyPaymentDestination[];
     topUps: TopUpRequestItem[];
+    pagination: PaginationMeta;
     bankAccounts: VendorBankAccount[];
     wallets: VendorPaymentWallet[];
+    append: boolean;
   },
-  { includeAllCountries?: boolean; silent?: boolean } | void,
+  {
+    includeAllCountries?: boolean;
+    status?: string;
+    page?: number;
+    limit?: number;
+    append?: boolean;
+    silent?: boolean;
+  } | void,
   { rejectValue: string }
 >("vendorPortal/fetchTopUpsBundle", async (args, { getState, rejectWithValue }) => {
   try {
     const token = extractToken(getState);
+    const append = Boolean(args?.append);
+    const page = args?.page ?? 1;
+    const limit = args?.limit ?? 20;
+
+    if (append) {
+      const topUpsRes = await getTopUpsApi(token, {
+        page,
+        limit,
+        status: args?.status && args.status !== "all" ? args.status : undefined,
+      });
+      return {
+        destinations: [],
+        topUps: topUpsRes.topUps,
+        pagination: topUpsRes.pagination,
+        bankAccounts: [],
+        wallets: [],
+        append: true,
+      };
+    }
+
     const [destRes, topUpsRes, bankAccounts, wallets] = await Promise.all([
       getPaymentDestinationsApi(token, {
         includeAllCountries: args?.includeAllCountries,
       }),
-      getTopUpsApi(token, { limit: 40 }),
+      getTopUpsApi(token, {
+        page,
+        limit,
+        status: args?.status && args.status !== "all" ? args.status : undefined,
+      }),
       getBankAccountsApi(token),
       getWalletsApi(token),
     ]);
     return {
       destinations: destRes.destinations,
       topUps: topUpsRes.topUps,
+      pagination: topUpsRes.pagination,
       bankAccounts,
       wallets,
+      append: false,
     };
   } catch (err) {
     return rejectWithValue(
@@ -674,26 +831,60 @@ export const rejectIncomingPaymentThunk = createAsyncThunk<
 export const fetchWithdrawalsBundleThunk = createAsyncThunk<
   {
     withdrawals: VendorWithdrawalItem[];
-    wallet: VendorWalletSummary;
-    bankAccounts: VendorBankAccount[];
-    wallets: VendorPaymentWallet[];
+    eligibility: VendorWithdrawalEligibilityReport | null;
+    pagination: PaginationMeta;
+    wallet?: VendorWalletSummary;
+    bankAccounts?: VendorBankAccount[];
+    wallets?: VendorPaymentWallet[];
+    append: boolean;
   },
-  { silent?: boolean } | void,
+  {
+    status?: string;
+    page?: number;
+    limit?: number;
+    append?: boolean;
+    silent?: boolean;
+  } | void,
   { rejectValue: string }
->("vendorPortal/fetchWithdrawalsBundle", async (_, { getState, rejectWithValue }) => {
+>("vendorPortal/fetchWithdrawalsBundle", async (args, { getState, rejectWithValue }) => {
   try {
     const token = extractToken(getState);
+    const append = Boolean(args?.append);
+    const page = args?.page ?? 1;
+    const limit = args?.limit ?? 20;
+
+    if (append) {
+      const wRes = await getWithdrawalsApi(token, {
+        page,
+        limit,
+        status: args?.status && args.status !== "all" ? args.status : undefined,
+      });
+      return {
+        withdrawals: wRes.withdrawals,
+        eligibility: wRes.eligibility ?? null,
+        pagination: wRes.pagination,
+        append: true,
+      };
+    }
+
     const [wRes, wallet, bankAccounts, wallets] = await Promise.all([
-      getWithdrawalsApi(token, { limit: 40 }),
+      getWithdrawalsApi(token, {
+        page,
+        limit,
+        status: args?.status && args.status !== "all" ? args.status : undefined,
+      }),
       getVendorWalletApi(token),
       getBankAccountsApi(token),
       getWalletsApi(token),
     ]);
     return {
       withdrawals: wRes.withdrawals,
+      eligibility: wRes.eligibility ?? null,
+      pagination: wRes.pagination,
       wallet,
       bankAccounts,
       wallets,
+      append: false,
     };
   } catch (err) {
     return rejectWithValue(
@@ -703,7 +894,11 @@ export const fetchWithdrawalsBundleThunk = createAsyncThunk<
 });
 
 export const createWithdrawalThunk = createAsyncThunk<
-  VendorWithdrawalItem[],
+  {
+    withdrawals: VendorWithdrawalItem[];
+    eligibility: VendorWithdrawalEligibilityReport | null;
+    pagination: PaginationMeta;
+  },
   {
     amount: number;
     destinationType: "bank" | "wallet";
@@ -718,7 +913,11 @@ export const createWithdrawalThunk = createAsyncThunk<
     const token = extractToken(getState);
     await createWithdrawalApi(token, payload);
     const refreshed = await getWithdrawalsApi(token, { limit: 40 });
-    return refreshed.withdrawals;
+    return {
+      withdrawals: refreshed.withdrawals,
+      eligibility: refreshed.eligibility ?? null,
+      pagination: refreshed.pagination,
+    };
   } catch (err) {
     return rejectWithValue(
       toErrorMessage(err, "Failed to create withdrawal request.")
@@ -824,9 +1023,14 @@ const vendorPortalSlice = createSlice({
         state.wallet = action.payload.wallet;
         state.overviewStats = action.payload.overviewStats;
         state.ledgerTransactions = action.payload.ledgerTransactions;
+        state.ledgerPagination = action.payload.ledgerPagination;
         state.topUps = action.payload.topUps;
+        state.topUpsPagination = action.payload.topUpsPagination;
         state.incomingPayments = action.payload.incomingPayments;
+        state.incomingPagination = action.payload.incomingPagination;
         state.withdrawals = action.payload.withdrawals;
+        state.withdrawalEligibility = action.payload.withdrawalEligibility;
+        state.withdrawalsPagination = action.payload.withdrawalsPagination;
         state.tierProgress = action.payload.tierProgress;
         state.fcfsStatus = action.payload.fcfsStatus;
         state.lastLoadedAt = Date.now();
@@ -854,8 +1058,16 @@ const vendorPortalSlice = createSlice({
         state.isSaving = false;
         state.error = action.payload ?? action.error.message ?? null;
       })
+      .addCase(fetchBankAccountsThunk.pending, (state) => {
+        state.isLoadingBankAccounts = true;
+      })
       .addCase(fetchBankAccountsThunk.fulfilled, (state, action) => {
+        state.isLoadingBankAccounts = false;
         state.bankAccounts = action.payload;
+      })
+      .addCase(fetchBankAccountsThunk.rejected, (state, action) => {
+        state.isLoadingBankAccounts = false;
+        state.error = action.payload ?? null;
       })
       .addCase(addBankAccountThunk.pending, (state) => {
         state.isSaving = true;
@@ -869,9 +1081,17 @@ const vendorPortalSlice = createSlice({
         state.isSaving = false;
         state.error = action.payload ?? null;
       })
+      .addCase(updateBankAccountThunk.pending, (state) => {
+        state.isSaving = true;
+        state.error = null;
+      })
       .addCase(updateBankAccountThunk.fulfilled, (state, action) => {
         state.isSaving = false;
         state.bankAccounts = action.payload;
+      })
+      .addCase(updateBankAccountThunk.rejected, (state, action) => {
+        state.isSaving = false;
+        state.error = action.payload ?? null;
       })
       .addCase(setDefaultBankAccountThunk.fulfilled, (state, action) => {
         state.bankAccounts = action.payload;
@@ -879,8 +1099,16 @@ const vendorPortalSlice = createSlice({
       .addCase(deleteBankAccountThunk.fulfilled, (state, action) => {
         state.bankAccounts = action.payload;
       })
+      .addCase(fetchWalletsThunk.pending, (state) => {
+        state.isLoadingWallets = true;
+      })
       .addCase(fetchWalletsThunk.fulfilled, (state, action) => {
+        state.isLoadingWallets = false;
         state.wallets = action.payload;
+      })
+      .addCase(fetchWalletsThunk.rejected, (state, action) => {
+        state.isLoadingWallets = false;
+        state.error = action.payload ?? null;
       })
       .addCase(addWalletThunk.pending, (state) => {
         state.isSaving = true;
@@ -894,9 +1122,17 @@ const vendorPortalSlice = createSlice({
         state.isSaving = false;
         state.error = action.payload ?? null;
       })
+      .addCase(updateWalletThunk.pending, (state) => {
+        state.isSaving = true;
+        state.error = null;
+      })
       .addCase(updateWalletThunk.fulfilled, (state, action) => {
         state.isSaving = false;
         state.wallets = action.payload;
+      })
+      .addCase(updateWalletThunk.rejected, (state, action) => {
+        state.isSaving = false;
+        state.error = action.payload ?? null;
       })
       .addCase(setDefaultWalletThunk.fulfilled, (state, action) => {
         state.wallets = action.payload;
@@ -904,8 +1140,16 @@ const vendorPortalSlice = createSlice({
       .addCase(deleteWalletThunk.fulfilled, (state, action) => {
         state.wallets = action.payload;
       })
+      .addCase(fetchDocumentsThunk.pending, (state) => {
+        state.isLoadingDocuments = true;
+      })
       .addCase(fetchDocumentsThunk.fulfilled, (state, action) => {
+        state.isLoadingDocuments = false;
         state.documents = action.payload;
+      })
+      .addCase(fetchDocumentsThunk.rejected, (state, action) => {
+        state.isLoadingDocuments = false;
+        state.error = action.payload ?? null;
       })
       .addCase(uploadDocumentThunk.pending, (state) => {
         state.isSaving = true;
@@ -922,11 +1166,35 @@ const vendorPortalSlice = createSlice({
       .addCase(deleteDocumentThunk.fulfilled, (state, action) => {
         state.documents = state.documents.filter((d) => d.id !== action.payload);
       })
+      .addCase(fetchTopUpsBundleThunk.pending, (state, action) => {
+        const isAppend = Boolean(action.meta.arg && action.meta.arg.append);
+        const isSilent = Boolean(action.meta.arg && action.meta.arg.silent);
+        if (!isSilent) {
+          if (isAppend) state.isLoadingMoreTopUps = true;
+          else state.isLoadingTopUps = true;
+        }
+      })
       .addCase(fetchTopUpsBundleThunk.fulfilled, (state, action) => {
-        state.destinations = action.payload.destinations;
-        state.topUps = action.payload.topUps;
-        state.bankAccounts = action.payload.bankAccounts;
-        state.wallets = action.payload.wallets;
+        state.isLoadingTopUps = false;
+        state.isLoadingMoreTopUps = false;
+        state.topUpsPagination = action.payload.pagination;
+        if (action.payload.append) {
+          const seen = new Set(state.topUps.map((t) => t.id));
+          const fresh = action.payload.topUps.filter((t) => !seen.has(t.id));
+          state.topUps = [...state.topUps, ...fresh];
+        } else {
+          state.destinations = action.payload.destinations;
+          state.topUps = action.payload.topUps;
+          state.bankAccounts = action.payload.bankAccounts;
+          state.wallets = action.payload.wallets;
+        }
+      })
+      .addCase(fetchTopUpsBundleThunk.rejected, (state, action) => {
+        state.isLoadingTopUps = false;
+        state.isLoadingMoreTopUps = false;
+        if (!action.meta.arg?.silent) {
+          state.error = action.payload ?? null;
+        }
       })
       .addCase(createTopUpThunk.pending, (state) => {
         state.isSaving = true;
@@ -974,11 +1242,88 @@ const vendorPortalSlice = createSlice({
         state.actionPendingId = null;
         state.error = action.payload ?? null;
       })
+      .addCase(fetchWithdrawalsBundleThunk.pending, (state, action) => {
+        const isAppend = Boolean(action.meta.arg && action.meta.arg.append);
+        const isSilent = Boolean(action.meta.arg && action.meta.arg.silent);
+        if (!isSilent) {
+          if (isAppend) state.isLoadingMoreWithdrawals = true;
+          else state.isLoadingWithdrawals = true;
+        }
+      })
       .addCase(fetchWithdrawalsBundleThunk.fulfilled, (state, action) => {
-        state.withdrawals = action.payload.withdrawals;
-        state.wallet = action.payload.wallet;
-        state.bankAccounts = action.payload.bankAccounts;
-        state.wallets = action.payload.wallets;
+        state.isLoadingWithdrawals = false;
+        state.isLoadingMoreWithdrawals = false;
+        state.withdrawalsPagination = action.payload.pagination;
+        if (action.payload.eligibility !== undefined) {
+          state.withdrawalEligibility = action.payload.eligibility;
+        }
+        if (action.payload.append) {
+          const seen = new Set(state.withdrawals.map((w) => w.id));
+          const fresh = action.payload.withdrawals.filter((w) => !seen.has(w.id));
+          state.withdrawals = [...state.withdrawals, ...fresh];
+        } else {
+          state.withdrawals = action.payload.withdrawals;
+          if (action.payload.wallet) state.wallet = action.payload.wallet;
+          if (action.payload.bankAccounts) state.bankAccounts = action.payload.bankAccounts;
+          if (action.payload.wallets) state.wallets = action.payload.wallets;
+        }
+      })
+      .addCase(fetchWithdrawalsBundleThunk.rejected, (state, action) => {
+        state.isLoadingWithdrawals = false;
+        state.isLoadingMoreWithdrawals = false;
+        if (!action.meta.arg?.silent) {
+          state.error = action.payload ?? null;
+        }
+      })
+      .addCase(fetchLedgerTransactionsThunk.pending, (state, action) => {
+        const isAppend = Boolean(action.meta.arg && action.meta.arg.append);
+        const isSilent = Boolean(action.meta.arg && action.meta.arg.silent);
+        if (!isSilent) {
+          if (isAppend) state.isLoadingMoreLedger = true;
+          else state.isLoadingLedger = true;
+        }
+      })
+      .addCase(fetchLedgerTransactionsThunk.fulfilled, (state, action) => {
+        state.isLoadingLedger = false;
+        state.isLoadingMoreLedger = false;
+        state.ledgerPagination = action.payload.pagination;
+        if (action.payload.append) {
+          const seen = new Set(state.ledgerTransactions.map((t) => t.id));
+          const fresh = action.payload.transactions.filter((t) => !seen.has(t.id));
+          state.ledgerTransactions = [...state.ledgerTransactions, ...fresh];
+        } else {
+          state.ledgerTransactions = action.payload.transactions;
+        }
+      })
+      .addCase(fetchLedgerTransactionsThunk.rejected, (state, action) => {
+        state.isLoadingLedger = false;
+        state.isLoadingMoreLedger = false;
+        if (!action.meta.arg?.silent) state.error = action.payload ?? null;
+      })
+      .addCase(fetchIncomingPaymentsThunk.pending, (state, action) => {
+        const isAppend = Boolean(action.meta.arg && action.meta.arg.append);
+        const isSilent = Boolean(action.meta.arg && action.meta.arg.silent);
+        if (!isSilent) {
+          if (isAppend) state.isLoadingMoreIncoming = true;
+          else state.isLoadingIncoming = true;
+        }
+      })
+      .addCase(fetchIncomingPaymentsThunk.fulfilled, (state, action) => {
+        state.isLoadingIncoming = false;
+        state.isLoadingMoreIncoming = false;
+        state.incomingPagination = action.payload.pagination;
+        if (action.payload.append) {
+          const seen = new Set(state.incomingPayments.map((t) => t.id));
+          const fresh = action.payload.transactions.filter((t) => !seen.has(t.id));
+          state.incomingPayments = [...state.incomingPayments, ...fresh];
+        } else {
+          state.incomingPayments = action.payload.transactions;
+        }
+      })
+      .addCase(fetchIncomingPaymentsThunk.rejected, (state, action) => {
+        state.isLoadingIncoming = false;
+        state.isLoadingMoreIncoming = false;
+        if (!action.meta.arg?.silent) state.error = action.payload ?? null;
       })
       .addCase(createWithdrawalThunk.pending, (state) => {
         state.isSaving = true;
@@ -986,7 +1331,11 @@ const vendorPortalSlice = createSlice({
       })
       .addCase(createWithdrawalThunk.fulfilled, (state, action) => {
         state.isSaving = false;
-        state.withdrawals = action.payload;
+        state.withdrawals = action.payload.withdrawals;
+        state.withdrawalsPagination = action.payload.pagination;
+        if (action.payload.eligibility !== undefined) {
+          state.withdrawalEligibility = action.payload.eligibility;
+        }
       })
       .addCase(createWithdrawalThunk.rejected, (state, action) => {
         state.isSaving = false;
@@ -1014,11 +1363,23 @@ const vendorPortalSlice = createSlice({
         state.actionPendingId = null;
         state.error = action.payload ?? null;
       })
+      .addCase(fetchTiersBundleThunk.pending, (state, action) => {
+        if (!action.meta.arg?.silent) {
+          state.isLoadingTiers = true;
+        }
+      })
       .addCase(fetchTiersBundleThunk.fulfilled, (state, action) => {
+        state.isLoadingTiers = false;
         state.tiers = action.payload.tiers;
         state.tierProgress = action.payload.tierProgress;
         state.monthlyHistory = action.payload.monthlyHistory;
         state.tierMovements = action.payload.tierMovements;
+      })
+      .addCase(fetchTiersBundleThunk.rejected, (state, action) => {
+        state.isLoadingTiers = false;
+        if (!action.meta.arg?.silent) {
+          state.error = action.payload ?? null;
+        }
       })
       .addCase(fetchCommissionTransactionsThunk.pending, (state, action) => {
         const isAppend = Boolean(action.meta.arg && action.meta.arg.append);

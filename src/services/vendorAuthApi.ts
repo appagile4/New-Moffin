@@ -27,6 +27,10 @@ export interface VendorProfile {
   currentTier: string;
   commissionMode: "AUTO" | "MANUAL";
   effectiveCommissionRate: number;
+  silverVAchievementCount?: number;
+  requiredSilverVAchievements?: number;
+  isWithdrawalEligible?: boolean;
+  withdrawalUnlockedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

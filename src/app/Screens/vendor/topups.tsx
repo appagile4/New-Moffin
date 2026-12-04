@@ -15,12 +15,15 @@ import {
   submitPaymentConfirmationThunk,
 } from "@/store/slices/vendorPortalSlice";
 import { pickProfilePhotoAsset } from "@/utils/imagePickerHelper";
+import { getBottomSafePadding } from "@/utils/layout";
 import { formatDateTimeLabel } from "@/utils/walletMetrics";
+import { CardListSkeleton } from "@/components/vendor/VendorSkeletons";
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Image,
+  KeyboardAvoidingView,
   LayoutAnimation,
   Modal,
   Platform,
@@ -33,7 +36,19 @@ import {
   UIManager,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+
+const TOPUP_STATUS_CHIPS = [
+  { key: "all", label: "All" },
+  { key: "PENDING_ADMIN_RESPONSE", label: "Pending Admin" },
+  { key: "AWAITING_PAYMENT", label: "Awaiting Pay" },
+  { key: "PAYMENT_SUBMITTED", label: "Submitted" },
+  { key: "COMPLETED", label: "Completed" },
+  { key: "REJECTED", label: "Rejected" },
+];
 
 if (
   Platform.OS === "android" &&
@@ -273,14 +288,22 @@ const getStatusAppearance = (status: string) => {
 };
 
 export default function VendorTopUpsScreen() {
+  const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.vendorAuth.token);
-  const { destinations, topUps, isSaving } = useAppSelector(
-    (state) => state.vendorPortal,
-  );
+  const {
+    destinations,
+    topUps,
+    topUpsPagination,
+    isLoadingTopUps,
+    isLoadingMoreTopUps,
+    isSaving,
+  } = useAppSelector((state) => state.vendorPortal);
 
   const [refreshing, setRefreshing] = useState(false);
   const [includeAllCountries, setIncludeAllCountries] = useState(false);
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [destSearch, setDestSearch] = useState("");
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   // Create Request Modal
@@ -318,13 +341,23 @@ export default function VendorTopUpsScreen() {
 
   useEffect(() => {
     if (token) {
-      void dispatch(fetchTopUpsBundleThunk({ includeAllCountries }));
+      void dispatch(
+        fetchTopUpsBundleThunk({
+          includeAllCountries,
+          status: statusFilter,
+        }),
+      );
     }
-  }, [dispatch, token, includeAllCountries]);
+  }, [dispatch, token, includeAllCountries, statusFilter]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
-    await dispatch(fetchTopUpsBundleThunk({ includeAllCountries }));
+    await dispatch(
+      fetchTopUpsBundleThunk({
+        includeAllCountries,
+        status: statusFilter,
+      }),
+    );
     setRefreshing(false);
   };
 
@@ -701,7 +734,10 @@ export default function VendorTopUpsScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: getBottomSafePadding(insets) },
+        ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
@@ -726,7 +762,10 @@ export default function VendorTopUpsScreen() {
 
         <View style={styles.topToolbar}>
           <Text style={styles.countLabel}>
-            {topUps.length} {topUps.length === 1 ? "Request" : "Requests"}
+            {topUpsPagination.total || topUps.length}{" "}
+            {(topUpsPagination.total || topUps.length) === 1
+              ? "Request"
+              : "Requests"}
           </Text>
           <Pressable
             style={styles.scopeChip}
@@ -743,12 +782,40 @@ export default function VendorTopUpsScreen() {
           </Pressable>
         </View>
 
-        {topUps.length === 0 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.statusChipsRow}
+        >
+          {TOPUP_STATUS_CHIPS.map((chip) => {
+            const active = statusFilter === chip.key;
+            return (
+              <Pressable
+                key={chip.key}
+                style={[styles.statusChip, active ? styles.statusChipActive : null]}
+                onPress={() => setStatusFilter(chip.key)}
+              >
+                <Text
+                  style={[
+                    styles.statusChipText,
+                    active ? styles.statusChipTextActive : null,
+                  ]}
+                >
+                  {chip.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        {isLoadingTopUps && topUps.length === 0 ? (
+          <CardListSkeleton count={4} />
+        ) : topUps.length === 0 ? (
           <View style={styles.emptyState}>
             <Ionicons name="wallet-outline" size={28} color="#94A3B8" />
-            <Text style={styles.emptyTitle}>No top-up requests yet</Text>
+            <Text style={styles.emptyTitle}>No top-up requests match</Text>
             <Text style={styles.emptySubtitle}>
-              Tap + Request above to fund your wallet balance.
+              Tap + Request above to fund your wallet balance or reset filter.
             </Text>
           </View>
         ) : (
@@ -1023,6 +1090,32 @@ export default function VendorTopUpsScreen() {
             );
           })
         )}
+
+        {topUpsPagination.page < topUpsPagination.totalPages ? (
+          <Pressable
+            style={styles.loadMoreBtn}
+            disabled={isLoadingMoreTopUps}
+            onPress={() => {
+              void dispatch(
+                fetchTopUpsBundleThunk({
+                  includeAllCountries,
+                  status: statusFilter,
+                  page: topUpsPagination.page + 1,
+                  limit: topUpsPagination.limit || 20,
+                  append: true,
+                }),
+              );
+            }}
+          >
+            {isLoadingMoreTopUps ? (
+              <ActivityIndicator size="small" color="#2621F3" />
+            ) : (
+              <Text style={styles.loadMoreBtnText}>
+                Load More Top-Ups ({topUps.length} / {topUpsPagination.total})
+              </Text>
+            )}
+          </Pressable>
+        ) : null}
       </ScrollView>
 
       {/* Create Top-Up Sheet Modal */}
@@ -1032,7 +1125,10 @@ export default function VendorTopUpsScreen() {
         animationType="slide"
         onRequestClose={() => setCreateOpen(false)}
       >
-        <View style={styles.sheetBackdrop}>
+        <KeyboardAvoidingView
+          style={styles.sheetBackdrop}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        >
           <View style={styles.sheetCard}>
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
@@ -1045,6 +1141,14 @@ export default function VendorTopUpsScreen() {
                 <Ionicons name="close" size={20} color="#4B5563" />
               </Pressable>
             </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{
+                paddingBottom: getBottomSafePadding(insets, 48),
+              }}
+            >
 
             <View style={styles.currencyInputRow}>
               <Text style={styles.currencyPrefix}>₹</Text>
@@ -1087,10 +1191,26 @@ export default function VendorTopUpsScreen() {
             {filteredModalDests.length > 0 ? (
               <>
                 <Text style={styles.fieldLabel}>
-                  Preferred Company Account (Optional)
+                  Preferred Company Account ({filteredModalDests.length} Available)
                 </Text>
-                <ScrollView style={styles.destSelectList}>
-                  {filteredModalDests.slice(0, 8).map((dest) => {
+                <TextInput
+                  style={styles.destSearchInput}
+                  placeholder="Search bank or wallet destination..."
+                  placeholderTextColor="#9CA3AF"
+                  value={destSearch}
+                  onChangeText={setDestSearch}
+                />
+                <ScrollView style={styles.destSelectList} nestedScrollEnabled>
+                  {filteredModalDests
+                    .filter((dest) => {
+                      const q = destSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        dest.name.toLowerCase().includes(q) ||
+                        dest.type.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((dest) => {
                     const chosen = selectedDestIds.includes(dest.id);
                     return (
                       <Pressable
@@ -1142,8 +1262,9 @@ export default function VendorTopUpsScreen() {
                 <Text style={styles.submitBtnText}>Send Top-Up Request</Text>
               )}
             </Pressable>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Submit Payment Proof Sheet Modal */}
@@ -1153,7 +1274,10 @@ export default function VendorTopUpsScreen() {
         animationType="slide"
         onRequestClose={() => setProofTarget(null)}
       >
-        <View style={styles.sheetBackdrop}>
+        <KeyboardAvoidingView
+          style={styles.sheetBackdrop}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        >
           <View style={[styles.sheetCard, { maxHeight: "90%" }]}>
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
@@ -1174,6 +1298,9 @@ export default function VendorTopUpsScreen() {
             <ScrollView
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{
+                paddingBottom: getBottomSafePadding(insets, 48),
+              }}
             >
               {modalIsMultiSplit && proofTarget ? (
                 <>
@@ -1548,7 +1675,7 @@ export default function VendorTopUpsScreen() {
               )}
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -2076,5 +2203,55 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 14.5,
     fontWeight: "700",
+  },
+  statusChipsRow: {
+    gap: 8,
+    marginBottom: 12,
+  },
+  statusChip: {
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  statusChipActive: {
+    backgroundColor: "#2621F3",
+    borderColor: "#2621F3",
+  },
+  statusChipText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#4B5563",
+  },
+  statusChipTextActive: {
+    color: "#FFFFFF",
+  },
+  destSearchInput: {
+    backgroundColor: "#F9FAFB",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 13,
+    color: "#111827",
+    marginBottom: 8,
+  },
+  loadMoreBtn: {
+    marginTop: 6,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#C7D2FE",
+    paddingVertical: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  loadMoreBtnText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#2621F3",
   },
 });

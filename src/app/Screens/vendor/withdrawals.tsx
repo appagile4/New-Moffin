@@ -1,9 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -12,7 +14,11 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+import { MetricsAndListSkeleton } from "@/components/vendor/VendorSkeletons";
 import { VendorSubScreenHeader } from "@/components/vendor/VendorSubScreenHeader";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
@@ -21,16 +27,39 @@ import {
   fetchWithdrawalsBundleThunk,
   rejectWithdrawalThunk,
 } from "@/store/slices/vendorPortalSlice";
+import { getBottomSafePadding } from "@/utils/layout";
+import { confirmPlatformAction, showPlatformAlert } from "@/utils/platformAlert";
 import { formatDateTimeLabel } from "@/utils/walletMetrics";
 
+const WITHDRAWAL_STATUS_CHIPS = [
+  { key: "all", label: "All" },
+  { key: "PENDING_ADMIN_PAYMENT", label: "Pending Admin" },
+  { key: "PAYMENT_SENT_BY_ADMIN", label: "Sent by Admin" },
+  { key: "APPROVED", label: "Approved" },
+  { key: "REJECTED", label: "Rejected" },
+];
+
 export default function VendorWithdrawalsScreen() {
+  const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.vendorAuth.token);
-  const { withdrawals, wallet, bankAccounts, wallets, isSaving, actionPendingId } =
-    useAppSelector((state) => state.vendorPortal);
+  const vendorProfile = useAppSelector((state) => state.vendorAuth.vendor);
+  const {
+    withdrawals,
+    withdrawalEligibility,
+    withdrawalsPagination,
+    isLoadingWithdrawals,
+    isLoadingMoreWithdrawals,
+    wallet,
+    bankAccounts,
+    wallets,
+    isSaving,
+    actionPendingId,
+  } = useAppSelector((state) => state.vendorPortal);
 
   const [refreshing, setRefreshing] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const [statusFilter, setStatusFilter] = useState("all");
 
   const [amountInput, setAmountInput] = useState("");
   const [destType, setDestType] = useState<"bank" | "wallet">("bank");
@@ -47,17 +76,113 @@ export default function VendorWithdrawalsScreen() {
 
   useEffect(() => {
     if (token) {
-      void dispatch(fetchWithdrawalsBundleThunk());
+      void dispatch(fetchWithdrawalsBundleThunk({ status: statusFilter }));
     }
-  }, [dispatch, token]);
+  }, [dispatch, token, statusFilter]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
-    await dispatch(fetchWithdrawalsBundleThunk());
+    await dispatch(fetchWithdrawalsBundleThunk({ status: statusFilter }));
     setRefreshing(false);
   };
 
+  const pendingReservedAmount =
+    withdrawalEligibility?.pendingReservedAmount ??
+    withdrawals
+      .filter(
+        (w) =>
+          w.status === "PENDING_ADMIN_PAYMENT" ||
+          w.status === "PAYMENT_SENT_BY_ADMIN"
+      )
+      .reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
+  const availableWithdrawable =
+    withdrawalEligibility?.availableWalletBalance ??
+    Math.max(0, (wallet?.commissionBalance ?? 0) - pendingReservedAmount);
+
+  const silverVCount =
+    withdrawalEligibility?.silverVAchievementCount ??
+    vendorProfile?.silverVAchievementCount ??
+    0;
+  const requiredSilverVCount =
+    withdrawalEligibility?.requiredAchievements ??
+    vendorProfile?.requiredSilverVAchievements ??
+    2;
+  const isWithdrawalUnlocked =
+    withdrawalEligibility?.isWithdrawalEligible ??
+    Boolean(vendorProfile?.isWithdrawalEligible) ??
+    silverVCount >= requiredSilverVCount;
+  const minWithdrawalAmount = withdrawalEligibility?.minWithdrawalAmount ?? 25000;
+
+  const isVendorKycApproved =
+    withdrawalEligibility?.isVendorVerified ??
+    vendorProfile?.verificationStatus === "approved";
+  const isAccountActive =
+    withdrawalEligibility?.isAccountActive ??
+    Boolean(vendorProfile?.isActive ?? true);
+  const verifiedBanks =
+    withdrawalEligibility?.verifiedBankAccounts ?? bankAccounts;
+  const primaryBank =
+    withdrawalEligibility?.defaultBankAccount ??
+    verifiedBanks.find((b) => b.isDefault) ??
+    verifiedBanks[0] ??
+    null;
+  const hasVerifiedBank =
+    withdrawalEligibility?.hasVerifiedBankAccount ??
+    (isVendorKycApproved && verifiedBanks.length > 0);
+
+  const eligibleWithdrawalAmount =
+    withdrawalEligibility?.eligibleWithdrawalAmount ??
+    (isWithdrawalUnlocked &&
+    isAccountActive &&
+    hasVerifiedBank &&
+    availableWithdrawable >= minWithdrawalAmount
+      ? availableWithdrawable
+      : 0);
+
+  const canSubmitWithdrawal =
+    withdrawalEligibility?.canSubmitWithdrawal ??
+    (isWithdrawalUnlocked &&
+      isAccountActive &&
+      hasVerifiedBank &&
+      availableWithdrawable >= minWithdrawalAmount);
+
+  const eligibilityMessage = !isAccountActive
+    ? "Your vendor account must be active and authorized to request withdrawals."
+    : !isWithdrawalUnlocked
+      ? silverVCount === 1
+        ? "Complete one more Silver V Tier achievement to unlock withdrawals."
+        : "Achieve Silver V Tier at least 2 times in your lifetime to unlock withdrawals (minimum ₹25,000)."
+      : availableWithdrawable < minWithdrawalAmount
+        ? "Your withdrawal eligibility is unlocked. Minimum withdrawal amount is ₹25,000, subject to available wallet balance."
+        : !hasVerifiedBank
+          ? "Your withdrawal eligibility is unlocked. Verify your KYC and add valid bank account details before submitting a request."
+          : "Your withdrawal eligibility is unlocked. Minimum withdrawal amount is ₹25,000, subject to available wallet balance.";
+
   const openModal = () => {
+    if (!isWithdrawalUnlocked) {
+      showPlatformAlert(
+        "Withdrawal Eligibility Locked",
+        silverVCount === 1
+          ? "Complete one more Silver V Tier achievement to unlock withdrawals."
+          : "You need 2 lifetime Silver V Tier achievements to unlock withdrawals."
+      );
+      return;
+    }
+    if (!isVendorKycApproved || verifiedBanks.length === 0) {
+      showPlatformAlert(
+        "Verified Bank Details Required",
+        "Complete vendor KYC verification and add an active settlement bank account before requesting a withdrawal."
+      );
+      return;
+    }
+    if (availableWithdrawable < minWithdrawalAmount) {
+      showPlatformAlert(
+        "Minimum Balance Required",
+        "Your withdrawal eligibility is unlocked. Minimum withdrawal amount is ₹25,000, subject to available wallet balance."
+      );
+      return;
+    }
+
     const defaultBank =
       bankAccounts.find((b) => b.isDefault) || bankAccounts[0] || null;
     const defaultWallet =
@@ -72,9 +197,24 @@ export default function VendorWithdrawalsScreen() {
   };
 
   const handleCreate = async () => {
+    if (!isWithdrawalUnlocked) {
+      setFormError(
+        silverVCount === 1
+          ? "Complete one more Silver V Tier achievement to unlock withdrawals."
+          : "Achieve Silver V Tier at least 2 times in your lifetime to unlock withdrawals."
+      );
+      return;
+    }
+
     const amount = Number.parseFloat(amountInput.replace(/,/g, "").trim());
-    if (!Number.isFinite(amount) || amount < 25000) {
-      setFormError("Minimum commission withdrawal amount is ₹25,000.");
+    if (!Number.isFinite(amount) || amount < minWithdrawalAmount) {
+      setFormError("Minimum withdrawal amount is ₹25,000.");
+      return;
+    }
+    if (amount > availableWithdrawable) {
+      setFormError(
+        `Insufficient available wallet balance. Available: ₹${availableWithdrawable.toLocaleString("en-IN")}`
+      );
       return;
     }
 
@@ -132,62 +272,94 @@ export default function VendorWithdrawalsScreen() {
     }
   };
 
-  const handleApprove = async (withdrawalId: string) => {
-    try {
-      await dispatch(approveWithdrawalThunk(withdrawalId)).unwrap();
-      Alert.alert(
-        "Withdrawal Confirmed",
-        "Commission deduction settled cleanly."
-      );
-    } catch (err) {
-      Alert.alert(
-        "Failed",
-        typeof err === "string" ? err : "Could not approve withdrawal."
-      );
-    }
+  const handleApprove = (withdrawalId: string) => {
+    confirmPlatformAction({
+      title: "Confirm Payout Receipt",
+      message: `Confirm you received the payout for ${withdrawalId}?`,
+      confirmLabel: "Confirm Received",
+      onConfirm: async () => {
+        try {
+          await dispatch(approveWithdrawalThunk(withdrawalId)).unwrap();
+          showPlatformAlert(
+            "Withdrawal Confirmed",
+            "Commission deduction settled cleanly."
+          );
+        } catch (err) {
+          showPlatformAlert(
+            "Failed",
+            typeof err === "string" ? err : "Could not approve withdrawal."
+          );
+        }
+      },
+    });
   };
 
-  const handleReject = async (withdrawalId: string) => {
-    try {
-      await dispatch(rejectWithdrawalThunk({ withdrawalId })).unwrap();
-      Alert.alert(
-        "Marked Rejected",
-        "Withdrawal rejected. No commission was deducted."
-      );
-    } catch (err) {
-      Alert.alert(
-        "Failed",
-        typeof err === "string" ? err : "Could not reject withdrawal."
-      );
-    }
+  const handleReject = (withdrawalId: string) => {
+    confirmPlatformAction({
+      title: "Reject Payout",
+      message: `Mark withdrawal ${withdrawalId} as not received/rejected?`,
+      confirmLabel: "Reject",
+      destructive: true,
+      onConfirm: async () => {
+        try {
+          await dispatch(rejectWithdrawalThunk({ withdrawalId })).unwrap();
+          showPlatformAlert(
+            "Marked Rejected",
+            "Withdrawal rejected. No commission was deducted."
+          );
+        } catch (err) {
+          showPlatformAlert(
+            "Failed",
+            typeof err === "string" ? err : "Could not reject withdrawal."
+          );
+        }
+      },
+    });
   };
 
   const savedChoices = destType === "bank" ? bankAccounts : wallets;
 
+  const displayedSilverCount = Math.min(requiredSilverVCount, silverVCount);
+
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: getBottomSafePadding(insets) },
+        ]}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
         }
       >
         <VendorSubScreenHeader
           title="Commission Withdrawals"
-          subtitle="Min payout ₹25,000 from commission wallet"
+          subtitle="Min payout ₹25,000 • 2 lifetime Silver V tiers required"
           rightSlot={
-            <Pressable style={styles.addBtn} onPress={openModal}>
-              <Ionicons name="add" size={18} color="#FFFFFF" />
-              <Text style={styles.addBtnText}>Request</Text>
+            <Pressable
+              style={[
+                styles.addBtn,
+                !canSubmitWithdrawal ? styles.addBtnDisabled : null,
+              ]}
+              onPress={openModal}
+            >
+              <Ionicons
+                name={canSubmitWithdrawal ? "add" : "lock-closed-outline"}
+                size={16}
+                color="#FFFFFF"
+              />
+              <Text style={styles.addBtnText}>
+                {canSubmitWithdrawal ? "Request" : "Locked"}
+              </Text>
             </Pressable>
           }
         />
 
         <View style={styles.summaryCard}>
           <View style={styles.summaryItem}>
-            <Text style={styles.summaryLabel}>Commission Balance</Text>
+            <Text style={styles.summaryLabel}>Available Balance</Text>
             <Text style={styles.summaryVal}>
-              ₹ {(wallet?.commissionBalance ?? 0).toLocaleString("en-IN")}
+              ₹ {availableWithdrawable.toLocaleString("en-IN")}
             </Text>
           </View>
           <View style={styles.summaryDivider} />
@@ -199,80 +371,339 @@ export default function VendorWithdrawalsScreen() {
           </View>
         </View>
 
-        {withdrawals.length === 0 ? (
+        {/* Dedicated Withdrawal Eligibility Card */}
+        <View style={styles.eligibilityCard}>
+          <View style={styles.eligibilityHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.eligibilityTitle}>Withdrawal Eligibility</Text>
+              <Text style={styles.eligibilitySub}>
+                Lifetime Silver V Tier qualification (permanent, no monthly reset)
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.eligibilityPill,
+                isWithdrawalUnlocked
+                  ? styles.eligibilityPillUnlocked
+                  : silverVCount === 1
+                    ? styles.eligibilityPillProgress
+                    : styles.eligibilityPillLocked,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.eligibilityPillText,
+                  isWithdrawalUnlocked
+                    ? styles.eligibilityPillTextUnlocked
+                    : silverVCount === 1
+                      ? styles.eligibilityPillTextProgress
+                      : styles.eligibilityPillTextLocked,
+                ]}
+              >
+                {isWithdrawalUnlocked
+                  ? "ELIGIBLE"
+                  : silverVCount === 1
+                    ? "1/2 IN PROGRESS"
+                    : "LOCKED"}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.milestoneRow}>
+            {[0, 1].map((idx) => {
+              const reached = silverVCount >= idx + 1;
+              return (
+                <View
+                  key={idx}
+                  style={[
+                    styles.milestoneSegment,
+                    reached ? styles.milestoneSegmentDone : null,
+                  ]}
+                />
+              );
+            })}
+            <Text style={styles.milestoneCountText}>
+              Silver V Achievements: {displayedSilverCount}/{requiredSilverVCount}
+              {silverVCount > requiredSilverVCount
+                ? ` (${silverVCount} lifetime)`
+                : ""}
+            </Text>
+          </View>
+
+          <View style={styles.eligibilityGrid}>
+            <View style={styles.eligibilityStatBox}>
+              <Text style={styles.eligibilityStatLabel}>Silver V Count</Text>
+              <Text style={styles.eligibilityStatVal}>
+                {displayedSilverCount}/{requiredSilverVCount}
+              </Text>
+            </View>
+            <View style={styles.eligibilityStatBox}>
+              <Text style={styles.eligibilityStatLabel}>Min Withdrawal</Text>
+              <Text style={styles.eligibilityStatVal}>
+                ₹ {minWithdrawalAmount.toLocaleString("en-IN")}
+              </Text>
+            </View>
+            <View style={styles.eligibilityStatBox}>
+              <Text style={styles.eligibilityStatLabel}>Available Balance</Text>
+              <Text style={styles.eligibilityStatVal}>
+                ₹ {availableWithdrawable.toLocaleString("en-IN")}
+              </Text>
+            </View>
+            <View style={styles.eligibilityStatBox}>
+              <Text style={styles.eligibilityStatLabel}>Eligible Amount</Text>
+              <Text
+                style={[
+                  styles.eligibilityStatVal,
+                  eligibleWithdrawalAmount > 0
+                    ? { color: "#15803D" }
+                    : { color: "#6B7280" },
+                ]}
+              >
+                ₹ {eligibleWithdrawalAmount.toLocaleString("en-IN")}
+              </Text>
+            </View>
+          </View>
+
+          <View
+            style={[
+              styles.eligibilityNoticeBox,
+              isWithdrawalUnlocked
+                ? availableWithdrawable >= minWithdrawalAmount && hasVerifiedBank
+                  ? styles.noticeBoxSuccess
+                  : styles.noticeBoxInfo
+                : styles.noticeBoxWarning,
+            ]}
+          >
+            <Ionicons
+              name={
+                isWithdrawalUnlocked
+                  ? "checkmark-circle-outline"
+                  : "information-circle-outline"
+              }
+              size={18}
+              color={isWithdrawalUnlocked ? "#15803D" : "#B45309"}
+            />
+            <Text
+              style={[
+                styles.eligibilityNoticeText,
+                isWithdrawalUnlocked ? { color: "#166534" } : { color: "#92400E" },
+              ]}
+            >
+              {eligibilityMessage}
+            </Text>
+          </View>
+
+          <View style={styles.bankSummaryRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.bankSummaryLabel}>
+                Verified Settlement Bank Account
+              </Text>
+              {primaryBank ? (
+                <Text style={styles.bankSummaryVal}>
+                  {primaryBank.bankName} •{" "}
+                  {primaryBank.accountNumber.length > 4
+                    ? `****${primaryBank.accountNumber.slice(-4)}`
+                    : primaryBank.accountNumber}{" "}
+                  • IFSC {primaryBank.ifscCode}
+                  {!isVendorKycApproved ? " (KYC Pending)" : ""}
+                </Text>
+              ) : (
+                <Text style={styles.bankSummaryMissing}>
+                  No active verified bank account linked yet.
+                </Text>
+              )}
+            </View>
+            <Pressable
+              style={styles.bankManageBtn}
+              onPress={() => router.push("/Screens/vendor/bank-accounts")}
+            >
+              <Text style={styles.bankManageBtnText}>Manage</Text>
+            </Pressable>
+          </View>
+
+          {withdrawalEligibility?.achievements &&
+          withdrawalEligibility.achievements.length > 0 ? (
+            <View style={styles.achievementHistoryWrap}>
+              <Text style={styles.achievementHistoryLabel}>
+                Verified Silver V Achievement History
+              </Text>
+              <View style={styles.achievementPills}>
+                {withdrawalEligibility.achievements.map((ach) => (
+                  <View key={ach.id} style={styles.achievementPill}>
+                    <Ionicons name="trophy" size={12} color="#B45309" />
+                    <Text style={styles.achievementPillText}>
+                      {ach.monthLabel || `${ach.month}/${ach.year}`} • ₹
+                      {ach.totalMonthlyTopUp.toLocaleString("en-IN")}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          ) : null}
+
+          <Pressable
+            style={[
+              styles.primaryRequestCta,
+              !canSubmitWithdrawal ? styles.primaryRequestCtaDisabled : null,
+            ]}
+            onPress={openModal}
+          >
+            <Ionicons
+              name={
+                canSubmitWithdrawal ? "cash-outline" : "lock-closed-outline"
+              }
+              size={17}
+              color={canSubmitWithdrawal ? "#FFFFFF" : "#6B7280"}
+            />
+            <Text
+              style={[
+                styles.primaryRequestCtaText,
+                !canSubmitWithdrawal
+                  ? styles.primaryRequestCtaTextDisabled
+                  : null,
+              ]}
+            >
+              {canSubmitWithdrawal
+                ? "Submit Withdrawal Request"
+                : !isWithdrawalUnlocked
+                  ? `Withdrawals Locked (${displayedSilverCount}/2 Silver V)`
+                  : !hasVerifiedBank
+                    ? "Verify KYC & Bank Account First"
+                    : "Min ₹25,000 Available Balance Required"}
+            </Text>
+          </Pressable>
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterChipsRow}
+        >
+          {WITHDRAWAL_STATUS_CHIPS.map((chip) => {
+            const active = statusFilter === chip.key;
+            return (
+              <Pressable
+                key={chip.key}
+                style={[styles.filterChip, active ? styles.filterChipActive : null]}
+                onPress={() => setStatusFilter(chip.key)}
+              >
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    active ? styles.filterChipTextActive : null,
+                  ]}
+                >
+                  {chip.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        {isLoadingWithdrawals && withdrawals.length === 0 ? (
+          <MetricsAndListSkeleton count={4} />
+        ) : withdrawals.length === 0 ? (
           <View style={styles.emptyBox}>
             <Text style={styles.emptyText}>
-              No commission withdrawal requests yet.
+              No commission withdrawal requests match this filter.
             </Text>
           </View>
         ) : (
-          withdrawals.map((item) => {
-            const badge =
-              item.status === "APPROVED"
-                ? { bg: "#DCFCE7", text: "#15803D" }
-                : item.status === "REJECTED"
-                  ? { bg: "#FEE2E2", text: "#DC2626" }
-                  : { bg: "#FEF3C7", text: "#B45309" };
+          <>
+            {withdrawals.map((item) => {
+              const badge =
+                item.status === "APPROVED"
+                  ? { bg: "#DCFCE7", text: "#15803D" }
+                  : item.status === "REJECTED"
+                    ? { bg: "#FEE2E2", text: "#DC2626" }
+                    : { bg: "#FEF3C7", text: "#B45309" };
 
-            const busy =
-              actionPendingId === item.withdrawalId ||
-              actionPendingId === item.id;
+              const busy =
+                actionPendingId === item.withdrawalId ||
+                actionPendingId === item.id;
 
-            return (
-              <View key={item.id} style={styles.card}>
-                <View style={styles.cardTop}>
-                  <View>
-                    <Text style={styles.wthCode}>{item.withdrawalId}</Text>
-                    <Text style={styles.amountText}>
-                      ₹ {item.amount.toLocaleString("en-IN")}
-                    </Text>
-                  </View>
-                  <View
-                    style={[styles.statusBadge, { backgroundColor: badge.bg }]}
-                  >
-                    <Text style={[styles.statusText, { color: badge.text }]}>
-                      {item.status.replace(/_/g, " ")}
-                    </Text>
-                  </View>
-                </View>
-
-                <Text style={styles.metaText}>
-                  To: {item.destinationType.toUpperCase()} •{" "}
-                  {formatDateTimeLabel(item.createdAt)}
-                </Text>
-
-                {item.adminPaymentDetails?.transactionId ? (
-                  <Text style={styles.utrInfo}>
-                    Admin UTR: {item.adminPaymentDetails.transactionId}
-                    {item.adminPaymentDetails.adminNotes
-                      ? ` • ${item.adminPaymentDetails.adminNotes}`
-                      : ""}
-                  </Text>
-                ) : null}
-
-                {item.status === "PAYMENT_SENT_BY_ADMIN" ? (
-                  <View style={styles.confirmRow}>
-                    <Pressable
-                      style={[styles.confirmBtn, styles.approveBtn]}
-                      disabled={busy}
-                      onPress={() => handleApprove(item.withdrawalId)}
-                    >
-                      <Text style={styles.confirmBtnText}>
-                        {busy ? "Processing..." : "Confirm Received"}
+              return (
+                <View key={item.id} style={styles.card}>
+                  <View style={styles.cardTop}>
+                    <View>
+                      <Text style={styles.wthCode}>{item.withdrawalId}</Text>
+                      <Text style={styles.amountText}>
+                        ₹ {item.amount.toLocaleString("en-IN")}
                       </Text>
-                    </Pressable>
-                    <Pressable
-                      style={[styles.confirmBtn, styles.rejectBtn]}
-                      disabled={busy}
-                      onPress={() => handleReject(item.withdrawalId)}
+                    </View>
+                    <View
+                      style={[styles.statusBadge, { backgroundColor: badge.bg }]}
                     >
-                      <Text style={styles.confirmBtnText}>Reject</Text>
-                    </Pressable>
+                      <Text style={[styles.statusText, { color: badge.text }]}>
+                        {item.status.replace(/_/g, " ")}
+                      </Text>
+                    </View>
                   </View>
-                ) : null}
-              </View>
-            );
-          })
+
+                  <Text style={styles.metaText}>
+                    To: {item.destinationType.toUpperCase()} •{" "}
+                    {formatDateTimeLabel(item.createdAt)}
+                  </Text>
+
+                  {item.adminPaymentDetails?.transactionId ? (
+                    <Text style={styles.utrInfo}>
+                      Admin UTR: {item.adminPaymentDetails.transactionId}
+                      {item.adminPaymentDetails.adminNotes
+                        ? ` • ${item.adminPaymentDetails.adminNotes}`
+                        : ""}
+                    </Text>
+                  ) : null}
+
+                  {item.status === "PAYMENT_SENT_BY_ADMIN" ? (
+                    <View style={styles.confirmRow}>
+                      <Pressable
+                        style={[styles.confirmBtn, styles.approveBtn]}
+                        disabled={busy}
+                        onPress={() => handleApprove(item.withdrawalId)}
+                      >
+                        <Text style={styles.confirmBtnText}>
+                          {busy ? "Processing..." : "Confirm Received"}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        style={[styles.confirmBtn, styles.rejectBtn]}
+                        disabled={busy}
+                        onPress={() => handleReject(item.withdrawalId)}
+                      >
+                        <Text style={styles.confirmBtnText}>Reject</Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
+
+            {withdrawalsPagination.page < withdrawalsPagination.totalPages ? (
+              <Pressable
+                style={styles.loadMoreBtn}
+                disabled={isLoadingMoreWithdrawals}
+                onPress={() => {
+                  void dispatch(
+                    fetchWithdrawalsBundleThunk({
+                      status: statusFilter,
+                      page: withdrawalsPagination.page + 1,
+                      limit: withdrawalsPagination.limit || 20,
+                      append: true,
+                    })
+                  );
+                }}
+              >
+                {isLoadingMoreWithdrawals ? (
+                  <ActivityIndicator size="small" color="#2621F3" />
+                ) : (
+                  <Text style={styles.loadMoreBtnText}>
+                    Load More Withdrawals ({withdrawals.length} /{" "}
+                    {withdrawalsPagination.total})
+                  </Text>
+                )}
+              </Pressable>
+            ) : null}
+          </>
         )}
       </ScrollView>
 
@@ -282,8 +713,18 @@ export default function VendorWithdrawalsScreen() {
         animationType="fade"
         onRequestClose={() => setModalOpen(false)}
       >
-        <View style={styles.backdrop}>
-          <View style={styles.modalCard}>
+        <KeyboardAvoidingView
+          style={styles.backdrop}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        >
+          <View style={[styles.modalCard, { maxHeight: "88%" }]}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{
+                paddingBottom: getBottomSafePadding(insets, 36),
+              }}
+            >
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Request Commission Payout</Text>
               <Pressable onPress={() => setModalOpen(false)}>
@@ -444,8 +885,9 @@ export default function VendorWithdrawalsScreen() {
                 <Text style={styles.saveBtnText}>Submit Withdrawal</Text>
               )}
             </Pressable>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -463,7 +905,155 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 10,
   },
+  addBtnDisabled: { backgroundColor: "#9CA3AF" },
   addBtnText: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
+  eligibilityCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    padding: 14,
+    marginBottom: 14,
+  },
+  eligibilityHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  eligibilityTitle: { fontSize: 15, fontWeight: "800", color: "#111827" },
+  eligibilitySub: { fontSize: 11.5, color: "#6B7280", marginTop: 2 },
+  eligibilityPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  eligibilityPillUnlocked: { backgroundColor: "#DCFCE7" },
+  eligibilityPillProgress: { backgroundColor: "#FEF3C7" },
+  eligibilityPillLocked: { backgroundColor: "#FEE2E2" },
+  eligibilityPillText: { fontSize: 10, fontWeight: "800" },
+  eligibilityPillTextUnlocked: { color: "#15803D" },
+  eligibilityPillTextProgress: { color: "#B45309" },
+  eligibilityPillTextLocked: { color: "#DC2626" },
+  milestoneRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 12,
+    marginBottom: 12,
+  },
+  milestoneSegment: {
+    width: 34,
+    height: 8,
+    borderRadius: 999,
+    backgroundColor: "#E5E7EB",
+  },
+  milestoneSegmentDone: { backgroundColor: "#2621F3" },
+  milestoneCountText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#1F2937",
+    marginLeft: 4,
+  },
+  eligibilityGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginBottom: 12,
+  },
+  eligibilityStatBox: {
+    width: "48.5%",
+    backgroundColor: "#F9FAFB",
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    padding: 10,
+  },
+  eligibilityStatLabel: { fontSize: 11, color: "#6B7280", fontWeight: "600" },
+  eligibilityStatVal: {
+    fontSize: 14,
+    fontWeight: "800",
+    color: "#111827",
+    marginTop: 3,
+  },
+  eligibilityNoticeBox: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    borderRadius: 10,
+    padding: 10,
+    marginBottom: 10,
+  },
+  noticeBoxSuccess: { backgroundColor: "#ECFDF5" },
+  noticeBoxInfo: { backgroundColor: "#F0FDF4" },
+  noticeBoxWarning: { backgroundColor: "#FFFBEB" },
+  eligibilityNoticeText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: "600",
+    lineHeight: 17,
+  },
+  bankSummaryRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "#F9FAFB",
+    borderRadius: 10,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    marginBottom: 10,
+  },
+  bankSummaryLabel: { fontSize: 11, fontWeight: "700", color: "#4B5563" },
+  bankSummaryVal: { fontSize: 12, color: "#111827", marginTop: 2 },
+  bankSummaryMissing: { fontSize: 12, color: "#DC2626", marginTop: 2 },
+  bankManageBtn: {
+    backgroundColor: "#EEF2FF",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  bankManageBtnText: { fontSize: 11.5, fontWeight: "700", color: "#2621F3" },
+  achievementHistoryWrap: { marginBottom: 10 },
+  achievementHistoryLabel: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    color: "#4B5563",
+    marginBottom: 6,
+  },
+  achievementPills: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  achievementPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "#FEF3C7",
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  achievementPillText: { fontSize: 11, fontWeight: "700", color: "#92400E" },
+  primaryRequestCta: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    backgroundColor: "#2621F3",
+    borderRadius: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+  },
+  primaryRequestCtaDisabled: {
+    backgroundColor: "#E5E7EB",
+  },
+  primaryRequestCtaText: {
+    fontSize: 13.5,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+  primaryRequestCtaTextDisabled: {
+    color: "#4B5563",
+  },
   summaryCard: {
     flexDirection: "row",
     backgroundColor: "#2621F3",
@@ -596,4 +1186,27 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   saveBtnText: { color: "#FFFFFF", fontSize: 14.5, fontWeight: "700" },
+  filterChipsRow: { gap: 8, marginBottom: 12 },
+  filterChip: {
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  filterChipActive: { backgroundColor: "#2621F3", borderColor: "#2621F3" },
+  filterChipText: { fontSize: 12, fontWeight: "600", color: "#4B5563" },
+  filterChipTextActive: { color: "#FFFFFF" },
+  loadMoreBtn: {
+    marginTop: 6,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#C7D2FE",
+    paddingVertical: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  loadMoreBtnText: { fontSize: 13, fontWeight: "700", color: "#2621F3" },
 });

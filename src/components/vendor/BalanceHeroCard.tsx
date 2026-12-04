@@ -93,10 +93,21 @@ export const BalanceHeroCard: React.FC<BalanceHeroCardProps> = ({
         </View>
 
         <View style={[styles.amountBlock, isHero ? styles.amountBlockHero : null]}>
-          <Text style={isHero ? styles.balanceValueHero : styles.balanceValueCompact}>
+          <Text
+            style={isHero ? styles.balanceValueHero : styles.balanceValueCompact}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.55}
+            ellipsizeMode="tail"
+          >
             {formatAmountForCurrency(totalBalanceInr, currency)}
           </Text>
-          <Text style={styles.inrApprox}>
+          <Text
+            style={styles.inrApprox}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+          >
             {formatSecondaryEquivalent(totalBalanceInr, currency)}
           </Text>
         </View>
@@ -131,10 +142,10 @@ const styles = StyleSheet.create({
   },
   heroWalletImage: {
     position: "absolute",
-    right: 4,
+    right: -2,
     bottom: -2,
-    width: 142,
-    height: 126,
+    width: 128,
+    height: 114,
   },
   innerContent: {
     flex: 1,
@@ -172,16 +183,16 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   amountBlockHero: {
-    paddingRight: 120,
+    paddingRight: 106,
   },
   balanceValueHero: {
-    fontSize: 31,
+    fontSize: 28,
     fontWeight: "800",
     color: "#FFFFFF",
     letterSpacing: -0.4,
   },
   balanceValueCompact: {
-    fontSize: 27,
+    fontSize: 26,
     fontWeight: "800",
     color: "#FFFFFF",
     letterSpacing: -0.3,

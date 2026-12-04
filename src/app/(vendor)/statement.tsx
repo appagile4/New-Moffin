@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -7,13 +8,21 @@ import {
   Text,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { BalanceHeroCard } from "@/components/vendor/BalanceHeroCard";
 import { VendorHeaderBar } from "@/components/vendor/VendorHeaderBar";
+import { MetricsAndListSkeleton } from "@/components/vendor/VendorSkeletons";
 import { VendorTransactionsExplorer } from "@/components/vendor/VendorTransactionsExplorer";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import { fetchDashboardBundleThunk } from "@/store/slices/vendorPortalSlice";
+import {
+  fetchDashboardBundleThunk,
+  fetchLedgerTransactionsThunk,
+} from "@/store/slices/vendorPortalSlice";
 import { formatAmountForCurrency } from "@/store/slices/vendorWalletSlice";
+import { getBottomSafePadding } from "@/utils/layout";
 import {
   buildUnifiedVendorTransactions,
   computeWalletSummaryFromBackend,
@@ -21,6 +30,7 @@ import {
 } from "@/utils/walletMetrics";
 
 export default function VendorStatementScreen() {
+  const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.vendorAuth.token);
   const currency = useAppSelector((state) => state.vendorWallet.currency);
@@ -31,7 +41,10 @@ export default function VendorStatementScreen() {
     incomingPayments,
     withdrawals,
     ledgerTransactions,
+    ledgerPagination,
     isLoadingDashboard,
+    isLoadingLedger,
+    isLoadingMoreLedger,
   } = useAppSelector((state) => state.vendorPortal);
 
   const [viewMode, setViewMode] = useState<"operations" | "ledger">(
@@ -54,7 +67,10 @@ export default function VendorStatementScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: getBottomSafePadding(insets) },
+        ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -101,16 +117,20 @@ export default function VendorStatementScreen() {
                 viewMode === "ledger" ? styles.modeBtnTextActive : null,
               ]}
             >
-              Wallet Ledger ({ledgerTransactions.length})
+              Wallet Ledger ({ledgerPagination.total || ledgerTransactions.length})
             </Text>
           </Pressable>
         </View>
 
-        {viewMode === "operations" ? (
+        {isLoadingDashboard && !wallet && ledgerTransactions.length === 0 ? (
+          <MetricsAndListSkeleton count={4} />
+        ) : viewMode === "operations" ? (
           <VendorTransactionsExplorer
             initialCategory="deposit"
             allowApprovalOnPending
           />
+        ) : isLoadingLedger && ledgerTransactions.length === 0 ? (
+          <MetricsAndListSkeleton count={4} />
         ) : ledgerTransactions.length === 0 ? (
           <View style={styles.emptyBox}>
             <Text style={styles.emptyText}>
@@ -118,38 +138,64 @@ export default function VendorStatementScreen() {
             </Text>
           </View>
         ) : (
-          ledgerTransactions.map((entry) => {
-            const isCredit =
-              entry.transactionType === "CREDIT_TOPUP" ||
-              entry.transactionType === "COMMISSION_CREDIT";
-            return (
-              <View key={entry.id} style={styles.ledgerCard}>
-                <View style={styles.ledgerRowTop}>
-                  <Text style={styles.ledgerType}>
-                    {entry.transactionType.replace(/_/g, " ")}
+          <>
+            {ledgerTransactions.map((entry) => {
+              const isCredit =
+                entry.transactionType === "CREDIT_TOPUP" ||
+                entry.transactionType === "COMMISSION_CREDIT";
+              return (
+                <View key={entry.id} style={styles.ledgerCard}>
+                  <View style={styles.ledgerRowTop}>
+                    <Text style={styles.ledgerType}>
+                      {entry.transactionType.replace(/_/g, " ")}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.ledgerAmount,
+                        { color: isCredit ? "#15803D" : "#DC2626" },
+                      ]}
+                    >
+                      {isCredit ? "+" : "-"}{" "}
+                      {formatAmountForCurrency(entry.amount, currency)}
+                    </Text>
+                  </View>
+                  <Text style={styles.ledgerDesc}>
+                    {entry.description || entry.referenceId}
                   </Text>
-                  <Text
-                    style={[
-                      styles.ledgerAmount,
-                      { color: isCredit ? "#15803D" : "#DC2626" },
-                    ]}
-                  >
-                    {isCredit ? "+" : "-"}{" "}
-                    {formatAmountForCurrency(entry.amount, currency)}
-                  </Text>
+                  <View style={styles.ledgerRowBottom}>
+                    <Text style={styles.ledgerMeta}>{entry.transactionNumber}</Text>
+                    <Text style={styles.ledgerMeta}>
+                      {formatDateTimeLabel(entry.createdAt)}
+                    </Text>
+                  </View>
                 </View>
-                <Text style={styles.ledgerDesc}>
-                  {entry.description || entry.referenceId}
-                </Text>
-                <View style={styles.ledgerRowBottom}>
-                  <Text style={styles.ledgerMeta}>{entry.transactionNumber}</Text>
-                  <Text style={styles.ledgerMeta}>
-                    {formatDateTimeLabel(entry.createdAt)}
+              );
+            })}
+
+            {ledgerPagination.page < ledgerPagination.totalPages ? (
+              <Pressable
+                style={styles.loadMoreBtn}
+                disabled={isLoadingMoreLedger}
+                onPress={() => {
+                  void dispatch(
+                    fetchLedgerTransactionsThunk({
+                      page: ledgerPagination.page + 1,
+                      limit: ledgerPagination.limit || 20,
+                      append: true,
+                    })
+                  );
+                }}
+              >
+                {isLoadingMoreLedger ? (
+                  <ActivityIndicator size="small" color="#2621F3" />
+                ) : (
+                  <Text style={styles.loadMoreBtnText}>
+                    Load More Ledger Entries ({ledgerTransactions.length} / {ledgerPagination.total})
                   </Text>
-                </View>
-              </View>
-            );
-          })
+                )}
+              </Pressable>
+            ) : null}
+          </>
         )}
       </ScrollView>
     </SafeAreaView>
@@ -238,5 +284,20 @@ const styles = StyleSheet.create({
   ledgerMeta: {
     fontSize: 11,
     color: "#9CA3AF",
+  },
+  loadMoreBtn: {
+    marginTop: 8,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#C7D2FE",
+    paddingVertical: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  loadMoreBtnText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#2621F3",
   },
 });

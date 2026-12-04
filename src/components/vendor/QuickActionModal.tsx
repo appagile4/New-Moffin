@@ -1,7 +1,9 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import React from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { getBottomSafePadding } from "@/utils/layout";
 
 interface QuickActionModalProps {
   visible: boolean;
@@ -63,12 +65,13 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
   visible,
   onClose,
 }) => {
+  const insets = useSafeAreaInsets();
   if (!visible) return null;
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { maxHeight: "88%" }]}>
           <View style={styles.header}>
             <View style={styles.headerLeft}>
               <View style={styles.hubBadge}>
@@ -90,7 +93,13 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
             </Pressable>
           </View>
 
-          <View style={styles.list}>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={[
+              styles.list,
+              { paddingBottom: getBottomSafePadding(insets, 40) },
+            ]}
+          >
             {HUB_ITEMS.map((item) => (
               <Pressable
                 key={item.route}
@@ -110,7 +119,7 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
                 <Ionicons name="chevron-forward" size={18} color="#9CA3AF" />
               </Pressable>
             ))}
-          </View>
+          </ScrollView>
         </View>
       </View>
     </Modal>

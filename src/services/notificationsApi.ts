@@ -111,25 +111,52 @@ export const markAllNotificationsReadApi = async (
   });
 };
 
-export const triggerSelfTestNotificationApi = async (
-  token: string,
-  payload?: {
-    title?: string;
-    body?: string;
-    category?: NotificationCategory;
-    screen?: string;
-  }
-): Promise<{
-  notificationId: string;
-  pushDispatched: number;
-  failedCount: number;
-}> => {
+export const getUnreadNotificationCountApi = async (
+  token: string
+): Promise<{ unreadCount: number }> => {
   return wrapNetworkCall(async () => {
-    const res = await fetch(`${getApiBaseUrl()}/notifications/test`, {
-      method: "POST",
-      headers: authJsonHeaders(token),
-      body: JSON.stringify(payload ?? {}),
+    const res = await fetch(`${getApiBaseUrl()}/notifications/unread-count`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+      },
     });
+    return parseApiResponse<{ unreadCount: number }>(res);
+  });
+};
+
+export const getNotificationByIdApi = async (
+  token: string,
+  notificationId: string
+): Promise<{ notification: AppNotificationItem; unreadCount: number }> => {
+  return wrapNetworkCall(async () => {
+    const res = await fetch(
+      `${getApiBaseUrl()}/notifications/${encodeURIComponent(notificationId)}`,
+      {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json",
+        },
+      }
+    );
+    return parseApiResponse(res);
+  });
+};
+
+export const deleteNotificationApi = async (
+  token: string,
+  notificationId: string
+): Promise<{ deleted: boolean; notificationId: string; unreadCount: number }> => {
+  return wrapNetworkCall(async () => {
+    const res = await fetch(
+      `${getApiBaseUrl()}/notifications/${encodeURIComponent(notificationId)}`,
+      {
+        method: "DELETE",
+        headers: authJsonHeaders(token),
+      }
+    );
     return parseApiResponse(res);
   });
 };

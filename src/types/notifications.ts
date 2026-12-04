@@ -2,10 +2,16 @@ export type NotificationCategory =
   | "payment"
   | "admin_response"
   | "withdrawal"
+  | "wallet"
   | "kyc"
   | "account"
   | "tier"
-  | "announcement";
+  | "announcement"
+  | "maintenance"
+  | "promotion"
+  | "system";
+
+export type NotificationPriority = "low" | "default" | "high" | "critical";
 
 export type PushPermissionState =
   | "undetermined"
@@ -18,8 +24,13 @@ export interface MoffinNotificationData {
   category?: NotificationCategory | string;
   type?: string;
   screen?: string | null;
+  priority?: NotificationPriority | string;
+  imageUrl?: string | null;
   notificationId?: string;
+  broadcastId?: string | null;
+  relatedTransactionId?: string | null;
   transactionId?: string;
+  transactionNumber?: string | null;
   externalTransactionId?: string | null;
   topUpRequestId?: string;
   topUpId?: string;
@@ -31,7 +42,16 @@ export interface MoffinNotificationData {
   creditedAmount?: number;
   commissionAmount?: number;
   walletBalance?: number;
+  balanceAfter?: number;
+  availableBalance?: number;
+  withdrawalStatus?: string;
   rejectionReason?: string;
+  failureReason?: string;
+  reason?: string;
+  currentTier?: string;
+  previousTier?: string;
+  silverVAchievementCount?: number;
+  isWithdrawalEligible?: boolean;
   adminMessage?: string | null;
   createdAt?: string;
   [key: string]: unknown;
@@ -43,7 +63,11 @@ export interface AppNotificationItem {
   type: string;
   title: string;
   body: string;
+  priority?: NotificationPriority | string;
+  imageUrl?: string | null;
   screen: string | null;
+  relatedTransactionId?: string | null;
+  broadcastId?: string | null;
   data: MoffinNotificationData;
   isRead: boolean;
   readAt: string | null;

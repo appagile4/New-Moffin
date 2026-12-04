@@ -271,7 +271,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     paddingHorizontal: 22,
     paddingTop: 14,
-    paddingBottom: 36,
+    paddingBottom: 116,
   },
   emailChip: {
     flexDirection: "row",

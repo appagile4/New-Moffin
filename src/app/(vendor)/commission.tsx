@@ -1,4 +1,6 @@
 import { VendorHeaderBar } from "@/components/vendor/VendorHeaderBar";
+import { MetricsAndListSkeleton } from "@/components/vendor/VendorSkeletons";
+import { getBottomSafePadding } from "@/utils/layout";
 import type {
   CommissionFilterType,
   CommissionTimeframe,
@@ -33,7 +35,10 @@ import {
   Text,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 
 const PAGE_SIZE = 10;
 
@@ -77,7 +82,6 @@ export default function VendorCommissionScreen() {
     topUps,
     incomingPayments,
     withdrawals,
-    tierProgress,
     isLoadingDashboard,
     commissionTransactions,
     commissionSummary,
@@ -234,10 +238,7 @@ export default function VendorCommissionScreen() {
     });
   }, [wallet, overviewStats, topUps, incomingPayments, withdrawals]);
 
-  const progressPct = Math.min(
-    100,
-    Math.max(0, tierProgress?.progressPercentage ?? 0),
-  );
+  const insets = useSafeAreaInsets();
 
   const renderCommissionRow = (item: CommissionTransactionItem) => {
     const isEarned = item.kind === "earned";
@@ -317,7 +318,10 @@ export default function VendorCommissionScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: getBottomSafePadding(insets) },
+        ]}
         showsVerticalScrollIndicator={false}
         onScroll={handleScroll}
         scrollEventThrottle={160}
@@ -511,12 +515,7 @@ export default function VendorCommissionScreen() {
         ) : null}
 
         {isLoadingCommission && commissionTransactions.length === 0 ? (
-          <View style={styles.loadingBox}>
-            <ActivityIndicator size="small" color="#2621F3" />
-            <Text style={styles.loadingText}>
-              Loading commission history...
-            </Text>
-          </View>
+          <MetricsAndListSkeleton count={4} />
         ) : commissionTransactions.length === 0 ? (
           <View style={styles.emptyBox}>
             <Ionicons name="receipt-outline" size={26} color="#94A3B8" />
@@ -564,7 +563,12 @@ export default function VendorCommissionScreen() {
         onRequestClose={() => setPickerOpen(false)}
       >
         <View style={styles.sheetBackdrop}>
-          <View style={styles.sheetCard}>
+          <View
+            style={[
+              styles.sheetCard,
+              { paddingBottom: getBottomSafePadding(insets, 48) },
+            ]}
+          >
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
               <Text style={styles.sheetTitle}>Filter by Month & Year</Text>

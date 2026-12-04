@@ -11,7 +11,8 @@ export type VendorRealtimeEventName =
   | "vendor:updated"
   | "tier:updated"
   | "queue:updated"
-  | "notification:new";
+  | "notification:new"
+  | "notification:unread_count";
 
 export type VendorSocketStatus =
   | "disconnected"
@@ -29,6 +30,7 @@ const TRACKED_EVENTS: readonly VendorRealtimeEventName[] = [
   "tier:updated",
   "queue:updated",
   "notification:new",
+  "notification:unread_count",
 ];
 
 type EventSubscriber = (event: string, payload: unknown) => void;

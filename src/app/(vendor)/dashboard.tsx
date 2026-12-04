@@ -2,6 +2,8 @@ import { BalanceHeroCard } from "@/components/vendor/BalanceHeroCard";
 import { QuickActionModal } from "@/components/vendor/QuickActionModal";
 import { TransactionRowCard } from "@/components/vendor/TransactionRowCard";
 import { VendorHeaderBar } from "@/components/vendor/VendorHeaderBar";
+import { DashboardSkeletonView } from "@/components/vendor/VendorSkeletons";
+import { getBottomSafePadding } from "@/utils/layout";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   fetchDashboardBundleThunk,
@@ -28,7 +30,10 @@ import {
   Text,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 
 interface PeriodOption {
   key: OverviewPeriod;
@@ -42,6 +47,7 @@ const PERIOD_OPTIONS: PeriodOption[] = [
 ];
 
 export default function VendorDashboardScreen() {
+  const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.vendorAuth.token);
   const { currency, period } = useAppSelector((state) => state.vendorWallet);
@@ -141,7 +147,10 @@ export default function VendorDashboardScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: getBottomSafePadding(insets) },
+        ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -158,10 +167,14 @@ export default function VendorDashboardScreen() {
           </View>
         ) : null}
 
-        <BalanceHeroCard
-          totalBalanceInr={summary.totalBalanceInr}
-          variant="hero"
-        />
+        {isLoadingDashboard && !wallet ? (
+          <DashboardSkeletonView />
+        ) : (
+          <>
+            <BalanceHeroCard
+              totalBalanceInr={summary.totalBalanceInr}
+              variant="hero"
+            />
 
         <View style={styles.quickActionsRow}>
           <Pressable
@@ -269,6 +282,8 @@ export default function VendorDashboardScreen() {
               transaction={txn}
             />
           ))
+        )}
+          </>
         )}
       </ScrollView>
 

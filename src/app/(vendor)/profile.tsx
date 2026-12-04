@@ -1,4 +1,5 @@
 import { findCountryByIso } from "@/constants/countryCodes";
+import { ProfileSkeletonView } from "@/components/vendor/VendorSkeletons";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   refreshVendorProfileThunk,
@@ -10,13 +11,17 @@ import {
   updateVendorProfileThunk,
 } from "@/store/slices/vendorPortalSlice";
 import { pickProfilePhotoAsset } from "@/utils/imagePickerHelper";
+import { getBottomSafePadding } from "@/utils/layout";
+import { confirmPlatformAction } from "@/utils/platformAlert";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -25,7 +30,10 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 
 const MANAGEMENT_LINKS = [
   {
@@ -79,6 +87,7 @@ const MANAGEMENT_LINKS = [
 ];
 
 export default function VendorProfileScreen() {
+  const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const {
     vendor,
@@ -87,7 +96,7 @@ export default function VendorProfileScreen() {
     isUploadingPhoto,
     error: statusError,
   } = useAppSelector((state) => state.vendorAuth);
-  const { fcfsStatus, tierProgress, isSaving } = useAppSelector(
+  const { fcfsStatus, tierProgress, isSaving, isLoadingDashboard } = useAppSelector(
     (state) => state.vendorPortal
   );
 
@@ -157,10 +166,33 @@ export default function VendorProfileScreen() {
     }
   };
 
-  const handleSignOut = async () => {
-    await dispatch(signOutVendorThunk());
-    router.replace("/(auth)/login_Register/vendorlogin");
+  const handleSignOut = () => {
+    confirmPlatformAction({
+      title: "Sign Out",
+      message: "Sign out of your Mofinn vendor account on this device?",
+      confirmLabel: "Sign Out",
+      destructive: true,
+      onConfirm: async () => {
+        await dispatch(signOutVendorThunk());
+        router.replace("/(auth)/login_Register/vendorlogin");
+      },
+    });
   };
+
+  if (!vendor && isLoadingDashboard) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: getBottomSafePadding(insets) },
+          ]}
+        >
+          <ProfileSkeletonView />
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
   if (!vendor) {
     return (
@@ -219,7 +251,10 @@ export default function VendorProfileScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: getBottomSafePadding(insets) },
+        ]}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
         }
@@ -488,8 +523,11 @@ export default function VendorProfileScreen() {
         animationType="fade"
         onRequestClose={() => setEditOpen(false)}
       >
-        <View style={styles.backdrop}>
-          <View style={styles.modalCard}>
+        <KeyboardAvoidingView
+          style={styles.backdrop}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        >
+          <View style={[styles.modalCard, { maxHeight: "88%" }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Edit Profile</Text>
               <Pressable
@@ -500,80 +538,88 @@ export default function VendorProfileScreen() {
               </Pressable>
             </View>
 
-            <Text style={styles.inputLabel}>First Name</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Enter first name"
-              placeholderTextColor="#94A3B8"
-              value={firstNameInput}
-              onChangeText={setFirstNameInput}
-            />
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{
+                paddingBottom: getBottomSafePadding(insets, 40),
+              }}
+            >
+              <Text style={styles.inputLabel}>First Name</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Enter first name"
+                placeholderTextColor="#94A3B8"
+                value={firstNameInput}
+                onChangeText={setFirstNameInput}
+              />
 
-            <Text style={styles.inputLabel}>Last Name</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Enter last name"
-              placeholderTextColor="#94A3B8"
-              value={lastNameInput}
-              onChangeText={setLastNameInput}
-            />
+              <Text style={styles.inputLabel}>Last Name</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Enter last name"
+                placeholderTextColor="#94A3B8"
+                value={lastNameInput}
+                onChangeText={setLastNameInput}
+              />
 
-            <Text style={styles.inputLabel}>Mobile Number</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Enter mobile number"
-              placeholderTextColor="#94A3B8"
-              keyboardType="phone-pad"
-              value={mobileInput}
-              onChangeText={setMobileInput}
-            />
+              <Text style={styles.inputLabel}>Mobile Number</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Enter mobile number"
+                placeholderTextColor="#94A3B8"
+                keyboardType="phone-pad"
+                value={mobileInput}
+                onChangeText={setMobileInput}
+              />
 
-            <Text style={styles.inputLabel}>WhatsApp Number</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Optional"
-              placeholderTextColor="#94A3B8"
-              keyboardType="phone-pad"
-              value={whatsappInput}
-              onChangeText={setWhatsappInput}
-            />
+              <Text style={styles.inputLabel}>WhatsApp Number</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Optional"
+                placeholderTextColor="#94A3B8"
+                keyboardType="phone-pad"
+                value={whatsappInput}
+                onChangeText={setWhatsappInput}
+              />
 
-            <Text style={styles.inputLabel}>Telegram Username</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Optional"
-              placeholderTextColor="#94A3B8"
-              autoCapitalize="none"
-              value={telegramInput}
-              onChangeText={setTelegramInput}
-            />
+              <Text style={styles.inputLabel}>Telegram Username</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Optional"
+                placeholderTextColor="#94A3B8"
+                autoCapitalize="none"
+                value={telegramInput}
+                onChangeText={setTelegramInput}
+              />
 
-            {editError ? (
-              <Text style={styles.modalErrorText}>{editError}</Text>
-            ) : null}
+              {editError ? (
+                <Text style={styles.modalErrorText}>{editError}</Text>
+              ) : null}
 
-            <View style={styles.modalActions}>
-              <Pressable
-                style={styles.cancelBtn}
-                onPress={() => setEditOpen(false)}
-                disabled={isSaving}
-              >
-                <Text style={styles.cancelBtnText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                style={styles.saveBtn}
-                onPress={handleSaveProfile}
-                disabled={isSaving}
-              >
-                {isSaving ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.saveBtnText}>Save Changes</Text>
-                )}
-              </Pressable>
-            </View>
+              <View style={styles.modalActions}>
+                <Pressable
+                  style={styles.cancelBtn}
+                  onPress={() => setEditOpen(false)}
+                  disabled={isSaving}
+                >
+                  <Text style={styles.cancelBtnText}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  style={styles.saveBtn}
+                  onPress={handleSaveProfile}
+                  disabled={isSaving}
+                >
+                  {isSaving ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.saveBtnText}>Save Changes</Text>
+                  )}
+                </Pressable>
+              </View>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );

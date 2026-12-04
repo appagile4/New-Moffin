@@ -5,10 +5,10 @@ import {
 } from "@reduxjs/toolkit";
 import type { DevicePushToken } from "expo-notifications/build/Tokens.types";
 import {
+  deleteNotificationApi,
   fetchNotificationsApi,
   markAllNotificationsReadApi,
   markNotificationReadApi,
-  triggerSelfTestNotificationApi,
 } from "@/services/notificationsApi";
 import {
   getNotificationPermissionStateAsync,
@@ -25,13 +25,19 @@ export interface NotificationsState {
   items: AppNotificationItem[];
   unreadCount: number;
   activeDevicesCount: number;
+  pagination: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
   permissionState: PushPermissionState;
   canAskAgain: boolean;
   expoPushToken: string | null;
   statusNote: string | null;
   isLoadingInbox: boolean;
+  isLoadingMoreInbox: boolean;
   isRegistering: boolean;
-  isSendingTest: boolean;
   pendingRoute: RealVendorRoute | null;
   error: string | null;
 }
@@ -40,13 +46,14 @@ const initialState: NotificationsState = {
   items: [],
   unreadCount: 0,
   activeDevicesCount: 0,
+  pagination: { total: 0, page: 1, limit: 25, totalPages: 1 },
   permissionState: "undetermined",
   canAskAgain: true,
   expoPushToken: null,
   statusNote: null,
   isLoadingInbox: false,
+  isLoadingMoreInbox: false,
   isRegistering: false,
-  isSendingTest: false,
   pendingRoute: null,
   error: null,
 };
@@ -99,20 +106,27 @@ export const fetchNotificationsInboxThunk = createAsyncThunk(
       token,
       category,
       unreadOnly,
+      page = 1,
+      limit = 25,
+      append = false,
     }: {
       token: string;
       category?: NotificationCategory | "all";
       unreadOnly?: boolean;
+      page?: number;
+      limit?: number;
+      append?: boolean;
     },
     { rejectWithValue }
   ) => {
     try {
-      return await fetchNotificationsApi(token, {
-        page: 1,
-        limit: 40,
+      const data = await fetchNotificationsApi(token, {
+        page,
+        limit,
         category,
         unreadOnly,
       });
+      return { ...data, append };
     } catch (error) {
       return rejectWithValue(
         error instanceof Error ? error.message : "Failed to load notifications."
@@ -152,16 +166,17 @@ export const markAllNotificationsReadThunk = createAsyncThunk(
   }
 );
 
-export const sendSelfTestPushThunk = createAsyncThunk(
-  "notifications/sendSelfTest",
-  async (token: string, { rejectWithValue }) => {
+export const deleteNotificationThunk = createAsyncThunk(
+  "notifications/deleteOne",
+  async (
+    { token, notificationId }: { token: string; notificationId: string },
+    { rejectWithValue }
+  ) => {
     try {
-      return await triggerSelfTestNotificationApi(token);
+      return await deleteNotificationApi(token, notificationId);
     } catch (error) {
       return rejectWithValue(
-        error instanceof Error
-          ? error.message
-          : "Failed sending test notification."
+        error instanceof Error ? error.message : "Failed deleting notification."
       );
     }
   }
@@ -181,7 +196,14 @@ const notificationsSlice = createSlice({
         if (!action.payload.isRead) {
           state.unreadCount += 1;
         }
+        state.pagination.total = Math.max(
+          state.items.length,
+          state.pagination.total + 1
+        );
       }
+    },
+    setUnreadCountFromRealtime: (state, action: PayloadAction<number>) => {
+      state.unreadCount = Math.max(0, action.payload);
     },
     setPendingNotificationRoute: (
       state,
@@ -215,18 +237,31 @@ const notificationsSlice = createSlice({
       .addCase(refreshPermissionStateThunk.fulfilled, (state, action) => {
         state.permissionState = action.payload;
       })
-      .addCase(fetchNotificationsInboxThunk.pending, (state) => {
-        state.isLoadingInbox = true;
+      .addCase(fetchNotificationsInboxThunk.pending, (state, action) => {
+        if (action.meta.arg.append) {
+          state.isLoadingMoreInbox = true;
+        } else {
+          state.isLoadingInbox = true;
+        }
         state.error = null;
       })
       .addCase(fetchNotificationsInboxThunk.fulfilled, (state, action) => {
         state.isLoadingInbox = false;
-        state.items = action.payload.notifications;
+        state.isLoadingMoreInbox = false;
+        state.pagination = action.payload.pagination ?? state.pagination;
         state.unreadCount = action.payload.unreadCount;
         state.activeDevicesCount = action.payload.activeDevicesCount;
+        if (action.payload.append) {
+          const seen = new Set(state.items.map((item) => item.id));
+          const fresh = action.payload.notifications.filter((n) => !seen.has(n.id));
+          state.items = [...state.items, ...fresh];
+        } else {
+          state.items = action.payload.notifications;
+        }
       })
       .addCase(fetchNotificationsInboxThunk.rejected, (state, action) => {
         state.isLoadingInbox = false;
+        state.isLoadingMoreInbox = false;
         state.error =
           (typeof action.payload === "string" && action.payload) ||
           "Failed loading notifications.";
@@ -248,18 +283,15 @@ const notificationsSlice = createSlice({
           readAt: item.readAt ?? nowIso,
         }));
       })
-      .addCase(sendSelfTestPushThunk.pending, (state) => {
-        state.isSendingTest = true;
-        state.error = null;
-      })
-      .addCase(sendSelfTestPushThunk.fulfilled, (state) => {
-        state.isSendingTest = false;
-      })
-      .addCase(sendSelfTestPushThunk.rejected, (state, action) => {
-        state.isSendingTest = false;
-        state.error =
-          (typeof action.payload === "string" && action.payload) ||
-          "Failed sending test notification.";
+      .addCase(deleteNotificationThunk.fulfilled, (state, action) => {
+        state.unreadCount = action.payload.unreadCount;
+        const beforeLen = state.items.length;
+        state.items = state.items.filter(
+          (item) => item.id !== action.payload.notificationId
+        );
+        if (state.items.length < beforeLen) {
+          state.pagination.total = Math.max(0, state.pagination.total - 1);
+        }
       })
       .addMatcher(
         (action) =>
@@ -278,6 +310,7 @@ const notificationsSlice = createSlice({
 
 export const {
   prependRealtimeNotification,
+  setUnreadCountFromRealtime,
   setPendingNotificationRoute,
   clearNotificationError,
 } = notificationsSlice.actions;

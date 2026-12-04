@@ -7,18 +7,23 @@ import {
   Text,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+import { MetricsAndListSkeleton } from "@/components/vendor/VendorSkeletons";
 import { VendorSubScreenHeader } from "@/components/vendor/VendorSubScreenHeader";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { fetchTiersBundleThunk } from "@/store/slices/vendorPortalSlice";
+import { getBottomSafePadding } from "@/utils/layout";
 import { formatDateTimeLabel } from "@/utils/walletMetrics";
 
 export default function VendorTiersScreen() {
+  const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.vendorAuth.token);
-  const { tiers, tierProgress, monthlyHistory, tierMovements } = useAppSelector(
-    (state) => state.vendorPortal
-  );
+  const { tiers, tierProgress, monthlyHistory, tierMovements, isLoadingTiers } =
+    useAppSelector((state) => state.vendorPortal);
 
   const [refreshing, setRefreshing] = useState(false);
   const [section, setSection] = useState<"tiers" | "history" | "movements">(
@@ -45,7 +50,10 @@ export default function VendorTiersScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: getBottomSafePadding(insets) },
+        ]}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
         }
@@ -55,7 +63,11 @@ export default function VendorTiersScreen() {
           subtitle="31 division levels & monthly reset cycle"
         />
 
-        <View style={styles.heroCard}>
+        {isLoadingTiers && tiers.length === 0 ? (
+          <MetricsAndListSkeleton count={5} />
+        ) : (
+          <>
+            <View style={styles.heroCard}>
           <Text style={styles.heroOverline}>
             {tierProgress?.monthLabel || "Current Month"} •{" "}
             {tierProgress?.commissionMode === "MANUAL"
@@ -88,6 +100,32 @@ export default function VendorTiersScreen() {
                 : "Max Tier Reached"}
             </Text>
           </View>
+        </View>
+
+        {/* Lifetime Silver V Withdrawal Eligibility Snapshot */}
+        <View style={styles.silverMilestoneCard}>
+          <View style={styles.itemRowTop}>
+            <Text style={styles.itemTitle}>
+              Withdrawal Unlock Milestone (Silver V)
+            </Text>
+            <Text
+              style={[
+                styles.silverMilestoneBadge,
+                tierProgress?.isWithdrawalEligible
+                  ? { backgroundColor: "#DCFCE7", color: "#15803D" }
+                  : { backgroundColor: "#FEF3C7", color: "#B45309" },
+              ]}
+            >
+              {Math.min(2, tierProgress?.silverVAchievementCount ?? 0)}/2 Lifetime
+            </Text>
+          </View>
+          <Text style={styles.itemMeta}>
+            {tierProgress?.isWithdrawalEligible
+              ? "Your withdrawal eligibility is unlocked. Minimum withdrawal amount is ₹25,000, subject to available wallet balance."
+              : (tierProgress?.silverVAchievementCount ?? 0) === 1
+                ? "Complete one more Silver V Tier achievement to unlock withdrawals."
+                : "Achieve Silver V Tier at least 2 times in any month/year to permanently unlock withdrawals (min ₹25,000)."}
+          </Text>
         </View>
 
         <View style={styles.tabRow}>
@@ -182,6 +220,8 @@ export default function VendorTiersScreen() {
                     </Text>
                   </View>
                 ))}
+          </>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -220,6 +260,22 @@ const styles = StyleSheet.create({
   progressFill: { height: "100%", backgroundColor: "#22D3EE", borderRadius: 999 },
   heroFooter: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
   heroMeta: { fontSize: 11.5, color: "#E0E7FF", fontWeight: "600" },
+  silverMilestoneCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    padding: 13,
+    marginBottom: 12,
+  },
+  silverMilestoneBadge: {
+    fontSize: 11,
+    fontWeight: "800",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    overflow: "hidden",
+  },
   tabRow: {
     flexDirection: "row",
     backgroundColor: "#E5E7EB",

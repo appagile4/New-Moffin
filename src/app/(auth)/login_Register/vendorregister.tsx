@@ -20,7 +20,6 @@ import { Image } from "expo-image";
 import { router } from "expo-router";
 import React, { useState } from "react";
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -29,8 +28,13 @@ import {
   Text,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { pickProfilePhotoAsset } from "@/utils/imagePickerHelper";
+import { getBottomSafePadding } from "@/utils/layout";
+import { showPlatformAlert } from "@/utils/platformAlert";
 
 type PickerTarget = "mobile" | "whatsapp" | null;
 
@@ -46,6 +50,7 @@ export const VendorRegisterView: React.FC<VendorRegisterViewProps> = ({
   onSwitchToLogin,
   onRegisterSuccess,
 }) => {
+  const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const {
     isSubmitting,
@@ -88,7 +93,7 @@ export const VendorRegisterView: React.FC<VendorRegisterViewProps> = ({
     const detected = detectDeviceDefaultCountry();
     setMobileCountry(detected);
     setWhatsappCountry(detected);
-    Alert.alert(
+    showPlatformAlert(
       "Location Detected",
       `Default country code set to ${detected.flag} ${detected.name} (${detected.dialCode}).`
     );
@@ -164,7 +169,10 @@ export const VendorRegisterView: React.FC<VendorRegisterViewProps> = ({
         behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: getBottomSafePadding(insets) },
+          ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -393,7 +401,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 22,
     paddingTop: 10,
-    paddingBottom: 32,
+    paddingBottom: 116,
   },
   fieldBlock: {
     marginBottom: 16,

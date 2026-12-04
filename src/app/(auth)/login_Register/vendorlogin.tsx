@@ -13,7 +13,6 @@ import {
 import { router } from "expo-router";
 import { useState } from "react";
 import {
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -23,10 +22,17 @@ import {
   Text,
   View,
 } from "react-native";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+import { getBottomSafePadding } from "@/utils/layout";
+import { showPlatformAlert } from "@/utils/platformAlert";
 import { VendorRegisterView } from "./vendorregister";
 
 export default function VendorLoginScreen() {
+  const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const {
     isSubmitting,
@@ -90,7 +96,7 @@ export default function VendorLoginScreen() {
   };
 
   const handleForgotPassword = () => {
-    Alert.alert(
+    showPlatformAlert(
       "Password Recovery",
       "Password reset support is handled through Moffin administrator verification."
     );
@@ -134,7 +140,10 @@ export default function VendorLoginScreen() {
         behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: getBottomSafePadding(insets) },
+          ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >

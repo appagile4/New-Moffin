@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { isRunningInExpoGo } from "expo";
 import Constants from "expo-constants";
 import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
@@ -24,89 +25,120 @@ const STORAGE_PUSH_TOKEN_KEY = "@moffin_expo_push_token";
 const STORAGE_REGISTERED_SIG_KEY = "@moffin_expo_push_registered_sig";
 const STORAGE_PROMPTED_KEY = "@moffin_push_permission_prompted";
 
+export const isAndroidExpoGoRuntime = (): boolean => {
+  try {
+    return Platform.OS === "android" && isRunningInExpoGo();
+  } catch {
+    return false;
+  }
+};
+
 // Foreground presentation behavior: show banner, show in tray list, play sound, update badge
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-  }),
-});
+try {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: true,
+    }),
+  });
+} catch {
+  // Ignore handler setup errors on unsupported runtimes
+}
 
 let channelsConfigured = false;
+let channelSetupPromise: Promise<void> | null = null;
 
 export const setupAndroidNotificationChannelsAsync = async (): Promise<void> => {
-  if (Platform.OS !== "android" || channelsConfigured) return;
+  if (
+    Platform.OS !== "android" ||
+    channelsConfigured ||
+    isAndroidExpoGoRuntime()
+  ) {
+    return;
+  }
+  if (channelSetupPromise) {
+    return channelSetupPromise;
+  }
 
-  await Promise.all([
-    Notifications.setNotificationChannelAsync("default", {
-      name: "General Alerts",
-      description: "Default Mofinn alerts",
-      importance: AndroidImportance.HIGH,
-      vibrationPattern: [0, 250, 250, 250],
-      lightColor: "#2621F3",
-      sound: "default",
-      lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
-      showBadge: true,
-    }),
-    Notifications.setNotificationChannelAsync("payments", {
-      name: "Payments & Wallet Credits",
-      description: "Incoming client payment alerts and wallet credits",
-      importance: AndroidImportance.MAX,
-      vibrationPattern: [0, 300, 150, 300],
-      lightColor: "#16A34A",
-      sound: "default",
-      enableLights: true,
-      enableVibrate: true,
-      lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
-      showBadge: true,
-    }),
-    Notifications.setNotificationChannelAsync("admin_updates", {
-      name: "Admin Responses & Approvals",
-      description: "Admin responses on top-ups, rejections, and compliance",
-      importance: AndroidImportance.MAX,
-      vibrationPattern: [0, 250, 200, 250],
-      lightColor: "#2621F3",
-      sound: "default",
-      enableLights: true,
-      enableVibrate: true,
-      lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
-      showBadge: true,
-    }),
-    Notifications.setNotificationChannelAsync("withdrawals", {
-      name: "Commission Withdrawals",
-      description: "Payout sent notices and settlement updates",
-      importance: AndroidImportance.MAX,
-      vibrationPattern: [0, 250, 200, 250],
-      lightColor: "#7E22CE",
-      sound: "default",
-      enableLights: true,
-      enableVibrate: true,
-      lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
-      showBadge: true,
-    }),
-    Notifications.setNotificationChannelAsync("account_kyc", {
-      name: "KYC, Account & Tiers",
-      description: "Account verification, documents, and tier promotions",
-      importance: AndroidImportance.HIGH,
-      vibrationPattern: [0, 200, 150, 200],
-      lightColor: "#0F766E",
-      sound: "default",
-      lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
-      showBadge: true,
-    }),
-    Notifications.setNotificationChannelAsync("announcements", {
-      name: "Platform Announcements",
-      description: "System announcements and general updates",
-      importance: AndroidImportance.DEFAULT,
-      sound: "default",
-      lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
-      showBadge: true,
-    }),
-  ]);
+  channelSetupPromise = (async () => {
+    try {
+      await Promise.allSettled([
+        Notifications.setNotificationChannelAsync("default", {
+          name: "General Alerts",
+          description: "Default Mofinn alerts",
+          importance: AndroidImportance.HIGH,
+          vibrationPattern: [0, 250, 250, 250],
+          lightColor: "#2621F3",
+          sound: "default",
+          lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+          showBadge: true,
+        }),
+        Notifications.setNotificationChannelAsync("payments", {
+          name: "Payments & Wallet Credits",
+          description: "Incoming client payment alerts and wallet credits",
+          importance: AndroidImportance.MAX,
+          vibrationPattern: [0, 300, 150, 300],
+          lightColor: "#16A34A",
+          sound: "default",
+          enableLights: true,
+          enableVibrate: true,
+          lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+          showBadge: true,
+        }),
+        Notifications.setNotificationChannelAsync("admin_updates", {
+          name: "Admin Responses & Approvals",
+          description: "Admin responses on top-ups, rejections, and compliance",
+          importance: AndroidImportance.MAX,
+          vibrationPattern: [0, 250, 200, 250],
+          lightColor: "#2621F3",
+          sound: "default",
+          enableLights: true,
+          enableVibrate: true,
+          lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+          showBadge: true,
+        }),
+        Notifications.setNotificationChannelAsync("withdrawals", {
+          name: "Commission Withdrawals",
+          description: "Payout sent notices and settlement updates",
+          importance: AndroidImportance.MAX,
+          vibrationPattern: [0, 250, 200, 250],
+          lightColor: "#7E22CE",
+          sound: "default",
+          enableLights: true,
+          enableVibrate: true,
+          lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+          showBadge: true,
+        }),
+        Notifications.setNotificationChannelAsync("account_kyc", {
+          name: "KYC, Account & Tiers",
+          description: "Account verification, documents, and tier promotions",
+          importance: AndroidImportance.HIGH,
+          vibrationPattern: [0, 200, 150, 200],
+          lightColor: "#0F766E",
+          sound: "default",
+          lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+          showBadge: true,
+        }),
+        Notifications.setNotificationChannelAsync("announcements", {
+          name: "Platform Announcements",
+          description: "System announcements and general updates",
+          importance: AndroidImportance.DEFAULT,
+          sound: "default",
+          lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+          showBadge: true,
+        }),
+      ]);
+      channelsConfigured = true;
+    } catch {
+      // Safe fallback on restricted Android runtimes
+    } finally {
+      channelSetupPromise = null;
+    }
+  })();
 
-  channelsConfigured = true;
+  return channelSetupPromise;
 };
 
 const mapPermissionStatus = (
@@ -253,6 +285,17 @@ export const acquireExpoPushTokenAsync = async ({
       permissionState: "unavailable",
       canAskAgain: false,
       reason: "Remote Expo Push tokens require iOS or Android native builds.",
+    };
+  }
+
+  if (isAndroidExpoGoRuntime()) {
+    const state = await getNotificationPermissionStateAsync();
+    return {
+      token: null,
+      permissionState: state,
+      canAskAgain: false,
+      reason:
+        "Remote Android push notifications require a development build (APK/AAB) on Expo SDK 53+. In-app realtime alerts remain active.",
     };
   }
 
@@ -453,7 +496,8 @@ export const resolveNotificationRoute = (
   if (
     type.includes("topup") ||
     category === "admin_response" ||
-    Boolean(data?.topUpRequestId)
+    Boolean(data?.topUpRequestId) ||
+    Boolean(data?.topUpId)
   ) {
     return "/Screens/vendor/topups";
   }
@@ -467,21 +511,40 @@ export const resolveNotificationRoute = (
   if (type.includes("commission")) {
     return "/(vendor)/commission";
   }
+  if (type.includes("bank")) {
+    return "/Screens/vendor/bank-accounts";
+  }
+  if (type.includes("payment_method") || type.includes("wallet_method")) {
+    return "/Screens/vendor/wallets";
+  }
   if (
+    category === "wallet" ||
+    type.includes("wallet_credit") ||
+    type.includes("wallet_debit") ||
     type.includes("payment") ||
     category === "payment" ||
-    Boolean(data?.transactionId)
+    Boolean(data?.transactionId) ||
+    Boolean(data?.relatedTransactionId)
   ) {
     return "/(vendor)/statement";
   }
   if (type.includes("document") || Boolean(data?.documentId)) {
     return "/Screens/vendor/documents";
   }
-  if (type.includes("tier") || category === "tier") {
+  if (type.includes("tier") || type.includes("silver") || category === "tier") {
     return "/Screens/vendor/tiers";
   }
   if (category === "kyc" || category === "account") {
     return "/(vendor)/profile";
+  }
+  if (
+    category === "announcement" ||
+    category === "maintenance" ||
+    category === "promotion" ||
+    category === "system" ||
+    Boolean(data?.broadcastId)
+  ) {
+    return "/(vendor)/dashboard";
   }
 
   return "/(vendor)/dashboard";

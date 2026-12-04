@@ -3,8 +3,9 @@ import { Image } from "expo-image";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -13,7 +14,11 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+import { CardListSkeleton } from "@/components/vendor/VendorSkeletons";
 import { VendorSubScreenHeader } from "@/components/vendor/VendorSubScreenHeader";
 import type { ProfilePhotoAsset } from "@/services/vendorAuthApi";
 import type { VendorPaymentWallet } from "@/services/vendorPortalApi";
@@ -26,11 +31,16 @@ import {
   updateWalletThunk,
 } from "@/store/slices/vendorPortalSlice";
 import { pickProfilePhotoAsset } from "@/utils/imagePickerHelper";
+import { getBottomSafePadding } from "@/utils/layout";
+import { confirmPlatformAction } from "@/utils/platformAlert";
 
 export default function VendorWalletsScreen() {
+  const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.vendorAuth.token);
-  const { wallets, isSaving } = useAppSelector((state) => state.vendorPortal);
+  const { wallets, isSaving, isLoadingWallets } = useAppSelector(
+    (state) => state.vendorPortal
+  );
 
   const [refreshing, setRefreshing] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -119,22 +129,24 @@ export default function VendorWalletsScreen() {
   };
 
   const handleDelete = (w: VendorPaymentWallet) => {
-    Alert.alert("Delete Wallet", `Remove ${w.walletName} (${w.walletId})?`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          void dispatch(deleteWalletThunk(w.id));
-        },
+    confirmPlatformAction({
+      title: "Delete Wallet",
+      message: `Remove ${w.walletName} (${w.walletId})?`,
+      confirmLabel: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void dispatch(deleteWalletThunk(w.id));
       },
-    ]);
+    });
   };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: getBottomSafePadding(insets) },
+        ]}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
         }
@@ -150,7 +162,9 @@ export default function VendorWalletsScreen() {
           }
         />
 
-        {wallets.length === 0 ? (
+        {isLoadingWallets && wallets.length === 0 ? (
+          <CardListSkeleton count={3} />
+        ) : wallets.length === 0 ? (
           <View style={styles.emptyBox}>
             <Text style={styles.emptyText}>
               No UPI / payment wallets added yet. Tap Add to create one.
@@ -221,71 +235,82 @@ export default function VendorWalletsScreen() {
         animationType="fade"
         onRequestClose={() => setModalOpen(false)}
       >
-        <View style={styles.backdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {editing ? "Edit Payment Wallet" : "Add Payment Wallet"}
-              </Text>
-              <Pressable onPress={() => setModalOpen(false)}>
-                <Ionicons name="close" size={22} color="#6B7280" />
-              </Pressable>
-            </View>
-
-            <TextInput
-              style={styles.input}
-              placeholder="Wallet Name (e.g. PhonePe / GPay / Paytm)"
-              placeholderTextColor="#9CA3AF"
-              value={walletName}
-              onChangeText={setWalletName}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="UPI ID / Wallet Address (e.g. name@ybl)"
-              placeholderTextColor="#9CA3AF"
-              autoCapitalize="none"
-              value={walletIdInput}
-              onChangeText={setWalletIdInput}
-            />
-
-            <Pressable style={styles.qrPickBtn} onPress={handlePickQr}>
-              <Ionicons name="image-outline" size={18} color="#2621F3" />
-              <Text style={styles.qrPickText}>
-                {qrAsset
-                  ? `QR Selected: ${qrAsset.fileName || "Ready to upload"}`
-                  : "Upload QR Code Image (Optional)"}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              style={styles.checkRow}
-              onPress={() => setIsDefault(!isDefault)}
+        <KeyboardAvoidingView
+          style={styles.backdrop}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        >
+          <View style={[styles.modalCard, { maxHeight: "88%" }]}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{
+                paddingBottom: getBottomSafePadding(insets, 36),
+              }}
             >
-              <Ionicons
-                name={isDefault ? "checkbox" : "square-outline"}
-                size={20}
-                color="#2621F3"
-              />
-              <Text style={styles.checkLabel}>Set as default wallet</Text>
-            </Pressable>
-
-            {formError ? <Text style={styles.errorText}>{formError}</Text> : null}
-
-            <Pressable
-              style={styles.saveBtn}
-              onPress={handleSave}
-              disabled={isSaving}
-            >
-              {isSaving ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Text style={styles.saveBtnText}>
-                  {editing ? "Update Wallet" : "Save Wallet"}
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>
+                  {editing ? "Edit Payment Wallet" : "Add Payment Wallet"}
                 </Text>
-              )}
-            </Pressable>
+                <Pressable onPress={() => setModalOpen(false)}>
+                  <Ionicons name="close" size={22} color="#6B7280" />
+                </Pressable>
+              </View>
+
+              <TextInput
+                style={styles.input}
+                placeholder="Wallet Name (e.g. PhonePe / GPay / Paytm)"
+                placeholderTextColor="#9CA3AF"
+                value={walletName}
+                onChangeText={setWalletName}
+              />
+              <TextInput
+                style={styles.input}
+                placeholder="UPI ID / Wallet Address (e.g. name@ybl)"
+                placeholderTextColor="#9CA3AF"
+                autoCapitalize="none"
+                value={walletIdInput}
+                onChangeText={setWalletIdInput}
+              />
+
+              <Pressable style={styles.qrPickBtn} onPress={handlePickQr}>
+                <Ionicons name="image-outline" size={18} color="#2621F3" />
+                <Text style={styles.qrPickText}>
+                  {qrAsset
+                    ? `QR Selected: ${qrAsset.fileName || "Ready to upload"}`
+                    : "Upload QR Code Image (Optional)"}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={styles.checkRow}
+                onPress={() => setIsDefault(!isDefault)}
+              >
+                <Ionicons
+                  name={isDefault ? "checkbox" : "square-outline"}
+                  size={20}
+                  color="#2621F3"
+                />
+                <Text style={styles.checkLabel}>Set as default wallet</Text>
+              </Pressable>
+
+              {formError ? <Text style={styles.errorText}>{formError}</Text> : null}
+
+              <Pressable
+                style={styles.saveBtn}
+                onPress={handleSave}
+                disabled={isSaving}
+              >
+                {isSaving ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.saveBtnText}>
+                    {editing ? "Update Wallet" : "Save Wallet"}
+                  </Text>
+                )}
+              </Pressable>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );

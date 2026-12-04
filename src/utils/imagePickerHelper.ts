@@ -1,6 +1,7 @@
 import * as ImagePicker from "expo-image-picker";
-import { Alert, Platform } from "react-native";
+import { Platform } from "react-native";
 import type { ProfilePhotoAsset } from "@/services/vendorAuthApi";
+import { showPlatformAlert } from "@/utils/platformAlert";
 
 const EXTENSION_TO_MIME: Record<string, string> = {
   jpg: "image/jpeg",
@@ -73,7 +74,7 @@ export const pickProfilePhotoAsset = async (
   const allowsEditing = options.allowsEditing ?? true;
   const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!permission.granted) {
-    Alert.alert(
+    showPlatformAlert(
       "Permission Required",
       "Please grant photo library access to choose an image."
     );

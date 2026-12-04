@@ -2,8 +2,9 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -12,7 +13,11 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+import { CardListSkeleton } from "@/components/vendor/VendorSkeletons";
 import { VendorSubScreenHeader } from "@/components/vendor/VendorSubScreenHeader";
 import type { VendorBankAccount } from "@/services/vendorPortalApi";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
@@ -23,11 +28,14 @@ import {
   setDefaultBankAccountThunk,
   updateBankAccountThunk,
 } from "@/store/slices/vendorPortalSlice";
+import { getBottomSafePadding } from "@/utils/layout";
+import { confirmPlatformAction } from "@/utils/platformAlert";
 
 export default function VendorBankAccountsScreen() {
+  const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.vendorAuth.token);
-  const { bankAccounts, isSaving } = useAppSelector(
+  const { bankAccounts, isSaving, isLoadingBankAccounts } = useAppSelector(
     (state) => state.vendorPortal
   );
 
@@ -127,26 +135,24 @@ export default function VendorBankAccountsScreen() {
   };
 
   const handleDelete = (acc: VendorBankAccount) => {
-    Alert.alert(
-      "Delete Bank Account",
-      `Remove ${acc.bankName} (${acc.accountNumber})?`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: () => {
-            void dispatch(deleteBankAccountThunk(acc.id));
-          },
-        },
-      ]
-    );
+    confirmPlatformAction({
+      title: "Delete Bank Account",
+      message: `Remove ${acc.bankName} (${acc.accountNumber})?`,
+      confirmLabel: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void dispatch(deleteBankAccountThunk(acc.id));
+      },
+    });
   };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: getBottomSafePadding(insets) },
+        ]}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
         }
@@ -162,7 +168,9 @@ export default function VendorBankAccountsScreen() {
           }
         />
 
-        {bankAccounts.length === 0 ? (
+        {isLoadingBankAccounts && bankAccounts.length === 0 ? (
+          <CardListSkeleton count={3} />
+        ) : bankAccounts.length === 0 ? (
           <View style={styles.emptyBox}>
             <Text style={styles.emptyText}>
               No bank accounts added yet. Tap Add to register one.
@@ -224,83 +232,94 @@ export default function VendorBankAccountsScreen() {
         animationType="fade"
         onRequestClose={() => setModalOpen(false)}
       >
-        <View style={styles.backdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {editing ? "Edit Bank Account" : "Add Bank Account"}
-              </Text>
-              <Pressable onPress={() => setModalOpen(false)}>
-                <Ionicons name="close" size={22} color="#6B7280" />
-              </Pressable>
-            </View>
-
-            <TextInput
-              style={styles.input}
-              placeholder="Bank Name (e.g. HDFC Bank)"
-              placeholderTextColor="#9CA3AF"
-              value={bankName}
-              onChangeText={setBankName}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Account Number"
-              placeholderTextColor="#9CA3AF"
-              value={accountNumber}
-              onChangeText={setAccountNumber}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="IFSC / Routing Code"
-              placeholderTextColor="#9CA3AF"
-              autoCapitalize="characters"
-              value={ifscCode}
-              onChangeText={setIfscCode}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Account Holder Name"
-              placeholderTextColor="#9CA3AF"
-              value={accountHolderName}
-              onChangeText={setAccountHolderName}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Branch Name"
-              placeholderTextColor="#9CA3AF"
-              value={branchName}
-              onChangeText={setBranchName}
-            />
-
-            <Pressable
-              style={styles.checkRow}
-              onPress={() => setIsDefault(!isDefault)}
+        <KeyboardAvoidingView
+          style={styles.backdrop}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        >
+          <View style={[styles.modalCard, { maxHeight: "88%" }]}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{
+                paddingBottom: getBottomSafePadding(insets, 36),
+              }}
             >
-              <Ionicons
-                name={isDefault ? "checkbox" : "square-outline"}
-                size={20}
-                color="#2621F3"
-              />
-              <Text style={styles.checkLabel}>Set as default bank account</Text>
-            </Pressable>
-
-            {formError ? <Text style={styles.errorText}>{formError}</Text> : null}
-
-            <Pressable
-              style={styles.saveBtn}
-              onPress={handleSave}
-              disabled={isSaving}
-            >
-              {isSaving ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Text style={styles.saveBtnText}>
-                  {editing ? "Update Bank Account" : "Save Bank Account"}
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>
+                  {editing ? "Edit Bank Account" : "Add Bank Account"}
                 </Text>
-              )}
-            </Pressable>
+                <Pressable onPress={() => setModalOpen(false)}>
+                  <Ionicons name="close" size={22} color="#6B7280" />
+                </Pressable>
+              </View>
+
+              <TextInput
+                style={styles.input}
+                placeholder="Bank Name (e.g. HDFC Bank)"
+                placeholderTextColor="#9CA3AF"
+                value={bankName}
+                onChangeText={setBankName}
+              />
+              <TextInput
+                style={styles.input}
+                placeholder="Account Number"
+                placeholderTextColor="#9CA3AF"
+                value={accountNumber}
+                onChangeText={setAccountNumber}
+              />
+              <TextInput
+                style={styles.input}
+                placeholder="IFSC / Routing Code"
+                placeholderTextColor="#9CA3AF"
+                autoCapitalize="characters"
+                value={ifscCode}
+                onChangeText={setIfscCode}
+              />
+              <TextInput
+                style={styles.input}
+                placeholder="Account Holder Name"
+                placeholderTextColor="#9CA3AF"
+                value={accountHolderName}
+                onChangeText={setAccountHolderName}
+              />
+              <TextInput
+                style={styles.input}
+                placeholder="Branch Name"
+                placeholderTextColor="#9CA3AF"
+                value={branchName}
+                onChangeText={setBranchName}
+              />
+
+              <Pressable
+                style={styles.checkRow}
+                onPress={() => setIsDefault(!isDefault)}
+              >
+                <Ionicons
+                  name={isDefault ? "checkbox" : "square-outline"}
+                  size={20}
+                  color="#2621F3"
+                />
+                <Text style={styles.checkLabel}>Set as default bank account</Text>
+              </Pressable>
+
+              {formError ? <Text style={styles.errorText}>{formError}</Text> : null}
+
+              <Pressable
+                style={styles.saveBtn}
+                onPress={handleSave}
+                disabled={isSaving}
+              >
+                {isSaving ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.saveBtnText}>
+                    {editing ? "Update Bank Account" : "Save Bank Account"}
+                  </Text>
+                )}
+              </Pressable>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
