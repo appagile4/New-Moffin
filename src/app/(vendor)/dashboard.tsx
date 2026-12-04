@@ -3,7 +3,6 @@ import { QuickActionModal } from "@/components/vendor/QuickActionModal";
 import { TransactionRowCard } from "@/components/vendor/TransactionRowCard";
 import { VendorHeaderBar } from "@/components/vendor/VendorHeaderBar";
 import { DashboardSkeletonView } from "@/components/vendor/VendorSkeletons";
-import { getBottomSafePadding } from "@/utils/layout";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   fetchDashboardBundleThunk,
@@ -15,6 +14,7 @@ import {
   setOverviewPeriod,
   toApiTimeframe,
 } from "@/store/slices/vendorWalletSlice";
+import { getBottomSafePadding } from "@/utils/layout";
 import {
   buildUnifiedVendorTransactions,
   computeWalletSummaryFromBackend,
@@ -176,113 +176,121 @@ export default function VendorDashboardScreen() {
               variant="hero"
             />
 
-        <View style={styles.quickActionsRow}>
-          <Pressable
-            style={styles.quickActionCard}
-            onPress={() => router.push("/Screens/vendor/topups")}
-          >
-            <View style={[styles.quickIconBox, { backgroundColor: "#15803D" }]}>
-              <Feather name="arrow-up" size={21} color="#FFFFFF" />
-            </View>
-            <Text style={styles.quickActionLabel}>Top-up</Text>
-          </Pressable>
-
-          <Pressable
-            style={styles.quickActionCard}
-            onPress={() => router.navigate("/(vendor)/statement")}
-          >
-            <View style={[styles.quickIconBox, { backgroundColor: "#1D4ED8" }]}>
-              <Feather name="arrow-down" size={21} color="#FFFFFF" />
-            </View>
-            <Text style={styles.quickActionLabel}>Deposit</Text>
-          </Pressable>
-
-          <Pressable
-            style={styles.quickActionCard}
-            onPress={() => router.push("/Screens/vendor/withdrawals")}
-          >
-            <View style={[styles.quickIconBox, { backgroundColor: "#7E22CE" }]}>
-              <Feather name="arrow-up-right" size={21} color="#FFFFFF" />
-            </View>
-            <Text style={styles.quickActionLabel}>withdraw</Text>
-          </Pressable>
-
-          <Pressable
-            style={styles.quickActionCard}
-            onPress={() => setShowHubModal(true)}
-          >
-            <View style={[styles.quickIconBox, { backgroundColor: "#EA580C" }]}>
-              <Ionicons name="swap-horizontal" size={21} color="#FFFFFF" />
-            </View>
-            <Text style={styles.quickActionLabel}>Transfer</Text>
-          </Pressable>
-        </View>
-
-        <View style={styles.sectionHeader}>
-          <View style={styles.sectionTitleRow}>
-            <Ionicons name="aperture-outline" size={17} color="#111827" />
-            <Text style={styles.sectionTitleText}>Live Overview</Text>
-          </View>
-
-          <Pressable style={styles.periodPill} onPress={handleCyclePeriod}>
-            <Text style={styles.periodText}>{currentPeriodLabel}</Text>
-            <Ionicons name="chevron-down" size={14} color="#374151" />
-          </Pressable>
-        </View>
-
-        <View style={styles.overviewGrid}>
-          {overviewMetrics.map((metric) => (
-            <View key={metric.key} style={styles.metricCard}>
-              <View style={styles.metricHeader}>
+            <View style={styles.quickActionsRow}>
+              <Pressable
+                style={styles.quickActionCard}
+                onPress={() => router.push("/Screens/vendor/topups")}
+              >
                 <View
-                  style={[
-                    styles.metricMiniBadge,
-                    { backgroundColor: metric.badgeBg },
-                  ]}
+                  style={[styles.quickIconBox, { backgroundColor: "#15803D" }]}
                 >
-                  {metric.icon}
+                  <Feather name="arrow-up" size={21} color="#FFFFFF" />
                 </View>
-                <Text style={styles.metricLabel} numberOfLines={1}>
-                  {metric.label}
+                <Text style={styles.quickActionLabel}>Top-up</Text>
+              </Pressable>
+
+              <Pressable
+                style={styles.quickActionCard}
+                onPress={() => router.navigate("/(vendor)/statement")}
+              >
+                <View
+                  style={[styles.quickIconBox, { backgroundColor: "#1D4ED8" }]}
+                >
+                  <Feather name="arrow-down" size={21} color="#FFFFFF" />
+                </View>
+                <Text style={styles.quickActionLabel}>Deposit</Text>
+              </Pressable>
+
+              <Pressable
+                style={styles.quickActionCard}
+                onPress={() => router.push("/Screens/vendor/withdrawals")}
+              >
+                <View
+                  style={[styles.quickIconBox, { backgroundColor: "#7E22CE" }]}
+                >
+                  <Feather name="arrow-up-right" size={21} color="#FFFFFF" />
+                </View>
+                <Text style={styles.quickActionLabel}>withdraw</Text>
+              </Pressable>
+
+              <Pressable
+                style={styles.quickActionCard}
+                onPress={() => setShowHubModal(true)}
+              >
+                <View
+                  style={[styles.quickIconBox, { backgroundColor: "#EA580C" }]}
+                >
+                  <Ionicons name="swap-horizontal" size={21} color="#FFFFFF" />
+                </View>
+                <Text style={styles.quickActionLabel}>Transfer</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.sectionHeader}>
+              <View style={styles.sectionTitleRow}>
+                <Ionicons name="aperture-outline" size={17} color="#111827" />
+                <Text style={styles.sectionTitleText}>Live Overview</Text>
+              </View>
+
+              <Pressable style={styles.periodPill} onPress={handleCyclePeriod}>
+                <Text style={styles.periodText}>{currentPeriodLabel}</Text>
+                <Ionicons name="chevron-down" size={14} color="#374151" />
+              </Pressable>
+            </View>
+
+            <View style={styles.overviewGrid}>
+              {overviewMetrics.map((metric) => (
+                <View key={metric.key} style={styles.metricCard}>
+                  <View style={styles.metricHeader}>
+                    <View
+                      style={[
+                        styles.metricMiniBadge,
+                        { backgroundColor: metric.badgeBg },
+                      ]}
+                    >
+                      {metric.icon}
+                    </View>
+                    <Text style={styles.metricLabel} numberOfLines={1}>
+                      {metric.label}
+                    </Text>
+                  </View>
+                  <Text style={styles.metricValue}>
+                    {formatAmountForCurrency(metric.amountInr, currency)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+
+            <View style={styles.sectionHeader}>
+              <View style={styles.sectionTitleRow}>
+                <Ionicons name="time-outline" size={17} color="#111827" />
+                <Text style={styles.sectionTitleText}>Recent Transactions</Text>
+              </View>
+
+              <Pressable
+                onPress={() => router.navigate("/(vendor)/statement")}
+                hitSlop={8}
+              >
+                <Text style={styles.viewAllText}>View All</Text>
+              </Pressable>
+            </View>
+
+            {recentTransactions.length === 0 ? (
+              <View style={styles.emptyBox}>
+                <Text style={styles.emptyText}>
+                  {isLoadingDashboard
+                    ? "Syncing transactions from backend..."
+                    : "No recent transactions yet. Tap Top-up to start."}
                 </Text>
               </View>
-              <Text style={styles.metricValue}>
-                {formatAmountForCurrency(metric.amountInr, currency)}
-              </Text>
-            </View>
-          ))}
-        </View>
-
-        <View style={styles.sectionHeader}>
-          <View style={styles.sectionTitleRow}>
-            <Ionicons name="time-outline" size={17} color="#111827" />
-            <Text style={styles.sectionTitleText}>Recent Transactions</Text>
-          </View>
-
-          <Pressable
-            onPress={() => router.navigate("/(vendor)/statement")}
-            hitSlop={8}
-          >
-            <Text style={styles.viewAllText}>View All</Text>
-          </Pressable>
-        </View>
-
-        {recentTransactions.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyText}>
-              {isLoadingDashboard
-                ? "Syncing transactions from backend..."
-                : "No recent transactions yet. Tap Top-up to start."}
-            </Text>
-          </View>
-        ) : (
-          recentTransactions.map((txn) => (
-            <TransactionRowCard
-              key={`${txn.sourceKind}-${txn.id}`}
-              transaction={txn}
-            />
-          ))
-        )}
+            ) : (
+              recentTransactions.map((txn) => (
+                <TransactionRowCard
+                  key={`${txn.sourceKind}-${txn.id}`}
+                  transaction={txn}
+                />
+              ))
+            )}
           </>
         )}
       </ScrollView>
@@ -326,17 +334,17 @@ const styles = StyleSheet.create({
   quickActionCard: {
     flex: 1,
     // backgroundColor: "#FFFFFF",
-    borderRadius: 14,
+    // borderRadius: 14,
     paddingVertical: 12,
     paddingHorizontal: 6,
     alignItems: "center",
     // borderWidth: 1,
     // borderColor: "#F1F5F9",
     gap: 8,
-    shadowColor: "#0F172A",
-    shadowOpacity: 0.03,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
+    // shadowColor: "#0F172A",
+    // shadowOpacity: 0.03,
+    // shadowRadius: 6,
+    // shadowOffset: { width: 0, height: 2 },
     elevation: 1,
   },
   quickIconBox: {
