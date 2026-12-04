@@ -29,7 +29,11 @@ import { KpiGridSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ToastBanner } from "@/components/ui/ToastBanner";
 import { useAdminRealtimeRefresh } from "@/hooks/useAdminRealtimeRefresh";
-import { apiRequest, formatDateTime } from "@/lib/apiClient";
+import {
+  apiRequest,
+  ensureAdminAccessToken,
+  formatDateTime,
+} from "@/lib/apiClient";
 import { downloadInquiriesPdf } from "@/lib/inquiryPdf";
 import { getPublicAppDownloadUrl } from "@/lib/publicWebsiteApi";
 import type {
@@ -42,6 +46,9 @@ import type {
 } from "@/types/website";
 
 type WebsiteTab = "inquiries" | "social" | "bloggers" | "reviews";
+
+const MAX_APP_BUILD_BYTES = 250 * 1024 * 1024;
+const APP_BUILD_CHUNK_BYTES = 4 * 1024 * 1024;
 
 const INQUIRY_STATUS_OPTIONS: InquiryStatus[] = [
   "new",
@@ -87,6 +94,11 @@ export default function HandleWebsitePage() {
   const [appBuildVersion, setAppBuildVersion] = useState("");
   const [appBuildNotes, setAppBuildNotes] = useState("");
   const [uploadingAppBuild, setUploadingAppBuild] = useState(false);
+  const [appBuildUploadProgress, setAppBuildUploadProgress] = useState<{
+    percent: number;
+    uploadedChunks: number;
+    totalChunks: number;
+  } | null>(null);
   const [appBuildInputKey, setAppBuildInputKey] = useState(0);
 
   // Create Blogger Form
@@ -339,24 +351,103 @@ export default function HandleWebsitePage() {
       return;
     }
 
+    if (appBuildFile.size <= 0) {
+      setToast({
+        tone: "error",
+        message: "Selected app build file is empty.",
+      });
+      return;
+    }
+
+    if (appBuildFile.size > MAX_APP_BUILD_BYTES) {
+      setToast({
+        tone: "error",
+        message: "App build file exceeds the 250 MB maximum upload limit.",
+      });
+      return;
+    }
+
     setUploadingAppBuild(true);
+    let activeUploadId: string | null = null;
     try {
-      const formData = new FormData();
-      formData.append("appBuild", appBuildFile);
-      if (appBuildVersion.trim()) {
-        formData.append("version", appBuildVersion.trim());
-      }
-      if (appBuildNotes.trim()) {
-        formData.append("notes", appBuildNotes.trim());
+      await ensureAdminAccessToken();
+
+      const requestedChunkSize = APP_BUILD_CHUNK_BYTES;
+      const requestedTotalChunks = Math.max(
+        1,
+        Math.ceil(appBuildFile.size / requestedChunkSize)
+      );
+
+      setAppBuildUploadProgress({
+        percent: 0,
+        uploadedChunks: 0,
+        totalChunks: requestedTotalChunks,
+      });
+
+      const initRes = await apiRequest<{
+        uploadId: string;
+        chunkSize: number;
+        totalChunks: number;
+      }>("/admin/website/app-build/init", {
+        method: "POST",
+        body: {
+          fileName: appBuildFile.name,
+          fileSize: appBuildFile.size,
+          chunkSize: requestedChunkSize,
+          totalChunks: requestedTotalChunks,
+          version: appBuildVersion.trim() || undefined,
+          notes: appBuildNotes.trim() || undefined,
+        },
+      });
+
+      activeUploadId = initRes.uploadId;
+      const chunkSize = initRes.chunkSize || requestedChunkSize;
+      const totalChunks = initRes.totalChunks || requestedTotalChunks;
+
+      for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex += 1) {
+        const start = chunkIndex * chunkSize;
+        const end = Math.min(start + chunkSize, appBuildFile.size);
+        const chunkFormData = new FormData();
+        chunkFormData.append("chunkIndex", String(chunkIndex));
+        chunkFormData.append(
+          "chunk",
+          appBuildFile.slice(start, end),
+          `chunk-${chunkIndex}.part`
+        );
+
+        await apiRequest(
+          `/admin/website/app-build/chunk/${encodeURIComponent(activeUploadId)}`,
+          {
+            method: "POST",
+            body: chunkFormData,
+            isFormData: true,
+          }
+        );
+
+        const uploadedChunks = chunkIndex + 1;
+        setAppBuildUploadProgress({
+          percent: Math.min(95, Math.round((uploadedChunks / totalChunks) * 95)),
+          uploadedChunks,
+          totalChunks,
+        });
       }
 
       const res = await apiRequest<{
         settings: WebsiteOverviewResponse["settings"];
         replacedPreviousBuild?: boolean;
-      }>("/admin/website/app-build", {
+      }>(`/admin/website/app-build/complete/${encodeURIComponent(activeUploadId)}`, {
         method: "POST",
-        body: formData,
-        isFormData: true,
+        body: {
+          version: appBuildVersion.trim(),
+          notes: appBuildNotes.trim(),
+        },
+      });
+
+      activeUploadId = null;
+      setAppBuildUploadProgress({
+        percent: 100,
+        uploadedChunks: totalChunks,
+        totalChunks,
       });
 
       setOverview((prev) =>
@@ -373,6 +464,12 @@ export default function HandleWebsitePage() {
           : "App build uploaded and live in website footer.",
       });
     } catch (err) {
+      if (activeUploadId) {
+        await apiRequest(
+          `/admin/website/app-build/chunk/${encodeURIComponent(activeUploadId)}`,
+          { method: "DELETE" }
+        ).catch(() => undefined);
+      }
       setToast({
         tone: "error",
         message:
@@ -380,6 +477,7 @@ export default function HandleWebsitePage() {
       });
     } finally {
       setUploadingAppBuild(false);
+      setAppBuildUploadProgress(null);
     }
   };
 
@@ -1135,6 +1233,25 @@ export default function HandleWebsitePage() {
             </div>
           </div>
 
+          {uploadingAppBuild && appBuildUploadProgress && (
+            <div className="space-y-1.5 rounded-xl border border-indigo-200/70 bg-indigo-50/60 px-3.5 py-2.5">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-indigo-800">
+                <span>
+                  Uploading chunk {appBuildUploadProgress.uploadedChunks} of{" "}
+                  {appBuildUploadProgress.totalChunks}
+                  {appBuildUploadProgress.percent >= 95 ? " (finalizing build...)" : ""}
+                </span>
+                <span>{appBuildUploadProgress.percent}%</span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-indigo-100">
+                <div
+                  className="h-full rounded-full bg-indigo-600 transition-all duration-200"
+                  style={{ width: `${appBuildUploadProgress.percent}%` }}
+                />
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <p className="text-[11px] text-slate-500">
               Single-build retention enabled: old build is permanently deleted when a new build finishes uploading.
@@ -1146,7 +1263,9 @@ export default function HandleWebsitePage() {
             >
               <Upload className="h-4 w-4" />
               {uploadingAppBuild
-                ? "Uploading Build..."
+                ? appBuildUploadProgress
+                  ? `Uploading ${appBuildUploadProgress.percent}%...`
+                  : "Uploading Build..."
                 : overview?.settings?.appBuildAvailable
                   ? "Upload & Replace Old Build"
                   : "Upload App Build"}

@@ -50,6 +50,11 @@ const attemptSessionRefresh = async (): Promise<boolean> => {
   return pendingRefreshPromise;
 };
 
+export const ensureAdminAccessToken = async (): Promise<boolean> => {
+  if (inMemoryAccessToken) return true;
+  return attemptSessionRefresh();
+};
+
 export async function apiRequest<T>(
   path: string,
   options: {
