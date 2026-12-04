@@ -14,6 +14,7 @@ import * as walletController from "../controllers/wallet.controller.js";
 import * as websiteCmsController from "../controllers/websiteCms.controller.js";
 import * as withdrawalController from "../controllers/withdrawal.controller.js";
 import {
+  uploadAppBuildFile,
   uploadOptionalNotificationImage,
   uploadOptionalPaymentProof,
   uploadOptionalWalletQr,
@@ -401,6 +402,19 @@ router.put(
   authenticateAdmin,
   requireSuperAdmin,
   websiteCmsController.adminUpdateSettings
+);
+router.post(
+  "/website/app-build",
+  authenticateAdmin,
+  requireSuperAdmin,
+  uploadAppBuildFile,
+  websiteCmsController.adminUploadAppBuild
+);
+router.delete(
+  "/website/app-build",
+  authenticateAdmin,
+  requireSuperAdmin,
+  websiteCmsController.adminDeleteAppBuild
 );
 router.post(
   "/website/bloggers",

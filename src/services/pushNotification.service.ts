@@ -4,7 +4,11 @@ import type {
   PushOwnerRole,
   PushPlatform,
 } from "@prisma/client";
-import { prisma } from "../config/database.js";
+import {
+  isDatabaseDisconnecting,
+  prisma,
+  registerBeforeDisconnectHook,
+} from "../config/database.js";
 import { env } from "../config/env.js";
 import { AppError } from "../middleware/errorHandler.js";
 import type { AuthenticatedPushPrincipal } from "../middleware/pushAuthMiddleware.js";
@@ -1086,22 +1090,41 @@ export const sendNotificationToMultipleUsers = async (
   };
 };
 
-export const notifyActiveAdmins = async (
+export const notifyActiveAdmins = (
   payload: Omit<NotifyUserInput, "ownerRole" | "userId">
 ) => {
-  const admins = await prisma.adminAccount.findMany({
-    where: {
-      isActive: true,
-      role: { in: ["admin", "super_admin"] },
-    },
-    select: { id: true },
-  });
+  if (isDatabaseDisconnecting()) {
+    return Promise.resolve({ targetedUsers: 0, pushDispatched: 0 });
+  }
+  return trackBackgroundPushTask(
+    (async () => {
+      try {
+        const admins = await prisma.adminAccount.findMany({
+          where: {
+            isActive: true,
+            role: { in: ["admin", "super_admin"] },
+          },
+          select: { id: true },
+        });
 
-  if (admins.length === 0) return { targetedUsers: 0, pushDispatched: 0 };
+        if (admins.length === 0 || isDatabaseDisconnecting()) {
+          return { targetedUsers: 0, pushDispatched: 0 };
+        }
 
-  return sendNotificationToMultipleUsers(
-    admins.map((a) => ({ ownerRole: "admin", userId: a.id })),
-    payload
+        return await sendNotificationToMultipleUsers(
+          admins.map((a) => ({ ownerRole: "admin", userId: a.id })),
+          payload
+        );
+      } catch (err) {
+        if (!isDatabaseDisconnecting()) {
+          console.error(
+            "[Push] notifyActiveAdmins failed:",
+            err instanceof Error ? err.message : err
+          );
+        }
+        return { targetedUsers: 0, pushDispatched: 0 };
+      }
+    })()
   );
 };
 
@@ -1464,17 +1487,49 @@ const processOutboxRow = async (row: {
   }
 };
 
-export const flushNotificationOutboxByKeys = async (
+const activeBackgroundPushTasks = new Set<Promise<unknown>>();
+
+const trackBackgroundPushTask = <T>(promise: Promise<T>): Promise<T> => {
+  activeBackgroundPushTasks.add(promise);
+  return promise.finally(() => {
+    activeBackgroundPushTasks.delete(promise);
+  });
+};
+
+registerBeforeDisconnectHook(async () => {
+  stopPushReceiptScheduler();
+  if (activeBackgroundPushTasks.size > 0) {
+    await Promise.allSettled(Array.from(activeBackgroundPushTasks));
+  }
+});
+
+export const flushNotificationOutboxByKeys = (
   keys: string[]
 ): Promise<void> => {
   const clean = keys.filter(Boolean);
-  if (clean.length === 0) return;
-  const rows = await prisma.notificationOutbox.findMany({
-    where: { idempotencyKey: { in: clean }, status: "PENDING" },
-  });
-  for (const row of rows) {
-    await processOutboxRow(row);
+  if (clean.length === 0 || isDatabaseDisconnecting()) {
+    return Promise.resolve();
   }
+  return trackBackgroundPushTask(
+    (async () => {
+      try {
+        const rows = await prisma.notificationOutbox.findMany({
+          where: { idempotencyKey: { in: clean }, status: "PENDING" },
+        });
+        for (const row of rows) {
+          if (isDatabaseDisconnecting()) break;
+          await processOutboxRow(row);
+        }
+      } catch (err) {
+        if (!isDatabaseDisconnecting()) {
+          console.error(
+            "[Push] Outbox flush failed:",
+            err instanceof Error ? err.message : err
+          );
+        }
+      }
+    })()
+  );
 };
 
 export const processPendingNotificationOutbox = async (): Promise<number> => {

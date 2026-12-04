@@ -31,7 +31,22 @@ export const verifyDatabaseConnection = async (): Promise<void> => {
   await prisma.$queryRaw`SELECT 1`;
 };
 
+let databaseDisconnecting = false;
+const beforeDisconnectHooks = new Set<() => Promise<unknown>>();
+
+export const isDatabaseDisconnecting = (): boolean => databaseDisconnecting;
+
+export const registerBeforeDisconnectHook = (
+  hook: () => Promise<unknown>
+): void => {
+  beforeDisconnectHooks.add(hook);
+};
+
 export const disconnectDatabase = async (): Promise<void> => {
+  databaseDisconnecting = true;
+  await Promise.allSettled(
+    Array.from(beforeDisconnectHooks).map((hook) => hook())
+  );
   await prisma.$disconnect();
   await pgPool.end();
 };

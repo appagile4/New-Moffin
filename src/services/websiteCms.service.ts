@@ -1,10 +1,19 @@
 import bcrypt from "bcryptjs";
+import path from "path";
 import jwt, { type SignOptions } from "jsonwebtoken";
 import { prisma } from "../config/database.js";
 import { env } from "../config/env.js";
 import { AppError } from "../middleware/errorHandler.js";
 import type { AuthenticatedBloggerContext } from "../middleware/bloggerAuthMiddleware.js";
 import { emitRealtimeEvent } from "../realtime/socketServer.js";
+import {
+  deleteStoredAppBuildFile,
+  getSafeAppBuildExtension,
+  hasStoredAppBuildFile,
+  normalizeAppBuildOriginalName,
+  purgeAllAppBuildFilesExcept,
+  resolveSafeAppBuildPath,
+} from "../utils/appBuildStorage.js";
 import { uploadAssetToCloudinary } from "../utils/cloudinaryUpload.js";
 import { logAction } from "./audit.service.js";
 
@@ -250,6 +259,18 @@ export const seedWebsiteCmsDefaults = async (): Promise<void> => {
 
 // -------------------- PUBLIC WEBSITE API --------------------
 
+const serializeSettingsWithAppBuild = <
+  T extends { appBuildFileName: string | null } | null,
+>(
+  settings: T
+) => {
+  if (!settings) return settings;
+  return {
+    ...settings,
+    appBuildAvailable: hasStoredAppBuildFile(settings.appBuildFileName),
+  };
+};
+
 export const getPublicWebsiteBundle = async () => {
   await seedWebsiteCmsDefaults();
 
@@ -268,9 +289,58 @@ export const getPublicWebsiteBundle = async () => {
   ]);
 
   return {
-    settings,
+    settings: serializeSettingsWithAppBuild(settings),
     blogs,
     reviews,
+  };
+};
+
+export const getPublicAppBuildMetadata = async () => {
+  await seedWebsiteCmsDefaults();
+  const settings = await prisma.websiteSettings.findUnique({
+    where: { id: "default" },
+  });
+  const available = Boolean(
+    settings?.appBuildFileName && hasStoredAppBuildFile(settings.appBuildFileName)
+  );
+  return {
+    available,
+    fileName: available
+      ? settings?.appBuildOriginalName ?? settings?.appBuildFileName
+      : null,
+    version: available ? settings?.appBuildVersion ?? null : null,
+    sizeBytes: available ? settings?.appBuildSizeBytes ?? null : null,
+    mimeType: available ? settings?.appBuildMimeType ?? null : null,
+    notes: available ? settings?.appBuildNotes ?? null : null,
+    uploadedAt: available ? settings?.appBuildUploadedAt ?? null : null,
+    downloadPath: available ? "/api/website/app-download" : null,
+  };
+};
+
+export const getPublicAppBuildFileForDownload = async () => {
+  await seedWebsiteCmsDefaults();
+  const settings = await prisma.websiteSettings.findUnique({
+    where: { id: "default" },
+  });
+  const filePath = resolveSafeAppBuildPath(settings?.appBuildFileName);
+  if (!filePath || !hasStoredAppBuildFile(settings?.appBuildFileName)) {
+    throw new AppError("No app build is currently available for download.", 404);
+  }
+  const ext = path.extname(filePath).toLowerCase() || ".apk";
+  const downloadName = normalizeAppBuildOriginalName(
+    settings?.appBuildOriginalName || `Mofinn-App${ext}`,
+    ext
+  );
+  return {
+    filePath,
+    downloadName,
+    mimeType:
+      settings?.appBuildMimeType ||
+      (ext === ".apk"
+        ? "application/vnd.android.package-archive"
+        : "application/octet-stream"),
+    sizeBytes: settings?.appBuildSizeBytes ?? null,
+    version: settings?.appBuildVersion ?? null,
   };
 };
 
@@ -535,7 +605,7 @@ export const adminGetWebsiteOverview = async () => {
   ]);
 
   return {
-    settings,
+    settings: serializeSettingsWithAppBuild(settings),
     inquiries,
     bloggers: bloggers.map(sanitizeBloggerRecord),
     blogs,
@@ -699,7 +769,165 @@ export const adminUpdateWebsiteSettings = async (
     includePublicWebsite: true,
   });
 
-  return { settings };
+  return { settings: serializeSettingsWithAppBuild(settings) };
+};
+
+export const adminUploadWebsiteAppBuild = async (
+  file: Express.Multer.File | undefined,
+  payload: { version?: unknown; notes?: unknown },
+  adminId: string
+) => {
+  if (!file || !file.filename) {
+    throw new AppError(
+      "Please select an app build file (.apk, .aab, .ipa, or .zip) to upload.",
+      400
+    );
+  }
+
+  try {
+    if (!file.size || file.size <= 0) {
+      throw new AppError("Uploaded app build file cannot be empty.", 400);
+    }
+
+    const ext = getSafeAppBuildExtension(file.originalname || file.filename);
+    if (!ext) {
+      throw new AppError(
+        "Only .apk, .aab, .ipa, and .zip app build files are allowed.",
+        400
+      );
+    }
+
+    const rawVersion =
+      typeof payload.version === "string" ? payload.version.trim() : "";
+    if (rawVersion.length > 40) {
+      throw new AppError("Version label must be 40 characters or fewer.", 400);
+    }
+
+    const rawNotes =
+      typeof payload.notes === "string" ? payload.notes.trim() : "";
+    if (rawNotes.length > 500) {
+      throw new AppError("Release notes must be 500 characters or fewer.", 400);
+    }
+
+    await seedWebsiteCmsDefaults();
+
+    const existing = await prisma.websiteSettings.findUnique({
+      where: { id: "default" },
+      select: { appBuildFileName: true },
+    });
+    const previousFileName = existing?.appBuildFileName ?? null;
+
+    const cleanOriginalName = normalizeAppBuildOriginalName(
+      file.originalname || file.filename,
+      ext
+    );
+    const mimeType =
+      ext === ".apk"
+        ? "application/vnd.android.package-archive"
+        : file.mimetype || "application/octet-stream";
+
+    const settings = await prisma.websiteSettings.update({
+      where: { id: "default" },
+      data: {
+        appBuildFileName: file.filename,
+        appBuildOriginalName: cleanOriginalName,
+        appBuildVersion: rawVersion || null,
+        appBuildSizeBytes: file.size,
+        appBuildMimeType: mimeType,
+        appBuildNotes: rawNotes || null,
+        appBuildUploadedAt: new Date(),
+        updatedBy: adminId,
+      },
+    });
+
+    // Remove the replaced build immediately after DB update commits, plus any stale orphan builds
+    if (previousFileName && previousFileName !== file.filename) {
+      await deleteStoredAppBuildFile(previousFileName);
+    }
+    await purgeAllAppBuildFilesExcept(file.filename, { minAgeMs: 5_000 });
+
+    await logAction({
+      actor: adminId,
+      actorRole: "super_admin",
+      action: "WEBSITE_APP_BUILD_UPLOADED",
+      targetType: "WebsiteSettings",
+      targetId: "default",
+      metadata: {
+        fileName: cleanOriginalName,
+        storedFileName: file.filename,
+        replacedFileName: previousFileName,
+        version: rawVersion || null,
+        sizeBytes: file.size,
+      },
+    });
+
+    emitRealtimeEvent({
+      event: "website:settings_updated",
+      payload: {
+        action: "app_build_uploaded",
+        version: rawVersion || null,
+        fileName: cleanOriginalName,
+      },
+      includeAdmins: true,
+      includePublicWebsite: true,
+    });
+
+    return {
+      settings: serializeSettingsWithAppBuild(settings),
+      replacedPreviousBuild: Boolean(previousFileName),
+    };
+  } catch (error) {
+    await deleteStoredAppBuildFile(file.filename);
+    throw error;
+  }
+};
+
+export const adminDeleteWebsiteAppBuild = async (adminId: string) => {
+  await seedWebsiteCmsDefaults();
+  const existing = await prisma.websiteSettings.findUnique({
+    where: { id: "default" },
+    select: { appBuildFileName: true, appBuildOriginalName: true },
+  });
+
+  const settings = await prisma.websiteSettings.update({
+    where: { id: "default" },
+    data: {
+      appBuildFileName: null,
+      appBuildOriginalName: null,
+      appBuildVersion: null,
+      appBuildSizeBytes: null,
+      appBuildMimeType: null,
+      appBuildNotes: null,
+      appBuildUploadedAt: null,
+      updatedBy: adminId,
+    },
+  });
+
+  if (existing?.appBuildFileName) {
+    await deleteStoredAppBuildFile(existing.appBuildFileName);
+  }
+  await purgeAllAppBuildFilesExcept(null);
+
+  await logAction({
+    actor: adminId,
+    actorRole: "super_admin",
+    action: "WEBSITE_APP_BUILD_DELETED",
+    targetType: "WebsiteSettings",
+    targetId: "default",
+    metadata: {
+      deletedFileName:
+        existing?.appBuildOriginalName ?? existing?.appBuildFileName ?? null,
+    },
+  });
+
+  emitRealtimeEvent({
+    event: "website:settings_updated",
+    payload: { action: "app_build_deleted" },
+    includeAdmins: true,
+    includePublicWebsite: true,
+  });
+
+  return { settings: serializeSettingsWithAppBuild(settings) };
 };
 
 export const adminCreateBlogger = async (

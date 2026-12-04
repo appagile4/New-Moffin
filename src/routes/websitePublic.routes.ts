@@ -16,6 +16,8 @@ const publicSubmissionLimiter = rateLimit({
 });
 
 router.get("/public", websiteCmsController.getPublicBundle);
+router.get("/app-build", websiteCmsController.getPublicAppBuildMetadata);
+router.get("/app-download", websiteCmsController.downloadPublicAppBuild);
 router.get("/blogs", websiteCmsController.listPublicBlogs);
 router.get("/blogs/:slug", websiteCmsController.getPublicBlogDetail);
 router.post(

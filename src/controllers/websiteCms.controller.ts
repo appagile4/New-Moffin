@@ -21,6 +21,30 @@ export const getPublicBundle = asyncHandler(async (_req, res) => {
   sendSuccess(res, 200, "Website content retrieved successfully", data);
 });
 
+export const getPublicAppBuildMetadata = asyncHandler(async (_req, res) => {
+  const data = await websiteCmsService.getPublicAppBuildMetadata();
+  sendSuccess(res, 200, "App build metadata retrieved successfully", data);
+});
+
+export const downloadPublicAppBuild = asyncHandler(async (_req, res) => {
+  const fileInfo = await websiteCmsService.getPublicAppBuildFileForDownload();
+  res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+  res.setHeader("Cache-Control", "no-store, max-age=0");
+  res.setHeader("Content-Type", fileInfo.mimeType);
+  if (fileInfo.version) {
+    res.setHeader("X-App-Version", fileInfo.version);
+  }
+  await new Promise<void>((resolve, reject) => {
+    res.download(fileInfo.filePath, fileInfo.downloadName, (err) => {
+      if (err && !res.headersSent) {
+        reject(err);
+        return;
+      }
+      resolve();
+    });
+  });
+});
+
 export const listPublicBlogs = asyncHandler(async (req, res) => {
   const category =
     typeof req.query.category === "string" ? req.query.category : undefined;
@@ -96,6 +120,33 @@ export const adminUpdateSettings = asyncHandler(async (req, res) => {
     "Website social media & contact settings saved successfully",
     data
   );
+});
+
+export const adminUploadAppBuild = asyncHandler(async (req, res) => {
+  const adminId = requireAdminId(req);
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const data = await websiteCmsService.adminUploadWebsiteAppBuild(
+    req.file,
+    {
+      version: body.version,
+      notes: body.notes,
+    },
+    adminId
+  );
+  sendSuccess(
+    res,
+    200,
+    data.replacedPreviousBuild
+      ? "New app build uploaded and previous build deleted successfully"
+      : "App build uploaded successfully",
+    data
+  );
+});
+
+export const adminDeleteAppBuild = asyncHandler(async (req, res) => {
+  const adminId = requireAdminId(req);
+  const data = await websiteCmsService.adminDeleteWebsiteAppBuild(adminId);
+  sendSuccess(res, 200, "App build deleted from server successfully", data);
 });
 
 export const adminCreateBlogger = asyncHandler(async (req, res) => {

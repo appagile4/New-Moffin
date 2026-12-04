@@ -1,6 +1,12 @@
 import type { RequestHandler } from "express";
 import multer from "multer";
 import { AppError } from "./errorHandler.js";
+import {
+  ensureAppBuildsDirSync,
+  generateAppBuildDiskFilename,
+  getSafeAppBuildExtension,
+  MAX_APP_BUILD_BYTES,
+} from "../utils/appBuildStorage.js";
 
 const ALLOWED_IMAGE_MIME_TYPES = new Set([
   "image/jpeg",
@@ -95,3 +101,56 @@ export const uploadOptionalVendorDocument =
   createOptionalUploadMiddleware("document", true);
 export const uploadOptionalNotificationImage =
   createOptionalUploadMiddleware("image", false, 5 * 1024 * 1024);
+
+const appBuildUploader = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => {
+      try {
+        const dir = ensureAppBuildsDirSync();
+        cb(null, dir);
+      } catch (err) {
+        cb(err as Error, "");
+      }
+    },
+    filename: (_req, file, cb) => {
+      const ext = getSafeAppBuildExtension(file.originalname || "");
+      cb(null, generateAppBuildDiskFilename(ext || ".apk"));
+    },
+  }),
+  limits: {
+    fileSize: MAX_APP_BUILD_BYTES,
+  },
+  fileFilter: (_req, file, cb) => {
+    const ext = getSafeAppBuildExtension(file.originalname || "");
+    if (!ext) {
+      cb(
+        new AppError(
+          "Only .apk, .aab, .ipa, and .zip app build files are allowed.",
+          400
+        )
+      );
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+export const uploadAppBuildFile: RequestHandler = (req, res, next) => {
+  appBuildUploader.single("appBuild")(req, res, (err) => {
+    if (err instanceof multer.MulterError) {
+      if (err.code === "LIMIT_FILE_SIZE") {
+        return next(
+          new AppError(
+            "App build file exceeds the 250 MB maximum upload limit.",
+            400
+          )
+        );
+      }
+      return next(new AppError(err.message, 400));
+    }
+    if (err) {
+      return next(err);
+    }
+    next();
+  });
+};
