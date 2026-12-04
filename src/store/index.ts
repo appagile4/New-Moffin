@@ -1,6 +1,7 @@
 import { configureStore } from "@reduxjs/toolkit";
 import authReducer from "./slices/authSlice";
 import dashboardReducer from "./slices/dashboardSlice";
+import notificationsReducer from "./slices/notificationsSlice";
 import ordersReducer from "./slices/ordersSlice";
 import paymentsReducer from "./slices/paymentsSlice";
 import reportsReducer from "./slices/reportsSlice";
@@ -12,6 +13,7 @@ export const store = configureStore({
   reducer: {
     auth: authReducer,
     dashboard: dashboardReducer,
+    notifications: notificationsReducer,
     vendors: vendorsReducer,
     users: usersReducer,
     orders: ordersReducer,

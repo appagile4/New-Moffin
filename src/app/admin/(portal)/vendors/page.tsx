@@ -28,6 +28,7 @@ import {
   reviewVendorDocumentThunk,
   setManualCommissionThunk,
   toggleVendorActiveThunk,
+  toggleVendorWithdrawalEligibilityThunk,
 } from "@/store/slices/vendorsSlice";
 
 const FILTER_TABS = [
@@ -113,6 +114,29 @@ function VendorsContent() {
         message: `Vendor account ${activate ? "activated" : "deactivated"}.`,
       });
       loadList();
+    }
+  };
+
+  const handleToggleWithdrawalEligibility = async (
+    vendorId: string,
+    eligible: boolean
+  ) => {
+    const res = await dispatch(
+      toggleVendorWithdrawalEligibilityThunk({
+        vendorId,
+        eligible,
+        reason: eligible
+          ? "Manually enabled by Super Admin"
+          : "Disabled by Super Admin",
+      })
+    );
+    if (toggleVendorWithdrawalEligibilityThunk.fulfilled.match(res)) {
+      setToast({
+        tone: "success",
+        message: `Vendor withdrawal eligibility ${eligible ? "enabled" : "disabled"}.`,
+      });
+      loadList();
+      void dispatch(fetchVendorDetailThunk({ vendorId, silent: true }));
     }
   };
 
@@ -244,6 +268,14 @@ function VendorsContent() {
                           {Number(v.effectiveCommissionRate ?? 1).toFixed(2)}%
                         </span>
                         <StatusBadge status={v.commissionMode || "AUTO"} />
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-1">
+                        <span className="font-mono text-[10.5px] text-slate-600">
+                          Silver V: {Math.min(2, v.silverVAchievementCount ?? 0)}/2
+                        </span>
+                        <StatusBadge
+                          status={v.isWithdrawalEligible ? "eligible" : "locked"}
+                        />
                       </div>
                     </td>
                     <td className="px-4 py-3.5 font-mono tabular-nums">
@@ -455,6 +487,26 @@ function VendorsContent() {
                     <Power className="h-3.5 w-3.5" />
                     {selectedVendor.isActive ? "Deactivate Vendor" : "Activate Vendor"}
                   </button>
+                  <button
+                    type="button"
+                    disabled={mutating}
+                    onClick={() =>
+                      void handleToggleWithdrawalEligibility(
+                        selectedVendor.id,
+                        !selectedVendor.isWithdrawalEligible
+                      )
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 font-semibold ${
+                      selectedVendor.isWithdrawalEligible
+                        ? "bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100"
+                        : "bg-indigo-600 text-white hover:bg-indigo-700"
+                    }`}
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    {selectedVendor.isWithdrawalEligible
+                      ? "Disable Withdrawals"
+                      : "Enable Withdrawals"}
+                  </button>
                 </div>
 
                 {/* Wallet Snapshot */}
@@ -466,18 +518,23 @@ function VendorsContent() {
                     </p>
                   </div>
                   <div className="glass-subtle rounded-xl p-3">
-                    <span className="text-[11px] text-slate-500">Total Top-Ups</span>
+                    <span className="text-[11px] text-slate-500">Comm. Available</span>
                     <p className="mt-1 font-mono text-sm font-bold text-slate-900">
-                      {formatINR(selectedVendor.financialWallet?.totalDeposited ?? 0)}
+                      {formatINR(selectedVendor.financialWallet?.commissionBalance ?? 0)}
                     </p>
                   </div>
                   <div className="glass-subtle rounded-xl p-3">
-                    <span className="text-[11px] text-slate-500">Comm. Earned</span>
-                    <p className="mt-1 font-mono text-sm font-bold text-emerald-700">
-                      {formatINR(
-                        selectedVendor.financialWallet?.totalCommissionEarned ?? 0
-                      )}
-                    </p>
+                    <span className="text-[11px] text-slate-500">Silver V & Withdrawals</span>
+                    <div className="mt-1 flex items-center gap-1.5">
+                      <span className="font-mono text-xs font-bold text-slate-900">
+                        {Math.min(2, selectedVendor.silverVAchievementCount ?? 0)}/2
+                      </span>
+                      <StatusBadge
+                        status={
+                          selectedVendor.isWithdrawalEligible ? "eligible" : "locked"
+                        }
+                      />
+                    </div>
                   </div>
                   <div className="glass-subtle rounded-xl p-3">
                     <span className="text-[11px] text-slate-500">Current Tier</span>
@@ -487,6 +544,36 @@ function VendorsContent() {
                     </p>
                   </div>
                 </div>
+
+                {selectedVendor.tierAchievements &&
+                  selectedVendor.tierAchievements.length > 0 && (
+                    <div className="glass-subtle rounded-2xl p-3.5 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-slate-900">
+                          Verified Lifetime Silver V Achievements (
+                          {selectedVendor.silverVAchievementCount ??
+                            selectedVendor.tierAchievements.length}
+                          )
+                        </span>
+                        <StatusBadge
+                          status={
+                            selectedVendor.isWithdrawalEligible ? "eligible" : "locked"
+                          }
+                        />
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {selectedVendor.tierAchievements.map((ach) => (
+                          <span
+                            key={ach.id}
+                            className="inline-flex items-center gap-1 rounded-full bg-amber-100/90 px-2.5 py-1 text-[11px] font-semibold text-amber-900"
+                          >
+                            {ach.monthLabel || `${ach.month}/${ach.year}`} ·{" "}
+                            {ach.achievedTierName} ({formatINR(ach.totalMonthlyTopUp)})
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                 {/* Manual Commission Override */}
                 <div className="glass-subtle rounded-2xl p-4 space-y-3">

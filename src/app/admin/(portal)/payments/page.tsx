@@ -34,6 +34,7 @@ import {
   fetchTopUpsThunk,
   fetchVendorWithdrawalsThunk,
   rejectConfirmationThunk,
+  rejectVendorWithdrawalThunk,
   respondTopUpThunk,
   sendClientWithdrawalPaymentThunk,
   sendVendorWithdrawalPaymentThunk,
@@ -94,6 +95,8 @@ function PaymentsContent() {
   const [vwUtr, setVwUtr] = useState("");
   const [vwNotes, setVwNotes] = useState("");
   const [vwFile, setVwFile] = useState<File | null>(null);
+  const [vwRejectId, setVwRejectId] = useState<string | null>(null);
+  const [vwRejectReason, setVwRejectReason] = useState("");
 
   // Client withdrawal payout drawer state
   const [cwAdminCommPct, setCwAdminCommPct] = useState("2");
@@ -275,6 +278,26 @@ function PaymentsContent() {
       setVwUtr("");
       setVwNotes("");
       setVwFile(null);
+      loadTab();
+    }
+  };
+
+  const handleRejectVendorWithdrawal = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!vwRejectId || !vwRejectReason.trim()) return;
+    const res = await dispatch(
+      rejectVendorWithdrawalThunk({
+        id: vwRejectId,
+        rejectionReason: vwRejectReason.trim(),
+      })
+    );
+    if (rejectVendorWithdrawalThunk.fulfilled.match(res)) {
+      setToast({
+        tone: "success",
+        message: "Vendor withdrawal request rejected.",
+      });
+      setVwRejectId(null);
+      setVwRejectReason("");
       loadTab();
     }
   };
@@ -649,55 +672,141 @@ function PaymentsContent() {
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-900/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
-                  <th className="px-4 py-3.5 font-semibold">Withdrawal ID</th>
-                  <th className="px-4 py-3.5 font-semibold">Vendor</th>
-                  <th className="px-4 py-3.5 font-semibold">Amount</th>
-                  <th className="px-4 py-3.5 font-semibold">Destination</th>
+                  <th className="px-4 py-3.5 font-semibold">Withdrawal / Date</th>
+                  <th className="px-4 py-3.5 font-semibold">Vendor & Balance</th>
+                  <th className="px-4 py-3.5 font-semibold">Silver V & Eligibility</th>
+                  <th className="px-4 py-3.5 font-semibold">Requested</th>
+                  <th className="px-4 py-3.5 font-semibold">Bank / Destination</th>
                   <th className="px-4 py-3.5 font-semibold">Status</th>
                   <th className="px-4 py-3.5 text-right font-semibold">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-900/6">
-                {vendorWithdrawals.map((vw) => (
-                  <tr key={vw.id} className="hover:bg-white/45">
-                    <td className="px-4 py-3.5 font-mono font-semibold text-slate-900">
-                      {vw.withdrawalId}
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <div className="font-semibold text-slate-800">
-                        {vw.vendor ? `${vw.vendor.firstName} ${vw.vendor.lastName}` : "--"}
-                      </div>
-                      <div className="text-[11px] text-slate-500">
-                        {vw.vendor?.email}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3.5 font-mono font-bold text-slate-900 tabular-nums">
-                      {formatINR(vw.amount)}
-                    </td>
-                    <td className="px-4 py-3.5 text-[11px] text-slate-700 capitalize">
-                      {vw.destinationType}:{" "}
-                      {String(
-                        vw.destinationDetails?.bankName ||
-                          vw.destinationDetails?.walletName ||
-                          "--"
-                      )}
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <StatusBadge status={vw.status} />
-                    </td>
-                    <td className="px-4 py-3.5 text-right">
-                      {vw.status === "PENDING_ADMIN_PAYMENT" && (
-                        <button
-                          type="button"
-                          onClick={() => setVwPayId(vw.id)}
-                          className="rounded-xl bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white"
-                        >
-                          Send Payout Proof
-                        </button>
-                      )}
+                {vendorWithdrawals.map((vw) => {
+                  const silverCount =
+                    vw.vendorSilverVAchievementCount ??
+                    vw.vendor?.silverVAchievementCount ??
+                    0;
+                  const isEligible =
+                    vw.vendorIsWithdrawalEligible ??
+                    Boolean(vw.vendor?.isWithdrawalEligible) ??
+                    silverCount >= 2;
+                  const availableBalance =
+                    vw.vendorAvailableBalance ??
+                    vw.vendor?.financialWallet?.commissionBalance ??
+                    0;
+                  const commissionWallet =
+                    vw.vendorCommissionBalance ??
+                    vw.vendor?.financialWallet?.commissionBalance ??
+                    0;
+                  const destBank = String(
+                    vw.destinationDetails?.bankName ||
+                      vw.destinationDetails?.walletName ||
+                      vw.vendor?.bankAccounts?.[0]?.bankName ||
+                      "--"
+                  );
+                  const destAccount = String(
+                    vw.destinationDetails?.accountNumber ||
+                      vw.destinationDetails?.walletId ||
+                      vw.vendor?.bankAccounts?.[0]?.accountNumber ||
+                      ""
+                  );
+                  const destIfsc = String(
+                    vw.destinationDetails?.ifscCode ||
+                      vw.vendor?.bankAccounts?.[0]?.ifscCode ||
+                      ""
+                  );
+                  const adminReason = String(
+                    (vw.adminPaymentDetails as { rejectionReason?: string } | null)
+                      ?.rejectionReason ||
+                      (vw.vendorConfirmation as { rejectionReason?: string } | null)
+                        ?.rejectionReason ||
+                      ""
+                  );
+
+                  return (
+                    <tr key={vw.id} className="hover:bg-white/45">
+                      <td className="px-4 py-3.5">
+                        <div className="font-mono font-semibold text-slate-900">
+                          {vw.withdrawalId}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {formatDateTime(vw.createdAt)}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <div className="font-semibold text-slate-800">
+                          {vw.vendor ? `${vw.vendor.firstName} ${vw.vendor.lastName}` : "--"}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {vw.vendor?.email}
+                        </div>
+                        <div className="mt-0.5 font-mono text-[11px] text-slate-700">
+                          Avail: {formatINR(availableBalance)} • Comm:{" "}
+                          {formatINR(commissionWallet)}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <div className="flex flex-col gap-1 items-start">
+                          <StatusBadge status={isEligible ? "eligible" : "locked"} />
+                          <span className="font-mono text-[11px] font-semibold text-slate-700">
+                            Silver V: {Math.min(2, silverCount)}/2
+                            {silverCount > 2 ? ` (${silverCount} lifetime)` : ""}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 font-mono font-bold text-slate-900 tabular-nums">
+                        {formatINR(vw.amount)}
+                      </td>
+                      <td className="px-4 py-3.5 text-[11px] text-slate-700">
+                        <div className="font-semibold text-slate-800 capitalize">
+                          {vw.destinationType}: {destBank}
+                        </div>
+                        {destAccount ? (
+                          <div className="font-mono text-slate-500">
+                            {destAccount}
+                            {destIfsc ? ` · ${destIfsc}` : ""}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <StatusBadge status={vw.status} />
+                        {adminReason ? (
+                          <div className="mt-1 max-w-[170px] text-[10.5px] text-rose-700 truncate">
+                            {adminReason}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        {vw.status === "PENDING_ADMIN_PAYMENT" && (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setVwPayId(vw.id)}
+                              className="rounded-xl bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-800"
+                            >
+                              Send Payout
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setVwRejectId(vw.id)}
+                              className="rounded-xl bg-rose-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-700"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {vendorWithdrawals.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                      No vendor withdrawal requests found.
                     </td>
                   </tr>
-                ))}
+                )}
               </tbody>
             </table>
           </div>
@@ -882,6 +991,47 @@ function PaymentsContent() {
                 className="rounded-xl bg-slate-900 px-4 py-2 font-semibold text-white"
               >
                 {mutating ? "Submitting..." : "Submit Payout"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal: Reject Vendor Withdrawal */}
+      {vwRejectId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={(e) => void handleRejectVendorWithdrawal(e)}
+            className="glass-panel-elevated w-full max-w-md rounded-2xl p-6 space-y-4 text-xs"
+          >
+            <h3 className="text-sm font-bold text-slate-900">
+              Reject Vendor Withdrawal Request
+            </h3>
+            <textarea
+              required
+              rows={3}
+              value={vwRejectReason}
+              onChange={(e) => setVwRejectReason(e.target.value)}
+              placeholder="Provide reason for rejecting withdrawal..."
+              className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-slate-900"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setVwRejectId(null);
+                  setVwRejectReason("");
+                }}
+                className="glass-subtle rounded-xl px-4 py-2 font-semibold text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={mutating || !vwRejectReason.trim()}
+                className="rounded-xl bg-rose-600 px-4 py-2 font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                {mutating ? "Rejecting..." : "Confirm Rejection"}
               </button>
             </div>
           </form>

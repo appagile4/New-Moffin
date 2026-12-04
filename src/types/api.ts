@@ -140,6 +140,21 @@ export interface VendorRecord {
   manualCommissionRate?: number | null;
   manualCommissionReason?: string | null;
   effectiveCommissionRate?: number;
+  silverVAchievementCount?: number;
+  requiredSilverVAchievements?: number;
+  isWithdrawalEligible?: boolean;
+  withdrawalUnlockedAt?: string | null;
+  tierAchievements?: Array<{
+    id: string;
+    tierName: string;
+    year: number;
+    month: number;
+    monthLabel?: string | null;
+    achievedTierName: string;
+    totalMonthlyTopUp: number;
+    achievedAt: string;
+    source: string;
+  }>;
   financialWallet?: {
     balance: number;
     lockedBalance: number;
@@ -381,11 +396,28 @@ export interface VendorWithdrawalRecord {
   adminPaymentDetails?: Record<string, unknown> | null;
   vendorConfirmation?: Record<string, unknown> | null;
   createdAt: string;
+  vendorAvailableBalance?: number;
+  vendorCommissionBalance?: number;
+  vendorSilverVAchievementCount?: number;
+  vendorIsWithdrawalEligible?: boolean;
   vendor?: {
     id: string;
     firstName: string;
     lastName: string;
     email: string;
+    mobileNumber?: string;
+    verificationStatus?: "pending" | "approved" | "rejected";
+    isActive?: boolean;
+    currentTierDisplayName?: string;
+    silverVAchievementCount?: number;
+    isWithdrawalEligible?: boolean;
+    withdrawalUnlockedAt?: string | null;
+    bankAccounts?: VendorBankAccount[];
+    financialWallet?: {
+      commissionBalance: number;
+      totalWithdrawn: number;
+      balance: number;
+    } | null;
   } | null;
 }
 
@@ -491,4 +523,123 @@ export interface AuditLogRecord {
   ipAddress?: string | null;
   timestamp: string;
   createdAt: string;
+}
+
+export type BroadcastType =
+  | "GENERAL_ANNOUNCEMENT"
+  | "MAINTENANCE_ALERT"
+  | "IMPORTANT_UPDATE"
+  | "PROMOTIONAL_NOTIFICATION"
+  | "WALLET_INFORMATION"
+  | "ACCOUNT_UPDATE"
+  | "SYSTEM_NOTIFICATION";
+
+export type BroadcastAudienceType =
+  | "ALL_USERS"
+  | "ALL_VENDORS"
+  | "ALL_CLIENTS"
+  | "SPECIFIC_VENDOR"
+  | "SPECIFIC_CLIENT"
+  | "MULTIPLE_USERS"
+  | "FILTERED_USERS";
+
+export type BroadcastStatus =
+  | "DRAFT"
+  | "SCHEDULED"
+  | "PROCESSING"
+  | "SENT"
+  | "PARTIALLY_FAILED"
+  | "FAILED"
+  | "CANCELLED";
+
+export interface BroadcastNotificationRecord {
+  id: string;
+  title: string;
+  message: string;
+  imageUrl?: string | null;
+  broadcastType: BroadcastType;
+  category: string;
+  audienceType: BroadcastAudienceType;
+  targetUserIds: string[];
+  targetRoles: string[];
+  audienceFilters?: Record<string, unknown> | null;
+  priority: "low" | "default" | "high" | "critical" | string;
+  deepLinkScreen?: string | null;
+  scheduledAt?: string | null;
+  sentAt?: string | null;
+  cancelledAt?: string | null;
+  status: BroadcastStatus;
+  totalRecipients: number;
+  successfulDeliveries: number;
+  failedDeliveries: number;
+  readCount: number;
+  createdByAdmin?: {
+    id: string;
+    name: string;
+    email: string;
+  } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NotificationDeliveryLogRecord {
+  id: string;
+  broadcastId?: string | null;
+  notificationId?: string | null;
+  ownerRole: "vendor" | "client" | "admin";
+  userId: string;
+  expoPushToken?: string | null;
+  platform?: "ios" | "android" | "web" | null;
+  ticketId?: string | null;
+  status: "pending" | "sent_ticket" | "ok" | "failed" | "no_token";
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  retryCount: number;
+  lastAttemptAt: string;
+}
+
+export interface BroadcastStatsSummary {
+  totalBroadcasts: number;
+  scheduledCount: number;
+  totalRecipientsReached: number;
+  successfulDeliveries: number;
+  failedDeliveries: number;
+  totalReadCount: number;
+}
+
+export interface BroadcastVendorRecipientOption {
+  id: string;
+  ownerRole: "vendor";
+  firstName: string;
+  lastName: string;
+  fullName: string;
+  email: string;
+  verificationStatus: string;
+  isActive: boolean;
+  currentTierDisplayName?: string | null;
+  isWithdrawalEligible?: boolean;
+}
+
+export interface BroadcastClientRecipientOption {
+  id: string;
+  ownerRole: "client";
+  firstName: string;
+  lastName: string;
+  fullName: string;
+  email: string;
+  status: string;
+  isActive: boolean;
+  isBlocked: boolean;
+  businessType?: string | null;
+}
+
+export interface BroadcastDetailPayload {
+  broadcast: BroadcastNotificationRecord;
+  readStats: {
+    readCount: number;
+    unreadCount: number;
+    totalInAppCreated: number;
+  };
+  deliveryBreakdown: Record<string, number>;
+  deliveryLogs: NotificationDeliveryLogRecord[];
 }

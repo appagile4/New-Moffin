@@ -19,7 +19,9 @@ export type RealtimeEventName =
   | "website:settings_updated"
   | "website:blog_updated"
   | "website:review_updated"
-  | "website:blogger_updated";
+  | "website:blogger_updated"
+  | "broadcast:updated"
+  | "notification:new";
 
 export type SocketConnectionStatus =
   | "disconnected"
@@ -42,6 +44,8 @@ const ALL_EVENTS: readonly RealtimeEventName[] = [
   "website:blog_updated",
   "website:review_updated",
   "website:blogger_updated",
+  "broadcast:updated",
+  "notification:new",
 ];
 
 type EventSubscriber = (event: string, payload: unknown) => void;

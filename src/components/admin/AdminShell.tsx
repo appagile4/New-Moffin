@@ -11,6 +11,7 @@ import {
 import {
   ArrowLeftRight,
   BarChart3,
+  Bell,
   ChevronLeft,
   ChevronRight,
   CreditCard,
@@ -42,6 +43,7 @@ const NAV_ITEMS = [
   { href: "/admin/orders", label: "Orders & FCFS", icon: ArrowLeftRight },
   { href: "/admin/categories", label: "Tier Matrix", icon: Layers },
   { href: "/admin/payments", label: "Payments & Payouts", icon: CreditCard },
+  { href: "/admin/notifications", label: "Notifications", icon: Bell },
   { href: "/admin/reports", label: "Profits & Audit", icon: BarChart3 },
   { href: "/admin/website", label: "Handle Website", icon: Globe },
   { href: "/admin/settings", label: "Settings", icon: Settings },

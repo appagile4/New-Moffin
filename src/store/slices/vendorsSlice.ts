@@ -82,6 +82,23 @@ export const toggleVendorActiveThunk = createAsyncThunk(
   }
 );
 
+export const toggleVendorWithdrawalEligibilityThunk = createAsyncThunk(
+  "vendors/toggleWithdrawalEligibility",
+  async (payload: { vendorId: string; eligible: boolean; reason?: string }) => {
+    const res = await apiRequest<{ vendor: VendorRecord }>(
+      `/admin/vendors/${payload.vendorId}/withdrawal-eligibility`,
+      {
+        method: "PATCH",
+        body: {
+          isWithdrawalEligible: payload.eligible,
+          reason: payload.reason,
+        },
+      }
+    );
+    return res.vendor;
+  }
+);
+
 export const reviewVendorDocumentThunk = createAsyncThunk(
   "vendors/reviewDoc",
   async (payload: {
@@ -174,6 +191,7 @@ const vendorsSlice = createSlice({
             approveVendorThunk.pending.type,
             rejectVendorThunk.pending.type,
             toggleVendorActiveThunk.pending.type,
+            toggleVendorWithdrawalEligibilityThunk.pending.type,
             reviewVendorDocumentThunk.pending.type,
             setManualCommissionThunk.pending.type,
             removeManualCommissionThunk.pending.type,
@@ -189,6 +207,7 @@ const vendorsSlice = createSlice({
             approveVendorThunk.fulfilled.type,
             rejectVendorThunk.fulfilled.type,
             toggleVendorActiveThunk.fulfilled.type,
+            toggleVendorWithdrawalEligibilityThunk.fulfilled.type,
           ].includes(action.type),
         (state, action: { payload: VendorRecord }) => {
           state.mutating = false;
@@ -219,6 +238,7 @@ const vendorsSlice = createSlice({
             approveVendorThunk.rejected.type,
             rejectVendorThunk.rejected.type,
             toggleVendorActiveThunk.rejected.type,
+            toggleVendorWithdrawalEligibilityThunk.rejected.type,
             reviewVendorDocumentThunk.rejected.type,
             setManualCommissionThunk.rejected.type,
             removeManualCommissionThunk.rejected.type,

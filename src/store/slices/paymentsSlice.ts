@@ -232,6 +232,15 @@ export const sendVendorWithdrawalPaymentThunk = createAsyncThunk(
     })
 );
 
+export const rejectVendorWithdrawalThunk = createAsyncThunk(
+  "payments/rejectVendorWithdrawal",
+  async (payload: { id: string; rejectionReason?: string }) =>
+    apiRequest(`/admin/withdrawals/${payload.id}/reject`, {
+      method: "POST",
+      body: { rejectionReason: payload.rejectionReason || "" },
+    })
+);
+
 export const fetchClientWithdrawalsThunk = createAsyncThunk(
   "payments/fetchClientWithdrawals",
   async (params: { status?: string; search?: string; page?: number; silent?: boolean } = {}) => {
@@ -366,6 +375,7 @@ const paymentsSlice = createSlice({
             toggleDestinationThunk.pending.type,
             deleteDestinationThunk.pending.type,
             sendVendorWithdrawalPaymentThunk.pending.type,
+            rejectVendorWithdrawalThunk.pending.type,
             sendClientWithdrawalPaymentThunk.pending.type,
           ].includes(action.type),
         (state) => {
@@ -384,6 +394,7 @@ const paymentsSlice = createSlice({
             toggleDestinationThunk.fulfilled.type,
             deleteDestinationThunk.fulfilled.type,
             sendVendorWithdrawalPaymentThunk.fulfilled.type,
+            rejectVendorWithdrawalThunk.fulfilled.type,
             sendClientWithdrawalPaymentThunk.fulfilled.type,
           ].includes(action.type),
         (state) => {
