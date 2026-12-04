@@ -15,6 +15,12 @@ import { parsePaginationParams } from "../utils/vendorSanitizer.js";
 import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
 import { moveVendorToEndOfQueue } from "./fcfs.service.js";
+import {
+  enqueueOutboxNotifications,
+  flushNotificationOutboxByKeys,
+  notifyActiveAdmins,
+  sendNotificationToUser,
+} from "./pushNotification.service.js";
 import { recalculateVendorMonthlyTier } from "./tierCalculation.service.js";
 import { creditWallet } from "./wallet.service.js";
 
@@ -403,6 +409,20 @@ export const createTopUpRequest = async (
       status: created.status,
     },
   });
+  void notifyActiveAdmins({
+    category: "payment",
+    type: "topup_request_created",
+    title: "New Vendor Top-Up Request",
+    body: `Vendor requested top-up ${created.topUpId} for ₹${requestedAmount.toLocaleString("en-IN")}.`,
+    screen: "/(vendor)/dashboard",
+    channelId: "payments",
+    data: {
+      topUpRequestId: created.id,
+      topUpId: created.topUpId,
+      vendorId,
+      requestedAmount,
+    },
+  });
 
   return {
     topUpRequestId: created.id,
@@ -741,6 +761,26 @@ export const adminRespondTopUp = async (
       status: updated.status,
     },
   });
+  void sendNotificationToUser({
+    ownerRole: "vendor",
+    userId: updated.vendorId,
+    category: "admin_response",
+    type: "payment_method_assigned",
+    title: "Payment Method Assigned for Top-Up",
+    body: `Top-Up ${updated.topUpId}: Admin approved ₹${approvedAmount.toLocaleString("en-IN")} and assigned ${destIds.length} payment destination${destIds.length === 1 ? "" : "s"}${adminMessage ? `. Note: ${adminMessage}` : ". Tap to pay & upload proof."}`,
+    screen: "/Screens/vendor/topups",
+    channelId: "admin_updates",
+    priority: "high",
+    relatedTransactionId: updated.topUpId,
+    idempotencyKey: `topup_assigned:${updated.id}:${updated.updatedAt.getTime()}`,
+    data: {
+      topUpRequestId: updated.id,
+      topUpId: updated.topUpId,
+      approvedAmount,
+      destinationCount: destIds.length,
+      adminMessage,
+    },
+  });
 
   return {
     topUpRequestId: updated.id,
@@ -884,6 +924,40 @@ export const submitPaymentConfirmation = async (
       : destination.type;
 
   const created = await runTransaction(async (tx) => {
+    if (!isSplit) {
+      const claimTopUp = await tx.topUpRequest.updateMany({
+        where: {
+          id: topUp.id,
+          vendorId,
+          status: { in: ["AWAITING_PAYMENT", "REJECTED"] },
+        },
+        data: {
+          status: "PAYMENT_SUBMITTED",
+        },
+      });
+      if (claimTopUp.count !== 1) {
+        throw new AppError(
+          "A payment confirmation has already been submitted for this top-up request",
+          409
+        );
+      }
+    } else {
+      const activeDupDest = await tx.paymentConfirmation.findFirst({
+        where: {
+          topUpRequestId: topUp.id,
+          paymentDestinationId: destination.id,
+          status: { in: ["PAYMENT_SUBMITTED", "APPROVED"] },
+        },
+        select: { id: true },
+      });
+      if (activeDupDest) {
+        throw new AppError(
+          "A payment confirmation for this destination is already submitted or approved",
+          409
+        );
+      }
+    }
+
     const confirmation = await tx.paymentConfirmation.create({
       data: {
         confirmationId: generatePrefixedId("CONF"),
@@ -977,6 +1051,21 @@ export const submitPaymentConfirmation = async (
       topUpRequestId: created.topUpRequestId,
       topUpId: created.topUpId,
       status: created.topUpStatus,
+    },
+  });
+  void notifyActiveAdmins({
+    category: "payment",
+    type: "topup_proof_submitted",
+    title: "Top-Up Payment Proof Submitted",
+    body: `Confirmation ${created.confirmation.confirmationId} (₹${created.confirmation.amountPaid.toLocaleString("en-IN")}, UTR: ${created.confirmation.transactionId}) is ready for verification.`,
+    screen: "/(vendor)/dashboard",
+    channelId: "payments",
+    data: {
+      confirmationId: created.confirmation.id,
+      topUpRequestId: created.topUpRequestId,
+      topUpId: created.topUpId,
+      amountPaid: created.confirmation.amountPaid,
+      transactionId: created.confirmation.transactionId,
     },
   });
 
@@ -1137,13 +1226,26 @@ export const adminApprovePayment = async (
       );
     }
 
-    const updatedConfirmation = await tx.paymentConfirmation.update({
-      where: { id: confirmation.id },
+    const claim = await tx.paymentConfirmation.updateMany({
+      where: {
+        id: confirmation.id,
+        status: "PAYMENT_SUBMITTED",
+      },
       data: {
         status: "APPROVED",
         verifiedBy: adminId,
         verifiedAt: new Date(),
       },
+    });
+    if (claim.count !== 1) {
+      throw new AppError(
+        "This payment confirmation has already been processed",
+        409
+      );
+    }
+
+    const updatedConfirmation = await tx.paymentConfirmation.findUniqueOrThrow({
+      where: { id: confirmation.id },
     });
 
     const topUp = confirmation.topUpRequest;
@@ -1189,6 +1291,7 @@ export const adminApprovePayment = async (
       createdBy: adminId,
       db: tx,
       skipTierRecalc: true,
+      suppressNotification: true,
     });
 
     await moveVendorToEndOfQueue(confirmation.vendorId, tx);
@@ -1198,6 +1301,31 @@ export const adminApprovePayment = async (
       reason: `Payment ${confirmation.confirmationId} approved`,
       db: tx,
     });
+
+    const availableBalance = Math.max(0, wallet.balance - wallet.lockedBalance);
+    const outboxKeys = await enqueueOutboxNotifications(tx, [
+      {
+        ownerRole: "vendor",
+        userId: confirmation.vendorId,
+        category: "payment",
+        type: "topup_approved",
+        title: "Wallet Top-up Successful",
+        body: `Your wallet has been credited with ₹${confirmation.amountPaid.toLocaleString("en-IN")}. Your available balance is now ₹${availableBalance.toLocaleString("en-IN")}.`,
+        screen: "/Screens/vendor/topups",
+        channelId: "payments",
+        priority: "high",
+        relatedTransactionId: transaction.transactionNumber,
+        idempotencyKey: `topup_approved:${confirmation.id}`,
+        data: {
+          confirmationId,
+          topUpRequestId: emittedTopUpRequestId,
+          creditedAmount: confirmation.amountPaid,
+          walletBalance: wallet.balance,
+          availableBalance,
+          transactionNumber: transaction.transactionNumber,
+        },
+      },
+    ]);
 
     await logAction({
       actor: adminId,
@@ -1220,7 +1348,9 @@ export const adminApprovePayment = async (
       creditedAmount: confirmation.amountPaid,
       vendorId: confirmation.vendorId,
       walletBalance: wallet.balance,
+      availableBalance,
       transactionNumber: transaction.transactionNumber,
+      outboxKeys,
     };
   });
 
@@ -1259,6 +1389,7 @@ export const adminApprovePayment = async (
       action: "recalculated",
     },
   });
+  void flushNotificationOutboxByKeys(result.outboxKeys);
 
   return result;
 };
@@ -1289,14 +1420,27 @@ export const adminRejectPayment = async (
       throw new AppError("Cannot reject an already approved payment", 400);
     }
 
-    const updated = await tx.paymentConfirmation.update({
-      where: { id: confirmation.id },
+    const claim = await tx.paymentConfirmation.updateMany({
+      where: {
+        id: confirmation.id,
+        status: "PAYMENT_SUBMITTED",
+      },
       data: {
         status: "REJECTED",
         verifiedBy: adminId,
         verifiedAt: new Date(),
         rejectionReason: reason,
       },
+    });
+    if (claim.count !== 1) {
+      throw new AppError(
+        "This payment confirmation has already been processed",
+        409
+      );
+    }
+
+    const updated = await tx.paymentConfirmation.findUniqueOrThrow({
+      where: { id: confirmation.id },
     });
 
     const topUp = confirmation.topUpRequest;
@@ -1362,6 +1506,26 @@ export const adminRejectPayment = async (
       status: emittedTopUpStatus,
     },
   });
+  if (emittedVendorId) {
+    void sendNotificationToUser({
+      ownerRole: "vendor",
+      userId: emittedVendorId,
+      category: "admin_response",
+      type: "topup_rejected",
+      title: "Top-Up Payment Rejected",
+      body: `Confirmation ${result.confirmationId} was rejected by Admin: ${reason}. Re-submit proof or check details.`,
+      screen: "/Screens/vendor/topups",
+      channelId: "admin_updates",
+      priority: "high",
+      data: {
+        confirmationId,
+        topUpRequestId: emittedTopUpRequestId,
+        rejectionReason: reason,
+      },
+      relatedTransactionId: result.confirmationId,
+      idempotencyKey: `topup_rejected:${confirmationId}`,
+    });
+  }
 
   return result;
 };

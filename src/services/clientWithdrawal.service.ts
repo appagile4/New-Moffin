@@ -11,6 +11,11 @@ import { runTransaction } from "../utils/dbTransaction.js";
 import { parsePaginationParams } from "../utils/vendorSanitizer.js";
 import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
+import {
+  enqueueOutboxNotifications,
+  flushNotificationOutboxByKeys,
+  sendNotificationToUser,
+} from "./pushNotification.service.js";
 
 const MIN_CLIENT_WITHDRAWAL_AMOUNT = 25000;
 
@@ -153,16 +158,26 @@ export const createClientWithdrawalRequest = async ({
     );
   }
 
-  const availableBalance = Number(client.balance) || 0;
+  const pendingAggPre = await prisma.clientWithdrawal.aggregate({
+    where: {
+      clientId,
+      status: { in: ["PENDING_ADMIN_PAYMENT", "PAYMENT_SENT_BY_ADMIN"] },
+    },
+    _sum: { amount: true },
+  });
+  const pendingReservedPre = Number(pendingAggPre._sum.amount ?? 0);
+  const availableBalance = Number(
+    Math.max(0, (Number(client.balance) || 0) - pendingReservedPre).toFixed(2)
+  );
   if (availableBalance < MIN_CLIENT_WITHDRAWAL_AMOUNT) {
     throw new AppError(
-      `Insufficient platform balance. Minimum withdrawal amount is ₹25,000 (Your available balance is ₹${availableBalance.toLocaleString("en-IN")})`,
+      `Insufficient available balance. Minimum withdrawal amount is ₹25,000 (Your available balance after pending withdrawals is ₹${availableBalance.toLocaleString("en-IN")})`,
       400
     );
   }
   if (availableBalance < numAmount) {
     throw new AppError(
-      `Insufficient platform balance. Available: ₹${availableBalance.toLocaleString("en-IN")}, Requested: ₹${numAmount.toLocaleString("en-IN")}`,
+      `Insufficient available balance after pending withdrawals. Available: ₹${availableBalance.toLocaleString("en-IN")}, Requested: ₹${numAmount.toLocaleString("en-IN")}`,
       400
     );
   }
@@ -250,18 +265,64 @@ export const createClientWithdrawalRequest = async ({
 
   const withdrawalId = generateClientWithdrawalId("CWTH");
 
-  const withdrawal = await prisma.clientWithdrawal.create({
-    data: {
-      withdrawalId,
-      clientId,
-      amount: numAmount,
-      destinationType: destType,
-      isManualDestination: Boolean(isManualDestination),
-      selectedAccountId: validSelectedAccountId,
-      destinationDetails: resolvedDestination,
-      notes: notes.trim().slice(0, 500),
-      status: "PENDING_ADMIN_PAYMENT",
-    },
+  const { withdrawal, outboxKeys } = await runTransaction(async (tx) => {
+    const lockedClient = await tx.clientAccount.update({
+      where: { id: clientId },
+      data: { updatedAt: new Date() },
+    });
+    const pendingAgg = await tx.clientWithdrawal.aggregate({
+      where: {
+        clientId,
+        status: { in: ["PENDING_ADMIN_PAYMENT", "PAYMENT_SENT_BY_ADMIN"] },
+      },
+      _sum: { amount: true },
+    });
+    const pendingReserved = Number(pendingAgg._sum.amount ?? 0);
+    const liveAvailable = Number(
+      Math.max(
+        0,
+        (Number(lockedClient.balance) || 0) - pendingReserved
+      ).toFixed(2)
+    );
+    if (liveAvailable < numAmount) {
+      throw new AppError(
+        `Insufficient available balance after pending withdrawals. Available: ₹${liveAvailable.toLocaleString("en-IN")}, Requested: ₹${numAmount.toLocaleString("en-IN")}`,
+        400
+      );
+    }
+
+    const created = await tx.clientWithdrawal.create({
+      data: {
+        withdrawalId,
+        clientId,
+        amount: numAmount,
+        destinationType: destType,
+        isManualDestination: Boolean(isManualDestination),
+        selectedAccountId: validSelectedAccountId,
+        destinationDetails: resolvedDestination,
+        notes: notes.trim().slice(0, 500),
+        status: "PENDING_ADMIN_PAYMENT",
+      },
+    });
+
+    const keys = await enqueueOutboxNotifications(tx, [
+      {
+        ownerRole: "client",
+        userId: clientId,
+        category: "withdrawal",
+        type: "withdrawal_submitted",
+        title: "Withdrawal Request Submitted",
+        body: `Your withdrawal request ${created.withdrawalId} of ₹${numAmount.toLocaleString("en-IN")} has been submitted and is awaiting admin review.`,
+        screen: "/withdrawals",
+        channelId: "withdrawals",
+        priority: "high",
+        relatedTransactionId: created.withdrawalId,
+        idempotencyKey: `cwth_submitted:${created.id}`,
+        data: { withdrawalId: created.withdrawalId, amount: numAmount },
+      },
+    ]);
+
+    return { withdrawal: created, outboxKeys: keys };
   });
 
   await logAction({
@@ -291,6 +352,7 @@ export const createClientWithdrawalRequest = async ({
       amount: numAmount,
     },
   });
+  void flushNotificationOutboxByKeys(outboxKeys);
 
   return {
     success: true,
@@ -831,6 +893,42 @@ export const adminSendClientWithdrawalPayment = async ({
       status: updated.status,
     },
   });
+  void sendNotificationToUser({
+    ownerRole: "client",
+    userId: updated.clientId,
+    category: "withdrawal",
+    type: "withdrawal_approved",
+    title: "Withdrawal Approved",
+    body: `Your withdrawal request of ₹${updated.amount.toLocaleString("en-IN")} has been approved by the admin.`,
+    screen: "/withdrawals",
+    channelId: "withdrawals",
+    priority: "high",
+    relatedTransactionId: updated.withdrawalId,
+    idempotencyKey: `cwth_approved:${updated.id}`,
+    data: {
+      withdrawalId: updated.withdrawalId,
+      amount: updated.amount,
+      transactionId: transactionId.trim(),
+    },
+  });
+  void sendNotificationToUser({
+    ownerRole: "client",
+    userId: updated.clientId,
+    category: "withdrawal",
+    type: "withdrawal_processing",
+    title: "Withdrawal Processing",
+    body: `Your withdrawal ${updated.withdrawalId} of ₹${updated.amount.toLocaleString("en-IN")} is being processed (UTR: ${transactionId.trim()}). Confirm receipt once payout arrives.`,
+    screen: "/withdrawals",
+    channelId: "withdrawals",
+    priority: "high",
+    relatedTransactionId: updated.withdrawalId,
+    idempotencyKey: `cwth_processing:${updated.id}`,
+    data: {
+      withdrawalId: updated.withdrawalId,
+      amount: updated.amount,
+      transactionId: transactionId.trim(),
+    },
+  });
 
   return {
     success: true,
@@ -887,17 +985,45 @@ export const clientApproveWithdrawal = async (
       throw new AppError("Client account record not found", 404);
     }
 
+    const settledAt = new Date();
+    const claim = await tx.clientWithdrawal.updateMany({
+      where: {
+        id: withdrawal.id,
+        clientId,
+        status: "PAYMENT_SENT_BY_ADMIN",
+      },
+      data: {
+        status: "APPROVED",
+        clientConfirmation: {
+          isApproved: true,
+          confirmedAt: settledAt.toISOString(),
+          rejectionReason: null,
+        },
+      },
+    });
+    if (claim.count !== 1) {
+      throw new AppError("This withdrawal has already been processed", 409);
+    }
+
     const balanceBefore = Number(client.balance) || 0;
-    if (balanceBefore < requestedAmount) {
+    const debitedClient = await tx.clientAccount.updateMany({
+      where: {
+        id: clientId,
+        balance: { gte: requestedAmount },
+      },
+      data: {
+        balance: { decrement: requestedAmount },
+      },
+    });
+    if (debitedClient.count !== 1) {
       throw new AppError(
         `Insufficient platform balance during settlement. Required: ₹${requestedAmount}, Available: ₹${balanceBefore}`,
         400
       );
     }
 
-    const updatedClient = await tx.clientAccount.update({
+    const updatedClient = await tx.clientAccount.findUniqueOrThrow({
       where: { id: clientId },
-      data: { balance: Number((balanceBefore - requestedAmount).toFixed(2)) },
     });
 
     const apd = asRecord(withdrawal.adminPaymentDetails);
@@ -919,17 +1045,10 @@ export const clientApproveWithdrawal = async (
         ? apd.paidAmount
         : requestedAmount - totalCombinedComm
     );
-    const settledAt = new Date();
 
     const updatedWithdrawal = await tx.clientWithdrawal.update({
       where: { id: withdrawal.id },
       data: {
-        status: "APPROVED",
-        clientConfirmation: {
-          isApproved: true,
-          confirmedAt: settledAt.toISOString(),
-          rejectionReason: null,
-        },
         financialSettlement: {
           balanceBefore,
           balanceAfter: updatedClient.balance,
@@ -964,10 +1083,50 @@ export const clientApproveWithdrawal = async (
       db: tx,
     });
 
+    const outboxKeys = await enqueueOutboxNotifications(tx, [
+      {
+        ownerRole: "client",
+        userId: clientId,
+        category: "withdrawal",
+        type: "withdrawal_completed",
+        title: "Withdrawal Completed",
+        body: `Your withdrawal ${withdrawal.withdrawalId} of ₹${requestedAmount.toLocaleString("en-IN")} has been completed and settled.`,
+        screen: "/withdrawals",
+        channelId: "withdrawals",
+        priority: "high",
+        relatedTransactionId: withdrawal.withdrawalId,
+        idempotencyKey: `cwth_completed:${withdrawal.id}`,
+        data: {
+          withdrawalId: withdrawal.withdrawalId,
+          amount: requestedAmount,
+          balanceAfter: updatedClient.balance,
+        },
+      },
+      {
+        ownerRole: "client",
+        userId: clientId,
+        category: "wallet",
+        type: "wallet_debited",
+        title: "Amount Debited",
+        body: `₹${requestedAmount.toLocaleString("en-IN")} has been debited from your wallet. Available balance: ₹${updatedClient.balance.toLocaleString("en-IN")}. Ref: ${withdrawal.withdrawalId}.`,
+        screen: "/transactions",
+        channelId: "payments",
+        priority: "high",
+        relatedTransactionId: withdrawal.withdrawalId,
+        idempotencyKey: `cwth_debit:${withdrawal.id}`,
+        data: {
+          amount: requestedAmount,
+          balance: updatedClient.balance,
+          withdrawalId: withdrawal.withdrawalId,
+        },
+      },
+    ]);
+
     return {
       success: true,
       message:
         "Withdrawal confirmed successfully! Payment received and receipt generated.",
+      outboxKeys,
       data: {
         receipt: {
           receiptNumber: `REC-${withdrawal.withdrawalId}`,
@@ -1012,8 +1171,13 @@ export const clientApproveWithdrawal = async (
       clientId,
     },
   });
+  void flushNotificationOutboxByKeys(result.outboxKeys);
 
-  return result;
+  return {
+    success: result.success,
+    message: result.message,
+    data: result.data,
+  };
 };
 
 export const clientRejectWithdrawal = async (
@@ -1053,8 +1217,12 @@ export const clientRejectWithdrawal = async (
     (rejectionReason ?? "").trim() ||
     "Payment not received in specified destination bank / wallet";
 
-  const updated = await prisma.clientWithdrawal.update({
-    where: { id: withdrawal.id },
+  const rejectClaim = await prisma.clientWithdrawal.updateMany({
+    where: {
+      id: withdrawal.id,
+      clientId,
+      status: { notIn: ["APPROVED", "REJECTED"] },
+    },
     data: {
       status: "REJECTED",
       clientConfirmation: {
@@ -1063,6 +1231,12 @@ export const clientRejectWithdrawal = async (
         rejectionReason: reason,
       },
     },
+  });
+  if (rejectClaim.count !== 1) {
+    throw new AppError("This withdrawal has already been processed", 409);
+  }
+  const updated = await prisma.clientWithdrawal.findUniqueOrThrow({
+    where: { id: withdrawal.id },
   });
 
   await logAction({
@@ -1089,6 +1263,20 @@ export const clientRejectWithdrawal = async (
       clientId,
       status: updated.status,
     },
+  });
+  void sendNotificationToUser({
+    ownerRole: "client",
+    userId: clientId,
+    category: "withdrawal",
+    type: "withdrawal_failed",
+    title: "Withdrawal Failed",
+    body: `Your withdrawal ${updated.withdrawalId} of ₹${updated.amount.toLocaleString("en-IN")} was marked failed/rejected. Reason: ${reason}.`,
+    screen: "/withdrawals",
+    channelId: "withdrawals",
+    priority: "high",
+    relatedTransactionId: updated.withdrawalId,
+    idempotencyKey: `cwth_failed:${updated.id}`,
+    data: { withdrawalId: updated.withdrawalId, amount: updated.amount, rejectionReason: reason },
   });
 
   return {

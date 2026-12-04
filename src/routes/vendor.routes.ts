@@ -181,6 +181,11 @@ router.post(
 );
 
 // Vendor commission withdrawals
+router.get(
+  "/withdrawals/eligibility",
+  authenticateVendor,
+  withdrawalController.vendorGetWithdrawalEligibility
+);
 router.post("/withdrawals", authenticateVendor, withdrawalController.vendorCreateWithdrawal);
 router.get("/withdrawals", authenticateVendor, withdrawalController.vendorGetWithdrawals);
 router.get("/withdrawals/:id", authenticateVendor, withdrawalController.vendorGetWithdrawalById);

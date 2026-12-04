@@ -47,4 +47,5 @@ export const env = {
   otpResendCooldownSeconds:
     Number(process.env.OTP_RESEND_COOLDOWN_SECONDS ?? 45) || 45,
   otpMaxAttempts: Number(process.env.OTP_MAX_ATTEMPTS ?? 5) || 5,
+  expoAccessToken: process.env.EXPO_ACCESS_TOKEN?.trim() || "",
 } as const;

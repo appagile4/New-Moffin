@@ -9,6 +9,11 @@ import { runTransaction } from "../utils/dbTransaction.js";
 import { parsePaginationParams } from "../utils/vendorSanitizer.js";
 import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
+import {
+  enqueueOutboxNotifications,
+  flushNotificationOutboxByKeys,
+  sendNotificationToUser,
+} from "./pushNotification.service.js";
 import { getVendorEffectiveCommission } from "./tierCalculation.service.js";
 import { generateTransactionNumber, getOrCreateVendorWallet } from "./wallet.service.js";
 
@@ -102,20 +107,48 @@ export const submitClientPayment = async ({
     );
   }
 
-  const normalizedMethod = String(paymentMethod || tx.paymentMethod || "")
-    .toLowerCase()
-    .trim();
+  const assignedMethod = tx.paymentMethod?.toLowerCase().trim() || "";
+  const rawSubmittedMethod = String(paymentMethod || "").toLowerCase().trim();
+  const normalizedMethod =
+    rawSubmittedMethod ||
+    (assignedMethod === "both"
+      ? walletId
+        ? "wallet"
+        : bankId
+          ? "bank"
+          : ""
+      : assignedMethod);
+
   if (
-    tx.paymentMethod &&
-    normalizedMethod !== tx.paymentMethod.toLowerCase()
+    assignedMethod &&
+    assignedMethod !== "both" &&
+    normalizedMethod !== assignedMethod
   ) {
     throw new AppError(
       `Payment method "${normalizedMethod}" does not match assigned method "${tx.paymentMethod}"`,
       400
     );
   }
+  if (
+    assignedMethod === "both" &&
+    normalizedMethod !== "wallet" &&
+    normalizedMethod !== "bank"
+  ) {
+    throw new AppError(
+      'Payment method must be either "wallet" or "bank" when "both" are available',
+      400
+    );
+  }
 
   const paymentDetails = (tx.paymentDetails ?? {}) as Record<string, unknown>;
+  const detailWallet =
+    paymentDetails.wallet && typeof paymentDetails.wallet === "object"
+      ? (paymentDetails.wallet as Record<string, unknown>)
+      : null;
+  const detailBank =
+    paymentDetails.bank && typeof paymentDetails.bank === "object"
+      ? (paymentDetails.bank as Record<string, unknown>)
+      : null;
 
   if (normalizedMethod === "wallet") {
     const cleanWalletId = walletId ? String(walletId).trim() : "";
@@ -125,10 +158,17 @@ export const submitClientPayment = async ({
         400
       );
     }
-    const assignedWalletId = String(paymentDetails.walletId ?? "");
+    const assignedWalletId = String(
+      paymentDetails.walletId ?? detailWallet?.walletId ?? detailWallet?.id ?? ""
+    );
+    const assignedWalletIdentifier = String(
+      paymentDetails.walletIdentifier ?? ""
+    );
     const matchesAssigned =
-      assignedWalletId &&
-      assignedWalletId.toLowerCase() === cleanWalletId.toLowerCase();
+      (assignedWalletId &&
+        assignedWalletId.toLowerCase() === cleanWalletId.toLowerCase()) ||
+      (assignedWalletIdentifier &&
+        assignedWalletIdentifier.toLowerCase() === cleanWalletId.toLowerCase());
     const matchesVendorWallets = tx.vendor?.wallets.some(
       (w) => w.walletId.toLowerCase() === cleanWalletId.toLowerCase()
     );
@@ -148,8 +188,12 @@ export const submitClientPayment = async ({
         400
       );
     }
-    const assignedAccountNo = String(paymentDetails.accountNumber ?? "");
-    const assignedBankId = String(paymentDetails.bankId ?? "");
+    const assignedAccountNo = String(
+      paymentDetails.accountNumber ?? detailBank?.accountNumber ?? ""
+    );
+    const assignedBankId = String(
+      paymentDetails.bankId ?? detailBank?.id ?? ""
+    );
     const matchesAssigned =
       (assignedAccountNo && assignedAccountNo === cleanBankId) ||
       (assignedBankId && assignedBankId === cleanBankId);
@@ -217,6 +261,22 @@ export const submitClientPayment = async ({
         action: "payment_submitted",
         transactionId: updated.transactionId,
         status: updated.status,
+        amount: numAmount,
+      },
+    });
+    void sendNotificationToUser({
+      ownerRole: "vendor",
+      userId: updated.vendorId,
+      category: "payment",
+      type: "payment_received",
+      title: "Payment Received — Action Required",
+      body: `₹${numAmount.toLocaleString("en-IN")} payment proof submitted (UTR: ${updated.externalTransactionId ?? "N/A"}) for ${updated.transactionId}. Tap to verify & settle.`,
+      screen: "/(vendor)/statement",
+      channelId: "payments",
+      priority: "high",
+      data: {
+        transactionId: updated.transactionId,
+        externalTransactionId: updated.externalTransactionId,
         amount: numAmount,
       },
     });
@@ -363,6 +423,35 @@ export const vendorApprovePayment = async (
       throw new AppError("Invalid approved amount", 400);
     }
 
+    const settledAt = new Date();
+    const claim = await trx.clientTransaction.updateMany({
+      where: {
+        id: tx.id,
+        vendorId,
+        status: {
+          in: [
+            "AWAITING_VENDOR_VERIFICATION",
+            "PAYMENT_SUBMITTED",
+            "ASSIGNED",
+            "ALLOCATED",
+          ],
+        },
+      },
+      data: {
+        status: "APPROVED",
+        allocationStatus: "COMPLETED",
+        approvedAmount,
+        approvedAt: settledAt,
+        approvedBy: vendorId,
+      },
+    });
+    if (claim.count !== 1) {
+      throw new AppError(
+        "This payment transaction has already been approved or settled",
+        409
+      );
+    }
+
     const tierInfo = await getVendorEffectiveCommission(vendorId, trx);
     const commissionPercentage = Number(tierInfo.commissionPercentage) || 0;
     const commissionAmount = Number(
@@ -423,15 +512,9 @@ export const vendorApprovePayment = async (
       },
     });
 
-    const settledAt = new Date();
     const updatedTx = await trx.clientTransaction.update({
       where: { id: tx.id },
       data: {
-        status: "APPROVED",
-        allocationStatus: "COMPLETED",
-        approvedAmount,
-        approvedAt: settledAt,
-        approvedBy: vendorId,
         tierAtTransaction: tierInfo.tierName,
         commissionPercentage,
         commissionAmount,
@@ -470,6 +553,46 @@ export const vendorApprovePayment = async (
       db: trx,
     });
 
+    const outboxKeys = await enqueueOutboxNotifications(trx, [
+      {
+        ownerRole: "vendor",
+        userId: vendorId,
+        category: "wallet",
+        type: "commission_credited",
+        title: "Amount Credited",
+        body: `₹${commissionAmount.toLocaleString("en-IN")} has been credited to your wallet. Available balance: ₹${updatedWallet.commissionBalance.toLocaleString("en-IN")}. Ref: ${tx.transactionId}.`,
+        screen: "/(vendor)/commission",
+        channelId: "payments",
+        priority: "high",
+        relatedTransactionId: tx.transactionId,
+        idempotencyKey: `vendor_comm_credit:${tx.id}`,
+        data: {
+          transactionId: tx.transactionId,
+          approvedAmount,
+          commissionAmount,
+          commissionBalance: updatedWallet.commissionBalance,
+        },
+      },
+      {
+        ownerRole: "client",
+        userId: client.id,
+        category: "wallet",
+        type: "client_payment_credited",
+        title: "Amount Credited",
+        body: `₹${approvedAmount.toLocaleString("en-IN")} has been credited to your wallet. Available balance: ₹${updatedClient.balance.toLocaleString("en-IN")}. Ref: ${tx.transactionId}.`,
+        screen: "/dashboard",
+        channelId: "payments",
+        priority: "high",
+        relatedTransactionId: tx.transactionId,
+        idempotencyKey: `client_pay_credit:${tx.id}`,
+        data: {
+          transactionId: tx.transactionId,
+          approvedAmount,
+          balance: updatedClient.balance,
+        },
+      },
+    ]);
+
     return {
       success: true,
       message:
@@ -484,6 +607,7 @@ export const vendorApprovePayment = async (
         clientNewBalance: updatedClient.balance,
         vendorCommissionBalance: updatedWallet.commissionBalance,
         approvedAt: updatedTx.approvedAt,
+        outboxKeys,
       },
     };
   });
@@ -508,8 +632,23 @@ export const vendorApprovePayment = async (
       vendorCommissionBalance: result.data.vendorCommissionBalance,
     },
   });
+  void flushNotificationOutboxByKeys(result.data.outboxKeys);
 
-  return result;
+  return {
+    success: result.success,
+    message: result.message,
+    data: {
+      transactionId: result.data.transactionId,
+      externalTransactionId: result.data.externalTransactionId,
+      status: result.data.status,
+      approvedAmount: result.data.approvedAmount,
+      commissionPercentage: result.data.commissionPercentage,
+      commissionAmount: result.data.commissionAmount,
+      clientNewBalance: result.data.clientNewBalance,
+      vendorCommissionBalance: result.data.vendorCommissionBalance,
+      approvedAt: result.data.approvedAt,
+    },
+  };
 };
 
 export const vendorRejectPayment = async (
@@ -545,22 +684,16 @@ export const vendorRejectPayment = async (
     const reason = rejectionReason?.trim() || "Payment not received in vendor account";
     const refundAmount =
       tx.allocatedAmount > 0 ? tx.allocatedAmount : tx.requestedAmount;
-
-    if (refundAmount > 0) {
-      const wallet = await getOrCreateVendorWallet(vendorId, trx);
-      const nextTransacted = Math.max(0, wallet.totalClientTransacted - refundAmount);
-      await trx.vendorWallet.update({
-        where: { id: wallet.id },
-        data: {
-          balance: { increment: refundAmount },
-          totalClientTransacted: nextTransacted,
-        },
-      });
-    }
-
     const rejectedAt = new Date();
-    const updatedTx = await trx.clientTransaction.update({
-      where: { id: tx.id },
+
+    const claim = await trx.clientTransaction.updateMany({
+      where: {
+        id: tx.id,
+        vendorId,
+        status: {
+          notIn: ["APPROVED", "COMPLETED", "REJECTED"],
+        },
+      },
       data: {
         status: "REJECTED",
         allocationStatus: "FAILED",
@@ -568,6 +701,33 @@ export const vendorRejectPayment = async (
         rejectedBy: vendorId,
         rejectionReason: reason,
       },
+    });
+    if (claim.count !== 1) {
+      throw new AppError(
+        "This payment transaction has already been processed",
+        409
+      );
+    }
+
+    let refundBalanceAfter: number | null = null;
+    if (refundAmount > 0) {
+      const wallet = await getOrCreateVendorWallet(vendorId, trx);
+      const nextTransacted = Math.max(0, wallet.totalClientTransacted - refundAmount);
+      const refundedWallet = await trx.vendorWallet.update({
+        where: { id: wallet.id },
+        data: {
+          balance: { increment: refundAmount },
+          totalClientTransacted: nextTransacted,
+        },
+      });
+      refundBalanceAfter = Math.max(
+        0,
+        refundedWallet.balance - refundedWallet.lockedBalance
+      );
+    }
+
+    const updatedTx = await trx.clientTransaction.findUniqueOrThrow({
+      where: { id: tx.id },
     });
 
     await logAction({
@@ -586,9 +746,54 @@ export const vendorRejectPayment = async (
       db: trx,
     });
 
+    const outboxKeys = await enqueueOutboxNotifications(trx, [
+      ...(refundAmount > 0 && refundBalanceAfter !== null
+        ? [
+            {
+              ownerRole: "vendor" as const,
+              userId: vendorId,
+              category: "wallet" as const,
+              type: "wallet_credited",
+              title: "Amount Credited",
+              body: `₹${refundAmount.toLocaleString("en-IN")} has been credited to your wallet. Available balance: ₹${refundBalanceAfter.toLocaleString("en-IN")}. Ref: ${updatedTx.transactionId} (Refund).`,
+              screen: "/(vendor)/statement",
+              channelId: "payments",
+              priority: "high" as const,
+              relatedTransactionId: updatedTx.transactionId,
+              idempotencyKey: `client_pay_refund:${tx.id}`,
+              data: {
+                transactionId: updatedTx.transactionId,
+                amount: refundAmount,
+                balance: refundBalanceAfter,
+                reason,
+              },
+            },
+          ]
+        : []),
+      {
+        ownerRole: "client",
+        userId: updatedTx.clientId,
+        category: "payment",
+        type: "client_payment_rejected",
+        title: "Payment Request Rejected",
+        body: `Your payment ${updatedTx.transactionId} (₹${refundAmount.toLocaleString("en-IN")}) was rejected by the vendor. Reason: ${reason}.`,
+        screen: "/transactions",
+        channelId: "admin_updates",
+        priority: "high",
+        relatedTransactionId: updatedTx.transactionId,
+        idempotencyKey: `client_pay_rejected:${tx.id}`,
+        data: {
+          transactionId: updatedTx.transactionId,
+          amount: refundAmount,
+          rejectionReason: reason,
+        },
+      },
+    ]);
+
     return {
       success: true,
       message: "Payment rejected successfully. Reserved vendor funds restored.",
+      outboxKeys,
       data: {
         transactionId: updatedTx.transactionId,
         status: updatedTx.status,
@@ -614,8 +819,13 @@ export const vendorRejectPayment = async (
       action: "funds_restored",
     },
   });
+  void flushNotificationOutboxByKeys(result.outboxKeys);
 
-  return result;
+  return {
+    success: result.success,
+    message: result.message,
+    data: result.data,
+  };
 };
 
 export const getClientBalanceAndHistory = async (

@@ -4,7 +4,305 @@ import { AppError } from "../middleware/errorHandler.js";
 import { runTransaction } from "../utils/dbTransaction.js";
 import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
+import { sendNotificationToUser } from "./pushNotification.service.js";
 import { seedDefaultTiers } from "./tier.service.js";
+
+export const REQUIRED_SILVER_V_ACHIEVEMENTS = 2;
+export const SILVER_V_TIER_NAME = "Silver V";
+export const DEFAULT_SILVER_V_MIN_TOP_UP = 200001;
+export const DEFAULT_SILVER_V_ORDER_PRIORITY = 6;
+
+export interface VendorSilverVAchievementItem {
+  id: string;
+  tierName: string;
+  year: number;
+  month: number;
+  monthLabel: string | null;
+  achievedTierName: string;
+  totalMonthlyTopUp: number;
+  achievedAt: Date;
+  source: string;
+  isVerified: boolean;
+}
+
+export interface VendorWithdrawalEligibilitySummary {
+  silverVAchievementCount: number;
+  requiredAchievements: number;
+  remainingAchievements: number;
+  isWithdrawalEligible: boolean;
+  withdrawalUnlockedAt: Date | null;
+  eligibilityStatusLabel: "UNLOCKED" | "IN_PROGRESS" | "LOCKED";
+  eligibilityBannerMessage: string;
+  achievements: VendorSilverVAchievementItem[];
+}
+
+const resolveSilverVThreshold = async (
+  db: Prisma.TransactionClient | typeof prisma = prisma
+): Promise<{
+  tierId: string | null;
+  minTopUp: number;
+  orderPriority: number;
+}> => {
+  await seedDefaultTiers();
+
+  const silverV = await db.vendorTier.findFirst({
+    where: {
+      isActive: true,
+      OR: [
+        { name: SILVER_V_TIER_NAME },
+        { displayName: SILVER_V_TIER_NAME },
+        { divisionGroup: "Silver" },
+      ],
+    },
+    orderBy: [{ orderPriority: "asc" }, { minTopUp: "asc" }],
+    select: { id: true, minTopUp: true, orderPriority: true },
+  });
+
+  return {
+    tierId: silverV?.id ?? null,
+    minTopUp: silverV?.minTopUp ?? DEFAULT_SILVER_V_MIN_TOP_UP,
+    orderPriority: silverV?.orderPriority ?? DEFAULT_SILVER_V_ORDER_PRIORITY,
+  };
+};
+
+const syncVendorSilverVStateInDb = async (
+  vendorId: string,
+  db: Prisma.TransactionClient | typeof prisma = prisma
+): Promise<{
+  silverVAchievementCount: number;
+  isWithdrawalEligible: boolean;
+  withdrawalUnlockedAt: Date | null;
+  justUnlockedWithdrawal: boolean;
+}> => {
+  const [vendor, verifiedCount] = await Promise.all([
+    db.vendor.findUnique({
+      where: { id: vendorId },
+      select: {
+        silverVAchievementCount: true,
+        isWithdrawalEligible: true,
+        withdrawalUnlockedAt: true,
+      },
+    }),
+    db.vendorTierAchievement.count({
+      where: {
+        vendorId,
+        tierName: SILVER_V_TIER_NAME,
+        isVerified: true,
+      },
+    }),
+  ]);
+
+  const previouslyEligible = Boolean(vendor?.isWithdrawalEligible);
+  const nextEligible =
+    previouslyEligible || verifiedCount >= REQUIRED_SILVER_V_ACHIEVEMENTS;
+  const nextUnlockedAt =
+    vendor?.withdrawalUnlockedAt ?? (nextEligible ? new Date() : null);
+  const justUnlockedWithdrawal = !previouslyEligible && nextEligible;
+
+  if (
+    vendor &&
+    (vendor.silverVAchievementCount !== verifiedCount ||
+      vendor.isWithdrawalEligible !== nextEligible ||
+      Boolean(vendor.withdrawalUnlockedAt) !== Boolean(nextUnlockedAt))
+  ) {
+    await db.vendor.update({
+      where: { id: vendorId },
+      data: {
+        silverVAchievementCount: verifiedCount,
+        isWithdrawalEligible: nextEligible,
+        withdrawalUnlockedAt: nextUnlockedAt,
+      },
+    });
+  }
+
+  return {
+    silverVAchievementCount: verifiedCount,
+    isWithdrawalEligible: nextEligible,
+    withdrawalUnlockedAt: nextUnlockedAt,
+    justUnlockedWithdrawal,
+  };
+};
+
+const recordVerifiedSilverVAchievementIfQualified = async ({
+  vendorId,
+  year,
+  month,
+  monthLabel,
+  totalTopUp,
+  matchedTier,
+  source = "AUTO_TOPUP",
+  db = prisma,
+}: {
+  vendorId: string;
+  year: number;
+  month: number;
+  monthLabel: string;
+  totalTopUp: number;
+  matchedTier: VendorTier;
+  source?: string;
+  db?: Prisma.TransactionClient | typeof prisma;
+}): Promise<{
+  recordedNew: boolean;
+  silverVAchievementCount: number;
+  isWithdrawalEligible: boolean;
+  justUnlockedWithdrawal: boolean;
+}> => {
+  const threshold = await resolveSilverVThreshold(db);
+  const qualifies =
+    Number(totalTopUp) >= threshold.minTopUp &&
+    matchedTier.orderPriority >= threshold.orderPriority;
+
+  let recordedNew = false;
+  if (qualifies) {
+    const insertResult = await db.vendorTierAchievement.createMany({
+      data: [
+        {
+          vendorId,
+          tierName: SILVER_V_TIER_NAME,
+          year,
+          month,
+          monthLabel,
+          achievedTierId: matchedTier.id,
+          achievedTierName: matchedTier.displayName,
+          totalMonthlyTopUp: Number(totalTopUp),
+          source,
+          isVerified: true,
+        },
+      ],
+      skipDuplicates: true,
+    });
+    recordedNew = insertResult.count > 0;
+
+    if (!recordedNew) {
+      await db.vendorTierAchievement.updateMany({
+        where: {
+          vendorId,
+          tierName: SILVER_V_TIER_NAME,
+          year,
+          month,
+          totalMonthlyTopUp: { lt: Number(totalTopUp) },
+        },
+        data: {
+          achievedTierId: matchedTier.id,
+          achievedTierName: matchedTier.displayName,
+          totalMonthlyTopUp: Number(totalTopUp),
+        },
+      });
+    }
+  }
+
+  const synced = await syncVendorSilverVStateInDb(vendorId, db);
+  return {
+    recordedNew,
+    silverVAchievementCount: synced.silverVAchievementCount,
+    isWithdrawalEligible: synced.isWithdrawalEligible,
+    justUnlockedWithdrawal: synced.justUnlockedWithdrawal,
+  };
+};
+
+export const backfillVendorSilverVAchievements = async (
+  vendorId: string,
+  db: Prisma.TransactionClient | typeof prisma = prisma
+): Promise<void> => {
+  const threshold = await resolveSilverVThreshold(db);
+  const qualifyingMonths = await db.vendorMonthlyTier.findMany({
+    where: {
+      vendorId,
+      totalTopUp: { gte: threshold.minTopUp },
+    },
+    orderBy: [{ year: "asc" }, { month: "asc" }],
+  });
+
+  if (qualifyingMonths.length > 0) {
+    await db.vendorTierAchievement.createMany({
+      data: qualifyingMonths.map((rec) => ({
+        vendorId,
+        tierName: SILVER_V_TIER_NAME,
+        year: rec.year,
+        month: rec.month,
+        monthLabel: rec.monthLabel || getMonthLabel(rec.year, rec.month),
+        achievedTierId: rec.currentTierId,
+        achievedTierName: rec.currentTierDisplayName || rec.currentTierName,
+        totalMonthlyTopUp: rec.totalTopUp,
+        source: "BACKFILL",
+        isVerified: true,
+      })),
+      skipDuplicates: true,
+    });
+  }
+
+  await syncVendorSilverVStateInDb(vendorId, db);
+};
+
+export const getVendorWithdrawalEligibilitySummary = async (
+  vendorId: string,
+  db: Prisma.TransactionClient | typeof prisma = prisma
+): Promise<VendorWithdrawalEligibilitySummary> => {
+  await backfillVendorSilverVAchievements(vendorId, db);
+
+  const [vendor, achievements] = await Promise.all([
+    db.vendor.findUnique({
+      where: { id: vendorId },
+      select: {
+        silverVAchievementCount: true,
+        isWithdrawalEligible: true,
+        withdrawalUnlockedAt: true,
+      },
+    }),
+    db.vendorTierAchievement.findMany({
+      where: {
+        vendorId,
+        tierName: SILVER_V_TIER_NAME,
+        isVerified: true,
+      },
+      orderBy: [{ year: "desc" }, { month: "desc" }, { achievedAt: "desc" }],
+      select: {
+        id: true,
+        tierName: true,
+        year: true,
+        month: true,
+        monthLabel: true,
+        achievedTierName: true,
+        totalMonthlyTopUp: true,
+        achievedAt: true,
+        source: true,
+        isVerified: true,
+      },
+    }),
+  ]);
+
+  const count = Math.max(
+    vendor?.silverVAchievementCount ?? 0,
+    achievements.length
+  );
+  const isWithdrawalEligible =
+    Boolean(vendor?.isWithdrawalEligible) ||
+    count >= REQUIRED_SILVER_V_ACHIEVEMENTS;
+  const remaining = Math.max(0, REQUIRED_SILVER_V_ACHIEVEMENTS - count);
+
+  const eligibilityStatusLabel = isWithdrawalEligible
+    ? "UNLOCKED"
+    : count === 1
+      ? "IN_PROGRESS"
+      : "LOCKED";
+
+  const eligibilityBannerMessage = isWithdrawalEligible
+    ? "Your withdrawal eligibility is unlocked. Minimum withdrawal amount is ₹25,000, subject to available wallet balance."
+    : count === 1
+      ? "Complete one more Silver V Tier achievement to unlock withdrawals."
+      : "Achieve Silver V Tier at least 2 times in your lifetime to unlock withdrawals (minimum ₹25,000).";
+
+  return {
+    silverVAchievementCount: count,
+    requiredAchievements: REQUIRED_SILVER_V_ACHIEVEMENTS,
+    remainingAchievements: remaining,
+    isWithdrawalEligible,
+    withdrawalUnlockedAt: vendor?.withdrawalUnlockedAt ?? null,
+    eligibilityStatusLabel,
+    eligibilityBannerMessage,
+    achievements,
+  };
+};
 
 const MONTH_NAMES = [
   "January",
@@ -316,8 +614,19 @@ export const recalculateVendorMonthlyTier = async (
     },
   });
 
+  let createdMovementId: string | null = null;
+  let isDowngrade = false;
   if (!isManual && previousTierId !== currentTier.id) {
-    await db.tierMovementLog.create({
+    const previousTier = previousTierId
+      ? await db.vendorTier.findUnique({
+          where: { id: previousTierId },
+          select: { orderPriority: true },
+        })
+      : null;
+    isDowngrade = Boolean(
+      previousTier && currentTier.orderPriority < previousTier.orderPriority
+    );
+    const movement = await db.tierMovementLog.create({
       data: {
         vendorId,
         year,
@@ -333,7 +642,19 @@ export const recalculateVendorMonthlyTier = async (
         reason: options.reason || "Top-up volume threshold reached",
       },
     });
+    createdMovementId = movement.id;
   }
+
+  const achievementState = await recordVerifiedSilverVAchievementIfQualified({
+    vendorId,
+    year,
+    month,
+    monthLabel: updated.monthLabel || getMonthLabel(year, month),
+    totalTopUp,
+    matchedTier: currentTier,
+    source: "AUTO_TOPUP",
+    db,
+  });
 
   await db.vendor.update({
     where: { id: vendorId },
@@ -344,8 +665,85 @@ export const recalculateVendorMonthlyTier = async (
       currentTierDisplayName: updated.currentTierDisplayName,
       commissionMode: updated.commissionMode,
       effectiveCommissionRate: updated.effectiveCommissionRate,
+      silverVAchievementCount: achievementState.silverVAchievementCount,
+      isWithdrawalEligible: achievementState.isWithdrawalEligible,
     },
   });
+
+  if (achievementState.justUnlockedWithdrawal) {
+    setImmediate(() => {
+      void sendNotificationToUser({
+        ownerRole: "vendor",
+        userId: vendorId,
+        category: "withdrawal",
+        type: "silver_v_achievement_completed",
+        title: "Silver V Achievement Completed (2/2)",
+        body: "Congratulations! You achieved Silver V Tier twice in your lifetime. Withdrawal eligibility (min ₹25,000) is now permanently unlocked.",
+        screen: "/Screens/vendor/withdrawals",
+        channelId: "withdrawals",
+        priority: "high",
+        idempotencyKey: `silver_v_unlocked:${vendorId}`,
+        data: {
+          silverVAchievementCount: achievementState.silverVAchievementCount,
+          isWithdrawalEligible: true,
+        },
+      });
+    });
+  } else if (
+    achievementState.recordedNew &&
+    achievementState.silverVAchievementCount === 1
+  ) {
+    setImmediate(() => {
+      void sendNotificationToUser({
+        ownerRole: "vendor",
+        userId: vendorId,
+        category: "tier",
+        type: "silver_v_achievement_completed",
+        title: "Silver V Achievement Completed (1/2)",
+        body: "Complete one more Silver V Tier achievement to unlock withdrawals.",
+        screen: "/Screens/vendor/withdrawals",
+        channelId: "account_kyc",
+        priority: "default",
+        idempotencyKey: `silver_v_1:${vendorId}:${year}:${month}`,
+        data: {
+          silverVAchievementCount: 1,
+          isWithdrawalEligible: false,
+        },
+      });
+    });
+  }
+
+  if (!isManual && previousTierId !== currentTier.id) {
+    const newDisplay = currentTier.displayName;
+    const newRate = currentTier.commissionRate;
+    setImmediate(() => {
+      void sendNotificationToUser({
+        ownerRole: "vendor",
+        userId: vendorId,
+        category: "tier",
+        type: isDowngrade ? "tier_downgraded" : "tier_upgraded",
+        title: isDowngrade
+          ? `Tier Downgraded: ${newDisplay}`
+          : `Tier Upgraded: ${newDisplay}`,
+        body: isDowngrade
+          ? `Your tier moved to ${newDisplay} (${newRate}% commission rate) based on ₹${totalTopUp.toLocaleString("en-IN")} monthly top-up volume.`
+          : `Congratulations! You have been upgraded to ${newDisplay} (${newRate}% commission rate) based on ₹${totalTopUp.toLocaleString("en-IN")} monthly top-up volume.`,
+        screen: "/Screens/vendor/tiers",
+        channelId: "account_kyc",
+        priority: "default",
+        ...(createdMovementId
+          ? { idempotencyKey: `tier_move:${createdMovementId}` }
+          : {}),
+        data: {
+          previousTierName,
+          newTierName: newDisplay,
+          effectiveCommissionRate: newRate,
+          totalMonthlyTopUp: totalTopUp,
+          isDowngrade,
+        },
+      });
+    });
+  }
 
   return updated;
 };
@@ -468,6 +866,21 @@ export const setManualCommission = async (
       action: "manual_commission_set",
     },
   });
+  void sendNotificationToUser({
+    ownerRole: "vendor",
+    userId: vendorId,
+    category: "tier",
+    type: "manual_commission_set",
+    title: "Commission Rate Updated",
+    body: `Admin set your effective commission rate to ${result.effectiveCommissionRate}% (${result.currentTierDisplayName}).`,
+    screen: "/Screens/vendor/tiers",
+    channelId: "account_kyc",
+    priority: "high",
+    data: {
+      effectiveCommissionRate: result.effectiveCommissionRate,
+      tierDisplayName: result.currentTierDisplayName,
+    },
+  });
 
   return result;
 };
@@ -584,6 +997,21 @@ export const removeManualCommission = async (
       action: "manual_commission_removed",
     },
   });
+  void sendNotificationToUser({
+    ownerRole: "vendor",
+    userId: vendorId,
+    category: "tier",
+    type: "manual_commission_removed",
+    title: "Tier Commission Mode Updated",
+    body: `Your commission reverted to automatic monthly tier: ${result.currentTierDisplayName} (${result.effectiveCommissionRate}%).`,
+    screen: "/Screens/vendor/tiers",
+    channelId: "account_kyc",
+    priority: "default",
+    data: {
+      effectiveCommissionRate: result.effectiveCommissionRate,
+      tierDisplayName: result.currentTierDisplayName,
+    },
+  });
 
   return result;
 };
@@ -631,13 +1059,14 @@ export const getVendorEffectiveCommission = async (
 
 export const getVendorProgressSummary = async (vendorId: string) => {
   const monthlyRecord = await recalculateVendorMonthlyTier(vendorId);
-  const [currentTierObj, nextTierObj] = await Promise.all([
+  const [currentTierObj, nextTierObj, eligibility] = await Promise.all([
     monthlyRecord.currentTierId
       ? prisma.vendorTier.findUnique({ where: { id: monthlyRecord.currentTierId } })
       : null,
     monthlyRecord.nextTierId
       ? prisma.vendorTier.findUnique({ where: { id: monthlyRecord.nextTierId } })
       : null,
+    getVendorWithdrawalEligibilitySummary(vendorId),
   ]);
 
   const isMaxTier =
@@ -670,6 +1099,11 @@ export const getVendorProgressSummary = async (vendorId: string) => {
       effectiveRate: monthlyRecord.effectiveCommissionRate,
       manualRate: monthlyRecord.manualCommissionRate,
     },
+    silverVAchievementCount: eligibility.silverVAchievementCount,
+    requiredSilverVAchievements: eligibility.requiredAchievements,
+    isWithdrawalEligible: eligibility.isWithdrawalEligible,
+    withdrawalUnlockedAt: eligibility.withdrawalUnlockedAt,
+    withdrawalEligibility: eligibility,
     lastUpdatedAt: monthlyRecord.lastUpdatedAt,
   };
 };
@@ -696,6 +1130,17 @@ export const finalizeMonthlyCycle = async (
     const rec = await getOrCreateMonthlyRecord(v.id, year, month);
     const monthVolume = await calculateMonthlyTopUpSum(v.id, year, month);
     totalCycleVolume += monthVolume;
+
+    const { currentTier } = await findMatchingTier(monthVolume);
+    await recordVerifiedSilverVAchievementIfQualified({
+      vendorId: v.id,
+      year,
+      month,
+      monthLabel: rec.monthLabel || getMonthLabel(year, month),
+      totalTopUp: monthVolume,
+      matchedTier: currentTier,
+      source: "MONTHLY_CYCLE",
+    });
 
     if (!rec.isClosed) {
       await prisma.vendorMonthlyTier.update({

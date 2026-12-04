@@ -263,6 +263,28 @@ export const deactivateVendor = asyncHandler(async (req, res) => {
   sendSuccess(res, 200, "Vendor account deactivated successfully", { vendor });
 });
 
+export const setVendorWithdrawalEligibility = asyncHandler(async (req, res) => {
+  const adminId = requireAdminId(req);
+  const isEligible = Boolean(req.body?.isWithdrawalEligible);
+  const reason = String(req.body?.reason ?? "");
+  const vendor =
+    await vendorProfileService.setVendorWithdrawalEligibilityAdmin(
+      String(req.params.vendorId),
+      isEligible,
+      reason,
+      adminId
+    );
+
+  sendSuccess(
+    res,
+    200,
+    isEligible
+      ? "Vendor withdrawal eligibility enabled successfully"
+      : "Vendor withdrawal eligibility disabled successfully",
+    { vendor }
+  );
+});
+
 export const reviewVendorDocument = asyncHandler(async (req, res) => {
   const adminId = requireAdminId(req);
   const document = await vendorProfileService.reviewVendorDocumentAdmin(

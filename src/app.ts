@@ -9,6 +9,7 @@ import bloggerRoutes from "./routes/blogger.routes.js";
 import clientRoutes from "./routes/client.routes.js";
 import fcfsAllocationRoutes from "./routes/fcfsAllocation.routes.js";
 import healthRoutes from "./routes/health.routes.js";
+import notificationRoutes from "./routes/notification.routes.js";
 import vendorRoutes from "./routes/vendor.routes.js";
 import vendorAuthRoutes from "./routes/vendorAuth.routes.js";
 import websitePublicRoutes from "./routes/websitePublic.routes.js";
@@ -69,6 +70,7 @@ app.use("/api/client", fcfsAllocationRoutes);
 app.use("/api/fcfs", fcfsAllocationRoutes);
 app.use("/api/website", websitePublicRoutes);
 app.use("/api/blogger", bloggerRoutes);
+app.use("/api/notifications", notificationRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

@@ -23,11 +23,18 @@ import {
 } from "../utils/vendorSanitizer.js";
 import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
+import { sendNotificationToUser } from "./pushNotification.service.js";
 import { syncVendorToQueue } from "./fcfs.service.js";
-import { getKolkataDate } from "./tierCalculation.service.js";
+import {
+  backfillVendorSilverVAchievements,
+  getKolkataDate,
+  REQUIRED_SILVER_V_ACHIEVEMENTS,
+} from "./tierCalculation.service.js";
 import { getOrCreateVendorWallet } from "./wallet.service.js";
 
 const buildVendorWithRelations = async (vendorId: string) => {
+  await backfillVendorSilverVAchievements(vendorId);
+
   const vendor = await prisma.vendor.findUnique({
     where: { id: vendorId },
     include: {
@@ -41,6 +48,10 @@ const buildVendorWithRelations = async (vendorId: string) => {
       },
       documents: {
         orderBy: { createdAt: "desc" },
+      },
+      tierAchievements: {
+        where: { isVerified: true },
+        orderBy: [{ year: "desc" }, { month: "desc" }, { achievedAt: "desc" }],
       },
       financialWallet: true,
     },
@@ -64,6 +75,7 @@ export const getVendorProfileWithRelations = async (vendorId: string) => {
   const safe = sanitizeVendorRecord(vendor);
   return {
     ...safe,
+    requiredSilverVAchievements: REQUIRED_SILVER_V_ACHIEVEMENTS,
     currentTierName:
       monthly?.currentTierDisplayName ||
       monthly?.currentTierName ||
@@ -273,6 +285,26 @@ export const updateVendorProfileDetails = async (
 // BANK ACCOUNTS CRUD
 // =============================================================================
 
+const notifyVendorPaymentMethodUpdated = (input: {
+  vendorId: string;
+  body: string;
+  screen: "/Screens/vendor/bank-accounts" | "/Screens/vendor/wallets";
+  data?: Record<string, unknown>;
+}) => {
+  void sendNotificationToUser({
+    ownerRole: "vendor",
+    userId: input.vendorId,
+    category: "account",
+    type: "payment_method_updated",
+    title: "Payment Method Updated",
+    body: input.body,
+    screen: input.screen,
+    channelId: "account_kyc",
+    priority: "default",
+    data: input.data,
+  });
+};
+
 export const getVendorBankAccounts = async (vendorId: string) => {
   return prisma.vendorBankAccount.findMany({
     where: { vendorId, isActive: true },
@@ -312,7 +344,7 @@ export const addVendorBankAccount = async (
     );
   }
 
-  return prisma.$transaction(async (tx) => {
+  const res = await prisma.$transaction(async (tx) => {
     const activeCount = await tx.vendorBankAccount.count({
       where: { vendorId, isActive: true },
     });
@@ -348,6 +380,15 @@ export const addVendorBankAccount = async (
 
     return { bankAccount: created, bankAccounts };
   });
+
+  notifyVendorPaymentMethodUpdated({
+    vendorId,
+    body: `New bank account ${res.bankAccount.bankName} (****${res.bankAccount.accountNumber.slice(-4)}) has been added${res.bankAccount.isDefault ? " as your default payout bank" : ""}.`,
+    screen: "/Screens/vendor/bank-accounts",
+    data: { bankAccountId: res.bankAccount.id },
+  });
+
+  return res;
 };
 
 export const updateVendorBankAccount = async (
@@ -362,7 +403,7 @@ export const updateVendorBankAccount = async (
     isDefault?: unknown;
   }
 ) => {
-  return prisma.$transaction(async (tx) => {
+  const res = await prisma.$transaction(async (tx) => {
     const existing = await tx.vendorBankAccount.findFirst({
       where: { id: bankAccountId, vendorId, isActive: true },
     });
@@ -408,6 +449,15 @@ export const updateVendorBankAccount = async (
 
     return { bankAccount: updated, bankAccounts };
   });
+
+  notifyVendorPaymentMethodUpdated({
+    vendorId,
+    body: `Your bank account ${res.bankAccount.bankName} (****${res.bankAccount.accountNumber.slice(-4)}) has been updated.`,
+    screen: "/Screens/vendor/bank-accounts",
+    data: { bankAccountId: res.bankAccount.id },
+  });
+
+  return res;
 };
 
 export const deleteVendorBankAccount = async (
@@ -445,7 +495,7 @@ export const setDefaultVendorBankAccount = async (
   vendorId: string,
   bankAccountId: string
 ) => {
-  return prisma.$transaction(async (tx) => {
+  const res = await prisma.$transaction(async (tx) => {
     const existing = await tx.vendorBankAccount.findFirst({
       where: { id: bankAccountId, vendorId, isActive: true },
     });
@@ -470,6 +520,15 @@ export const setDefaultVendorBankAccount = async (
 
     return { bankAccount: updated, bankAccounts };
   });
+
+  notifyVendorPaymentMethodUpdated({
+    vendorId,
+    body: `Your default payout bank account is now ${res.bankAccount.bankName} (****${res.bankAccount.accountNumber.slice(-4)}).`,
+    screen: "/Screens/vendor/bank-accounts",
+    data: { bankAccountId: res.bankAccount.id, isDefault: true },
+  });
+
+  return res;
 };
 
 // =============================================================================
@@ -513,7 +572,7 @@ export const addVendorWallet = async (
   }
 
   try {
-    return await prisma.$transaction(async (tx) => {
+    const res = await prisma.$transaction(async (tx) => {
       const activeCount = await tx.vendorPaymentWallet.count({
         where: { vendorId, isActive: true },
       });
@@ -547,6 +606,15 @@ export const addVendorWallet = async (
 
       return { wallet: created, wallets };
     });
+
+    notifyVendorPaymentMethodUpdated({
+      vendorId,
+      body: `New wallet/UPI ${res.wallet.walletName} (${res.wallet.walletId}) has been added${res.wallet.isDefault ? " as your default wallet" : ""}.`,
+      screen: "/Screens/vendor/wallets",
+      data: { walletId: res.wallet.id },
+    });
+
+    return res;
   } catch (err) {
     if (uploadedPublicId) {
       await destroyCloudinaryAsset(uploadedPublicId);
@@ -630,6 +698,13 @@ export const updateVendorWallet = async (
       if (oldId) await destroyCloudinaryAsset(oldId);
     }
 
+    notifyVendorPaymentMethodUpdated({
+      vendorId,
+      body: `Your wallet/UPI ${result.wallet.walletName} (${result.wallet.walletId}) has been updated.`,
+      screen: "/Screens/vendor/wallets",
+      data: { walletId: result.wallet.id },
+    });
+
     return result;
   } catch (err) {
     if (uploadedPublicId) {
@@ -679,7 +754,7 @@ export const setDefaultVendorWallet = async (
   vendorId: string,
   walletSubId: string
 ) => {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const existing = await tx.vendorPaymentWallet.findFirst({
       where: { id: walletSubId, vendorId, isActive: true },
     });
@@ -704,6 +779,15 @@ export const setDefaultVendorWallet = async (
 
     return { wallet: updated, wallets };
   });
+
+  notifyVendorPaymentMethodUpdated({
+    vendorId,
+    body: `Your default wallet/UPI has been set to ${result.wallet.walletName} (${result.wallet.walletId}).`,
+    screen: "/Screens/vendor/wallets",
+    data: { walletId: result.wallet.id, isDefault: true },
+  });
+
+  return result;
 };
 
 // =============================================================================
@@ -840,6 +924,23 @@ export const getPendingVendorsAdmin = async (
       orderBy: { createdAt: "desc" },
       skip,
       take: limit,
+      include: {
+        financialWallet: {
+          select: {
+            balance: true,
+            lockedBalance: true,
+            commissionBalance: true,
+            totalDeposited: true,
+            totalCommissionEarned: true,
+            totalWithdrawn: true,
+          },
+        },
+        bankAccounts: {
+          where: { isActive: true },
+          orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }],
+          take: 2,
+        },
+      },
     }),
     prisma.vendor.count({ where }),
   ]);
@@ -900,6 +1001,23 @@ export const getAllVendorsAdmin = async (
       orderBy: { createdAt: "desc" },
       skip,
       take: limit,
+      include: {
+        financialWallet: {
+          select: {
+            balance: true,
+            lockedBalance: true,
+            commissionBalance: true,
+            totalDeposited: true,
+            totalCommissionEarned: true,
+            totalWithdrawn: true,
+          },
+        },
+        bankAccounts: {
+          where: { isActive: true },
+          orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }],
+          take: 2,
+        },
+      },
     }),
     prisma.vendor.count({ where }),
   ]);
@@ -986,6 +1104,20 @@ export const approveVendorAdmin = async (vendorId: string, adminId: string) => {
       verificationStatus: updated.verificationStatus,
     },
   });
+  void sendNotificationToUser({
+    ownerRole: "vendor",
+    userId: vendorId,
+    category: "kyc",
+    type: "vendor_kyc_approved",
+    title: "Account Approved by Admin",
+    body: "Your Mofinn vendor KYC verification has been approved. Your wallet & FCFS allocation queue are now active!",
+    screen: "/(vendor)/profile",
+    channelId: "account_kyc",
+    priority: "high",
+    data: {
+      verificationStatus: updated.verificationStatus,
+    },
+  });
   return sanitized;
 };
 
@@ -1028,6 +1160,21 @@ export const rejectVendorAdmin = async (
     payload: {
       action: "rejected",
       verificationStatus: updated.verificationStatus,
+    },
+  });
+  void sendNotificationToUser({
+    ownerRole: "vendor",
+    userId: vendorId,
+    category: "admin_response",
+    type: "vendor_kyc_rejected",
+    title: "KYC Verification Update",
+    body: `Admin reviewed your account: Rejected (${cleanReason}). Review documents and update your details.`,
+    screen: "/Screens/vendor/documents",
+    channelId: "admin_updates",
+    priority: "high",
+    data: {
+      verificationStatus: updated.verificationStatus,
+      rejectionReason: cleanReason,
     },
   });
   return sanitized;
@@ -1073,6 +1220,89 @@ export const setVendorActiveStatusAdmin = async (
       isActive,
     },
   });
+  void sendNotificationToUser({
+    ownerRole: "vendor",
+    userId: vendorId,
+    category: "account",
+    type: isActive ? "vendor_account_activated" : "vendor_account_suspended",
+    title: isActive ? "Account Activated" : "Account Suspended",
+    body: isActive
+      ? "Your Mofinn vendor account has been activated by an administrator."
+      : "Your Mofinn vendor account has been suspended by an administrator. Contact support for assistance.",
+    screen: "/(vendor)/profile",
+    channelId: "account_kyc",
+    priority: "high",
+    data: { isActive },
+  });
+  return sanitized;
+};
+
+export const setVendorWithdrawalEligibilityAdmin = async (
+  vendorId: string,
+  isWithdrawalEligible: boolean,
+  reason: string,
+  adminId: string
+) => {
+  const existing = await prisma.vendor.findUnique({ where: { id: vendorId } });
+  if (!existing) {
+    throw new AppError("Vendor not found", 404);
+  }
+
+  const cleanReason =
+    String(reason ?? "").trim() ||
+    (isWithdrawalEligible
+      ? "Withdrawal eligibility enabled by Super Admin"
+      : "Withdrawal eligibility disabled by Super Admin");
+
+  const updated = await prisma.vendor.update({
+    where: { id: vendorId },
+    data: {
+      isWithdrawalEligible,
+      withdrawalUnlockedAt: isWithdrawalEligible
+        ? existing.withdrawalUnlockedAt ?? new Date()
+        : null,
+    },
+  });
+
+  await logAction({
+    actor: adminId,
+    actorRole: "super_admin",
+    action: isWithdrawalEligible
+      ? "ADMIN_VENDOR_WITHDRAWAL_ELIGIBILITY_ENABLED"
+      : "ADMIN_VENDOR_WITHDRAWAL_ELIGIBILITY_DISABLED",
+    targetType: "Vendor",
+    targetId: vendorId,
+    metadata: { isWithdrawalEligible, reason: cleanReason },
+  });
+
+  const sanitized = sanitizeVendorRecord(updated);
+  emitRealtimeEvent({
+    event: "vendor:updated",
+    vendorId,
+    payload: {
+      action: "withdrawal_eligibility_updated",
+      isWithdrawalEligible,
+    },
+  });
+  void sendNotificationToUser({
+    ownerRole: "vendor",
+    userId: vendorId,
+    category: "withdrawal",
+    type: isWithdrawalEligible
+      ? "withdrawal_eligibility_enabled"
+      : "withdrawal_eligibility_disabled",
+    title: isWithdrawalEligible
+      ? "Withdrawal Eligibility Enabled"
+      : "Withdrawal Eligibility Disabled",
+    body: isWithdrawalEligible
+      ? `Super Admin enabled commission withdrawals for your account. (${cleanReason})`
+      : `Super Admin temporarily disabled commission withdrawals for your account. Reason: ${cleanReason}.`,
+    screen: "/Screens/vendor/withdrawals",
+    channelId: "withdrawals",
+    priority: "high",
+    data: { isWithdrawalEligible, reason: cleanReason },
+  });
+
   return sanitized;
 };
 
@@ -1126,6 +1356,23 @@ export const reviewVendorDocumentAdmin = async (
       action: "document_reviewed",
       documentId,
       status: rawStatus,
+    },
+  });
+  void sendNotificationToUser({
+    ownerRole: "vendor",
+    userId: vendorId,
+    category: "kyc",
+    type: "document_reviewed",
+    title: `Document ${rawStatus === "approved" ? "Approved" : rawStatus === "rejected" ? "Rejected" : "Updated"}`,
+    body: `Admin reviewed your document "${updated.title}": Status is now ${rawStatus.toUpperCase()}${updated.notes ? ` — ${updated.notes}` : ""}.`,
+    screen: "/Screens/vendor/documents",
+    channelId: "account_kyc",
+    priority: "high",
+    data: {
+      documentId,
+      title: updated.title,
+      status: rawStatus,
+      notes: updated.notes,
     },
   });
 

@@ -17,6 +17,14 @@ import {
   initSocketServer,
 } from "./realtime/socketServer.js";
 import { seedSuperAdmin } from "./services/adminAuth.service.js";
+import {
+  startPushReceiptScheduler,
+  stopPushReceiptScheduler,
+} from "./services/pushNotification.service.js";
+import {
+  startBroadcastScheduler,
+  stopBroadcastScheduler,
+} from "./services/broadcastNotification.service.js";
 import { seedDefaultTiers } from "./services/tier.service.js";
 import { seedWebsiteCmsDefaults } from "./services/websiteCms.service.js";
 
@@ -31,6 +39,8 @@ const shutdown = async (signal: string, exitCode = 0): Promise<void> => {
 
   try {
     stopMonthlyTierScheduler();
+    stopPushReceiptScheduler();
+    stopBroadcastScheduler();
     await closeSocketServer();
     if (server && server.listening) {
       await new Promise<void>((resolve, reject) => {
@@ -77,6 +87,8 @@ const startServer = async (): Promise<void> => {
     await seedDefaultTiers();
     await seedWebsiteCmsDefaults();
     startMonthlyTierScheduler();
+    startPushReceiptScheduler();
+    startBroadcastScheduler();
 
     const supabaseStatus = getSupabaseStatus();
     const cloudinaryStatus = getCloudinaryStatus();

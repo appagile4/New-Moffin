@@ -5,6 +5,7 @@ import * as adminAuthController from "../controllers/adminAuth.controller.js";
 import * as adminClientController from "../controllers/adminClient.controller.js";
 import * as clientWithdrawalController from "../controllers/clientWithdrawal.controller.js";
 import * as fcfsController from "../controllers/fcfs.controller.js";
+import * as notificationController from "../controllers/notification.controller.js";
 import * as paymentDestinationController from "../controllers/paymentDestination.controller.js";
 import * as tierController from "../controllers/tier.controller.js";
 import * as topUpController from "../controllers/topUp.controller.js";
@@ -13,6 +14,7 @@ import * as walletController from "../controllers/wallet.controller.js";
 import * as websiteCmsController from "../controllers/websiteCms.controller.js";
 import * as withdrawalController from "../controllers/withdrawal.controller.js";
 import {
+  uploadOptionalNotificationImage,
   uploadOptionalPaymentProof,
   uploadOptionalWalletQr,
 } from "../middleware/uploadMiddleware.js";
@@ -89,6 +91,13 @@ router.patch(
   requireSuperAdmin,
   validateUuidParam("vendorId"),
   vendorPortalController.deactivateVendor
+);
+router.patch(
+  "/vendors/:vendorId/withdrawal-eligibility",
+  authenticateAdmin,
+  requireSuperAdmin,
+  validateUuidParam("vendorId"),
+  vendorPortalController.setVendorWithdrawalEligibility
 );
 router.patch(
   "/vendors/:vendorId/documents/:documentId/review",
@@ -287,6 +296,12 @@ router.post(
   uploadOptionalPaymentProof,
   withdrawalController.adminSendWithdrawalPayment
 );
+router.post(
+  "/withdrawals/:id/reject",
+  authenticateAdmin,
+  requireSuperAdmin,
+  withdrawalController.adminRejectWithdrawal
+);
 
 // Client management & analytics
 router.get("/clients/stats", authenticateAdmin, adminClientController.getAdminClientStats);
@@ -420,6 +435,60 @@ router.delete(
   requireSuperAdmin,
   validateUuidParam("reviewId"),
   websiteCmsController.adminDeleteReview
+);
+
+// Super Admin Broadcast Notifications & Push Analytics
+router.get(
+  "/notifications/recipients",
+  authenticateAdmin,
+  requireSuperAdmin,
+  notificationController.adminGetBroadcastRecipients
+);
+router.get(
+  "/notifications/broadcasts",
+  authenticateAdmin,
+  requireSuperAdmin,
+  notificationController.adminGetBroadcasts
+);
+router.get(
+  "/notifications/broadcasts/:id",
+  authenticateAdmin,
+  requireSuperAdmin,
+  validateUuidParam("id"),
+  notificationController.adminGetBroadcastById
+);
+router.post(
+  "/notifications/broadcasts",
+  authenticateAdmin,
+  requireSuperAdmin,
+  notificationController.adminBroadcastNotification
+);
+router.post(
+  "/notifications/broadcasts/:id/cancel",
+  authenticateAdmin,
+  requireSuperAdmin,
+  validateUuidParam("id"),
+  notificationController.adminCancelBroadcast
+);
+router.post(
+  "/notifications/broadcasts/:id/retry",
+  authenticateAdmin,
+  requireSuperAdmin,
+  validateUuidParam("id"),
+  notificationController.adminRetryBroadcast
+);
+router.post(
+  "/notifications/upload-image",
+  authenticateAdmin,
+  requireSuperAdmin,
+  uploadOptionalNotificationImage,
+  notificationController.adminUploadNotificationImage
+);
+router.post(
+  "/notifications/check-receipts",
+  authenticateAdmin,
+  requireSuperAdmin,
+  notificationController.adminTriggerReceiptCheck
 );
 
 export default router;

@@ -44,6 +44,16 @@ export const vendorGetWithdrawals = asyncHandler(async (req, res) => {
   );
 });
 
+export const vendorGetWithdrawalEligibility = asyncHandler(async (req, res) => {
+  const vendorId = requireVendorId(req);
+  const eligibility =
+    await withdrawalService.getVendorWithdrawalEligibilityReport(vendorId);
+
+  sendSuccess(res, 200, "Withdrawal eligibility retrieved successfully", {
+    eligibility,
+  });
+});
+
 export const vendorGetWithdrawalById = asyncHandler(async (req, res) => {
   const vendorId = requireVendorId(req);
   const withdrawal = await withdrawalService.getVendorWithdrawalById(
@@ -121,6 +131,20 @@ export const adminSendWithdrawalPayment = asyncHandler(async (req, res) => {
     transactionId: String(body.transactionId ?? ""),
     paymentProof,
     adminNotes: typeof body.adminNotes === "string" ? body.adminNotes : "",
+    ipAddress: req.ip ?? null,
+  });
+
+  sendSuccess(res, 200, result.message, { withdrawal: result.withdrawal });
+});
+
+export const adminRejectWithdrawal = asyncHandler(async (req, res) => {
+  const adminId = requireAdminId(req);
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const result = await withdrawalService.adminRejectWithdrawal({
+    withdrawalId: String(req.params.id),
+    adminId,
+    rejectionReason:
+      typeof body.rejectionReason === "string" ? body.rejectionReason : "",
     ipAddress: req.ip ?? null,
   });
 

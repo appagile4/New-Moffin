@@ -161,6 +161,74 @@ enum ReviewStatus {
   rejected
 }
 
+enum PushOwnerRole {
+  vendor
+  admin
+  client
+}
+
+enum PushPlatform {
+  ios
+  android
+  web
+}
+
+enum PushNotificationCategory {
+  payment
+  admin_response
+  withdrawal
+  kyc
+  account
+  tier
+  announcement
+  wallet
+  maintenance
+  promotion
+  system
+}
+
+enum BroadcastType {
+  GENERAL_ANNOUNCEMENT
+  MAINTENANCE_ALERT
+  IMPORTANT_UPDATE
+  PROMOTIONAL_NOTIFICATION
+  WALLET_INFORMATION
+  ACCOUNT_UPDATE
+  SYSTEM_NOTIFICATION
+}
+
+enum BroadcastAudienceType {
+  ALL_USERS
+  ALL_VENDORS
+  ALL_CLIENTS
+  SPECIFIC_VENDOR
+  SPECIFIC_CLIENT
+  MULTIPLE_USERS
+  FILTERED_USERS
+}
+
+enum BroadcastStatus {
+  DRAFT
+  SCHEDULED
+  PROCESSING
+  SENT
+  PARTIALLY_FAILED
+  FAILED
+  CANCELLED
+}
+
+enum NotificationOutboxStatus {
+  PENDING
+  PROCESSED
+  FAILED
+}
+
+enum PushReceiptStatus {
+  pending
+  ok
+  error
+}
+
 model Vendor {
   id                      String                   @id @default(uuid()) @db.Uuid
   firstName               String                   @map("first_name")
@@ -196,6 +264,9 @@ model Vendor {
   manualCommissionRate    Float?                   @map("manual_commission_rate")
   manualCommissionReason  String?                  @map("manual_commission_reason")
   effectiveCommissionRate Float                    @default(1.0) @map("effective_commission_rate")
+  silverVAchievementCount Int                      @default(0) @map("silver_v_achievement_count")
+  isWithdrawalEligible    Boolean                  @default(false) @map("is_withdrawal_eligible")
+  withdrawalUnlockedAt    DateTime?                @map("withdrawal_unlocked_at")
   createdAt               DateTime                 @default(now()) @map("created_at")
   updatedAt               DateTime                 @updatedAt @map("updated_at")
 
@@ -207,12 +278,15 @@ model Vendor {
   walletTransactions   WalletTransaction[]
   monthlyTiers         VendorMonthlyTier[]
   tierMovements        TierMovementLog[]
+  tierAchievements     VendorTierAchievement[]
   topUpRequests        TopUpRequest[]
   paymentConfirmations PaymentConfirmation[]
   fcfsQueue            FcfsQueue?
   clientTransactions   ClientTransaction[]
   withdrawals          VendorWithdrawal[]
   legacyClientPayments LegacyClientPayment[]
+  pushDeviceTokens     PushDeviceToken[]
+  notifications        UserNotification[]
 
   @@index([mobileNumber])
   @@index([verificationStatus, isActive])
@@ -346,6 +420,7 @@ model VendorTier {
   monthlyNextTiers    VendorMonthlyTier[] @relation("MonthlyNextTier")
   previousMovements   TierMovementLog[]   @relation("TierMovementPreviousTier")
   nextMovements       TierMovementLog[]   @relation("TierMovementNewTier")
+  tierAchievements    VendorTierAchievement[] @relation("AchievedTierRecord")
 
   @@index([divisionGroup])
   @@index([orderPriority])
@@ -418,6 +493,30 @@ model TierMovementLog {
   @@index([vendorId, changedAt])
   @@index([year, month, changedAt])
   @@map("tier_movement_logs")
+}
+
+model VendorTierAchievement {
+  id                String   @id @default(uuid()) @db.Uuid
+  vendorId          String   @map("vendor_id") @db.Uuid
+  tierName          String   @default("Silver V") @map("tier_name")
+  year              Int
+  month             Int
+  monthLabel        String?  @map("month_label")
+  achievedTierId    String?  @map("achieved_tier_id") @db.Uuid
+  achievedTierName  String   @map("achieved_tier_name")
+  totalMonthlyTopUp Float    @default(0) @map("total_monthly_top_up")
+  achievedAt        DateTime @default(now()) @map("achieved_at")
+  source            String   @default("AUTO_TOPUP")
+  isVerified        Boolean  @default(true) @map("is_verified")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  vendor       Vendor      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  achievedTier VendorTier? @relation("AchievedTierRecord", fields: [achievedTierId], references: [id], onDelete: SetNull)
+
+  @@unique([vendorId, tierName, year, month])
+  @@index([vendorId, achievedAt])
+  @@map("vendor_tier_achievements")
 }
 
 model PaymentDestination {
@@ -591,6 +690,8 @@ model ClientAccount {
   wallets            ClientPaymentWallet[]
   withdrawals        ClientWithdrawal[]
   legacyPayments     LegacyClientPayment[]
+  pushDeviceTokens   PushDeviceToken[]
+  notifications      UserNotification[]
 
   @@index([mobile])
   @@index([status])
@@ -687,6 +788,10 @@ model AdminAccount {
   lastLoginAt    DateTime?        @map("last_login_at")
   createdAt      DateTime         @default(now()) @map("created_at")
   updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  pushDeviceTokens       PushDeviceToken[]
+  notifications          UserNotification[]
+  broadcastNotifications BroadcastNotification[]
 
   @@index([role, isActive])
   @@map("admins")
@@ -920,4 +1025,194 @@ model WebsiteReview {
   @@index([status, reviewType, createdAt])
   @@index([blogPostId])
   @@map("website_reviews")
+}
+
+model PushDeviceToken {
+  id               String        @id @default(uuid()) @db.Uuid
+  expoPushToken    String        @unique @map("expo_push_token")
+  ownerRole        PushOwnerRole @map("owner_role")
+  vendorId         String?       @map("vendor_id") @db.Uuid
+  adminId          String?       @map("admin_id") @db.Uuid
+  clientId         String?       @map("client_id") @db.Uuid
+  platform         PushPlatform
+  deviceId         String?       @map("device_id")
+  deviceName       String?       @map("device_name")
+  appVersion       String?       @map("app_version")
+  isActive         Boolean       @default(true) @map("is_active")
+  failureCount     Int           @default(0) @map("failure_count")
+  lastError        String?       @map("last_error")
+  lastRegisteredAt DateTime      @default(now()) @map("last_registered_at")
+  lastNotifiedAt   DateTime?     @map("last_notified_at")
+  deactivatedAt    DateTime?     @map("deactivated_at")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  vendor       Vendor?                   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  admin        AdminAccount?             @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  client       ClientAccount?            @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  deliveryLogs NotificationDeliveryLog[]
+
+  @@index([vendorId, isActive])
+  @@index([adminId, isActive])
+  @@index([clientId, isActive])
+  @@index([ownerRole, isActive])
+  @@map("push_device_tokens")
+}
+
+model BroadcastNotification {
+  id                   String                   @id @default(uuid()) @db.Uuid
+  title                String
+  message              String
+  imageUrl             String?                  @map("image_url")
+  broadcastType        BroadcastType            @default(GENERAL_ANNOUNCEMENT) @map("broadcast_type")
+  category             PushNotificationCategory @default(announcement)
+  audienceType         BroadcastAudienceType    @default(ALL_VENDORS) @map("audience_type")
+  targetUserIds        Json                     @default("[]") @map("target_user_ids")
+  targetRoles          Json                     @default("[\"vendor\"]") @map("target_roles")
+  audienceFilters      Json                     @default("{}") @map("audience_filters")
+  priority             String                   @default("high")
+  deepLinkScreen       String?                  @map("deep_link_screen")
+  status               BroadcastStatus          @default(SCHEDULED)
+  idempotencyKey       String?                  @unique @map("idempotency_key")
+  scheduledAt          DateTime?                @map("scheduled_at")
+  sentAt               DateTime?                @map("sent_at")
+  completedAt          DateTime?                @map("completed_at")
+  cancelledAt          DateTime?                @map("cancelled_at")
+  totalRecipients      Int                      @default(0) @map("total_recipients")
+  processedRecipients  Int                      @default(0) @map("processed_recipients")
+  successfulDeliveries Int                      @default(0) @map("successful_deliveries")
+  failedDeliveries     Int                      @default(0) @map("failed_deliveries")
+  readCount            Int                      @default(0) @map("read_count")
+  lastError            String?                  @map("last_error")
+  createdBy            String                   @map("created_by") @db.Uuid
+  createdAt            DateTime                 @default(now()) @map("created_at")
+  updatedAt            DateTime                 @updatedAt @map("updated_at")
+
+  createdByAdmin AdminAccount              @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+  notifications  UserNotification[]
+  deliveryLogs   NotificationDeliveryLog[]
+
+  @@index([status, scheduledAt])
+  @@index([createdBy, createdAt])
+  @@index([createdAt])
+  @@map("broadcast_notifications")
+}
+
+model UserNotification {
+  id                   String                   @id @default(uuid()) @db.Uuid
+  ownerRole            PushOwnerRole            @map("owner_role")
+  vendorId             String?                  @map("vendor_id") @db.Uuid
+  adminId              String?                  @map("admin_id") @db.Uuid
+  clientId             String?                  @map("client_id") @db.Uuid
+  category             PushNotificationCategory @default(announcement)
+  type                 String
+  title                String
+  body                 String
+  priority             String                   @default("high")
+  imageUrl             String?                  @map("image_url")
+  screen               String?
+  relatedTransactionId String?                  @map("related_transaction_id")
+  broadcastId          String?                  @map("broadcast_id") @db.Uuid
+  idempotencyKey       String?                  @unique @map("idempotency_key")
+  data                 Json                     @default("{}")
+  isRead               Boolean                  @default(false) @map("is_read")
+  readAt               DateTime?                @map("read_at")
+  pushSent             Boolean                  @default(false) @map("push_sent")
+  isDeleted            Boolean                  @default(false) @map("is_deleted")
+  deletedAt            DateTime?                @map("deleted_at")
+  createdAt            DateTime                 @default(now()) @map("created_at")
+  updatedAt            DateTime                 @updatedAt @map("updated_at")
+
+  vendor       Vendor?                   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  admin        AdminAccount?             @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  client       ClientAccount?            @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  broadcast    BroadcastNotification?    @relation(fields: [broadcastId], references: [id], onDelete: SetNull)
+  receiptLogs  PushReceiptLog[]
+  deliveryLogs NotificationDeliveryLog[]
+
+  @@index([vendorId, isDeleted, createdAt])
+  @@index([vendorId, isRead])
+  @@index([adminId, isDeleted, createdAt])
+  @@index([clientId, isDeleted, createdAt])
+  @@index([category, createdAt])
+  @@index([broadcastId])
+  @@index([relatedTransactionId])
+  @@map("user_notifications")
+}
+
+model PushReceiptLog {
+  id             String            @id @default(uuid()) @db.Uuid
+  ticketId       String            @unique @map("ticket_id")
+  notificationId String?           @map("notification_id") @db.Uuid
+  expoPushToken  String            @map("expo_push_token")
+  status         PushReceiptStatus @default(pending)
+  errorCode      String?           @map("error_code")
+  errorMessage   String?           @map("error_message")
+  checkedAt      DateTime?         @map("checked_at")
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+
+  notification UserNotification? @relation(fields: [notificationId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([expoPushToken])
+  @@map("push_receipt_logs")
+}
+
+model NotificationDeliveryLog {
+  id               String        @id @default(uuid()) @db.Uuid
+  notificationId   String?       @map("notification_id") @db.Uuid
+  broadcastId      String?       @map("broadcast_id") @db.Uuid
+  ownerRole        PushOwnerRole @map("owner_role")
+  userId           String        @map("user_id") @db.Uuid
+  deviceTokenId    String?       @map("device_token_id") @db.Uuid
+  expoPushToken    String?       @map("expo_push_token")
+  provider         String        @default("expo")
+  status           String        @default("pending")
+  ticketId         String?       @map("ticket_id")
+  providerResponse Json          @default("{}") @map("provider_response")
+  errorCode        String?       @map("error_code")
+  errorMessage     String?       @map("error_message")
+  retryCount       Int           @default(0) @map("retry_count")
+  lastAttemptAt    DateTime      @default(now()) @map("last_attempt_at")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  notification UserNotification?      @relation(fields: [notificationId], references: [id], onDelete: SetNull)
+  broadcast    BroadcastNotification? @relation(fields: [broadcastId], references: [id], onDelete: SetNull)
+  deviceToken  PushDeviceToken?       @relation(fields: [deviceTokenId], references: [id], onDelete: SetNull)
+
+  @@index([broadcastId, status])
+  @@index([notificationId])
+  @@index([userId, status])
+  @@index([deviceTokenId])
+  @@map("notification_delivery_logs")
+}
+
+model NotificationOutbox {
+  id                   String                   @id @default(uuid()) @db.Uuid
+  ownerRole            PushOwnerRole            @map("owner_role")
+  userId               String                   @map("user_id") @db.Uuid
+  category             PushNotificationCategory @default(payment)
+  type                 String
+  title                String
+  body                 String
+  priority             String                   @default("high")
+  imageUrl             String?                  @map("image_url")
+  screen               String?
+  channelId            String?                  @map("channel_id")
+  relatedTransactionId String?                  @map("related_transaction_id")
+  idempotencyKey       String                   @unique @map("idempotency_key")
+  data                 Json                     @default("{}")
+  status               NotificationOutboxStatus @default(PENDING)
+  retryCount           Int                      @default(0) @map("retry_count")
+  nextRetryAt          DateTime                 @default(now()) @map("next_retry_at")
+  lastError            String?                  @map("last_error")
+  processedAt          DateTime?                @map("processed_at")
+  createdAt            DateTime                 @default(now()) @map("created_at")
+  updatedAt            DateTime                 @updatedAt @map("updated_at")
+
+  @@index([status, nextRetryAt])
+  @@index([userId, createdAt])
+  @@map("notification_outbox")
 }

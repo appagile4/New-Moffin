@@ -8,6 +8,10 @@ import { env } from "../src/config/env.js";
 import { setOtpEmailSenderForTests } from "../src/services/email.service.js";
 import { seedDefaultTiers } from "../src/services/tier.service.js";
 import {
+  getKolkataDate,
+  recalculateVendorMonthlyTier,
+} from "../src/services/tierCalculation.service.js";
+import {
   destroyCloudinaryAsset,
   extractCloudinaryPublicId,
 } from "../src/utils/cloudinaryUpload.js";
@@ -535,9 +539,35 @@ const runVendorModulesTests = async () => {
     });
     createdClientIds.push(testClient.id);
 
+    const clientToken = jwt.sign(
+      { id: testClient.id, role: "client", email: testClient.email },
+      env.jwtSecret,
+      { expiresIn: "1h" }
+    );
+
+    const unauthAlloc = await jsonFetch("/api/client/transactions/allocate", {
+      method: "POST",
+      body: JSON.stringify({
+        clientId: testClient.id,
+        requestedAmount: 1000,
+      }),
+    });
+    assert.equal(unauthAlloc.status, 401, "Unauthenticated allocation must return 401");
+
+    const idorAlloc = await jsonFetch("/api/client/transactions/allocate", {
+      method: "POST",
+      token: clientToken,
+      body: JSON.stringify({
+        clientId: crypto.randomUUID(),
+        requestedAmount: 1000,
+      }),
+    });
+    assert.equal(idorAlloc.status, 403, "Cross-client allocation IDOR must return 403");
+
     // Allocation #1 -> Will be Approved (earns 2% commission on ₹1,500,000 = ₹30,000 >= ₹25,000 min withdrawal!)
     const alloc1 = await jsonFetch("/api/client/transactions/allocate", {
       method: "POST",
+      token: clientToken,
       body: JSON.stringify({
         clientId: testClient.id,
         requestedAmount: 1500000,
@@ -551,6 +581,7 @@ const runVendorModulesTests = async () => {
 
     const clientSubmit1 = await jsonFetch("/api/client/payments/submit", {
       method: "POST",
+      token: clientToken,
       body: JSON.stringify({
         clientId: testClient.id,
         paymentRequestId: txId1,
@@ -587,6 +618,7 @@ const runVendorModulesTests = async () => {
 
     const alloc2 = await jsonFetch("/api/fcfs/allocate", {
       method: "POST",
+      token: clientToken,
       body: JSON.stringify({
         clientId: testClient.id,
         requestedAmount: 50000,
@@ -618,18 +650,85 @@ const runVendorModulesTests = async () => {
     console.log("✓ Group 10: FCFS allocation -> client submit -> vendor approve (commission) & reject (refund) verified");
 
     // -------------------------------------------------------------------------
-    // 11. Vendor Commission Withdrawal (Min ₹25k, Admin Send Proof, Vendor Approve & Reject)
+    // 11. Vendor Commission Withdrawal (2x Silver V, Min ₹25k, Admin Proof & Approve)
     // -------------------------------------------------------------------------
+    // Vendor currently has 1 Silver V achievement from Group 8 (this month)
+    const blockedSingleSilver = await jsonFetch("/api/vendors/withdrawals", {
+      method: "POST",
+      token: vendorToken,
+      body: JSON.stringify({
+        amount: 26000,
+        destinationType: "bank",
+        selectedAccountId: bank2Id,
+      }),
+    });
+    assert.equal(
+      blockedSingleSilver.status,
+      403,
+      "Blocks withdrawal when vendor only has 1 Silver V achievement"
+    );
+    assert.match(
+      blockedSingleSilver.body.message,
+      /Complete one more Silver V Tier achievement to unlock withdrawals\./
+    );
+
+    // Record a 2nd verified Silver V achievement in previous month via genuine approved top-up + confirmation
+    const nowIst = getKolkataDate();
+    const prevYear = nowIst.month === 1 ? nowIst.year - 1 : nowIst.year;
+    const prevMonth = nowIst.month === 1 ? 12 : nowIst.month - 1;
+    const prevMonthDate = new Date(Date.UTC(prevYear, prevMonth - 1, 15, 6, 0, 0));
+
+    const prevTopUp = await prisma.topUpRequest.create({
+      data: {
+        topUpId: `TOP-PREV-${ts}`,
+        vendorId,
+        requestedAmount: 250000,
+        preferredPaymentMethod: "bank",
+        requestedDestinationIds: [destId],
+        status: "COMPLETED",
+        adminResponse: { approvedAmount: 250000 },
+        createdAt: prevMonthDate,
+      },
+    });
+    await prisma.paymentConfirmation.create({
+      data: {
+        confirmationId: `CNF-PREV-${ts}`,
+        topUpRequestId: prevTopUp.id,
+        vendorId,
+        amountPaid: 250000,
+        paymentDestinationId: destId,
+        paymentMethod: "bank",
+        transactionId: `UTR-PREV-${ts}`,
+        transactionDate: prevMonthDate,
+        paymentProof: "https://example.com/prev-proof.png",
+        status: "APPROVED",
+        verifiedAt: prevMonthDate,
+        createdAt: prevMonthDate,
+      },
+    });
+    await recalculateVendorMonthlyTier(vendorId, {
+      targetYear: prevYear,
+      targetMonth: prevMonth,
+    });
+
+    const eligCheck = await jsonFetch("/api/vendors/withdrawals/eligibility", {
+      token: vendorToken,
+    });
+    assert.equal(eligCheck.status, 200);
+    assert.equal(eligCheck.body.data.eligibility.silverVAchievementCount, 2);
+    assert.equal(eligCheck.body.data.eligibility.isWithdrawalEligible, true);
+
     const belowMinWth = await jsonFetch("/api/vendors/withdrawals", {
       method: "POST",
       token: vendorToken,
       body: JSON.stringify({
-        amount: 5000,
+        amount: 24999,
         destinationType: "bank",
         selectedAccountId: bank2Id,
       }),
     });
     assert.equal(belowMinWth.status, 400, "Enforces ₹25,000 minimum");
+    assert.equal(belowMinWth.body.message, "Minimum withdrawal amount is ₹25,000.");
 
     const createWth = await jsonFetch("/api/vendors/withdrawals", {
       method: "POST",
@@ -728,6 +827,9 @@ const runVendorModulesTests = async () => {
         where: { vendorId: { in: createdVendorIds } },
       });
       await prisma.tierMovementLog.deleteMany({
+        where: { vendorId: { in: createdVendorIds } },
+      });
+      await prisma.vendorTierAchievement.deleteMany({
         where: { vendorId: { in: createdVendorIds } },
       });
       await prisma.vendorMonthlyTier.deleteMany({

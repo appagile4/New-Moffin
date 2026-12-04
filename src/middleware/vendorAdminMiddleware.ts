@@ -60,7 +60,7 @@ const extractTokenFromRequest = (req: Request): string | null => {
   return cookieToken && cookieToken.trim() ? cookieToken.trim() : null;
 };
 
-const parseAdminFromRequest = async (
+export const parseAdminFromRequest = async (
   req: Request
 ): Promise<AuthenticatedAdminContext> => {
   const configuredApiKey = process.env.ADMIN_API_KEY?.trim();

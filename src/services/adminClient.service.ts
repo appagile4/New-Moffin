@@ -6,6 +6,7 @@ import { parsePaginationParams } from "../utils/vendorSanitizer.js";
 import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
 import { sanitizeClientRecord } from "./clientAuth.service.js";
+import { sendNotificationToUser } from "./pushNotification.service.js";
 
 const APPROVED_TX_STATUSES = new Set(["APPROVED", "COMPLETED", "PAYMENT_CONFIRMED"]);
 const PENDING_TX_STATUSES = new Set([
@@ -404,6 +405,37 @@ export const updateAdminClientStatus = async (
       status: updated.status,
     },
   });
+
+  if (
+    oldStatus.status !== updated.status ||
+    oldStatus.isActive !== updated.isActive ||
+    oldStatus.isBlocked !== updated.isBlocked
+  ) {
+    const isNowActive =
+      updated.status === "active" && updated.isActive && !updated.isBlocked;
+    const reasonText =
+      typeof payload.reason === "string" && payload.reason.trim()
+        ? ` Reason: ${payload.reason.trim()}`
+        : "";
+    void sendNotificationToUser({
+      ownerRole: "client",
+      userId: clientId,
+      category: "account",
+      type: isNowActive ? "client_account_activated" : "client_account_suspended",
+      title: isNowActive ? "Account Activated" : "Account Suspended",
+      body: isNowActive
+        ? "Your Mofinn account has been activated. All payment and withdrawal features are now enabled."
+        : `Your Mofinn account has been suspended (${updated.status}).${reasonText} Contact Super Admin support for assistance.`,
+      screen: "/client/dashboard",
+      channelId: "account_kyc",
+      priority: isNowActive ? "default" : "high",
+      data: {
+        status: updated.status,
+        isActive: updated.isActive,
+        isBlocked: updated.isBlocked,
+      },
+    });
+  }
 
   return {
     message: `Client status successfully updated to '${updated.status}'`,

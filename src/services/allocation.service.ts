@@ -6,6 +6,10 @@ import { runTransaction } from "../utils/dbTransaction.js";
 import { parsePaginationParams } from "../utils/vendorSanitizer.js";
 import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
+import {
+  enqueueOutboxNotifications,
+  flushNotificationOutboxByKeys,
+} from "./pushNotification.service.js";
 import { getVendorEffectiveCommission } from "./tierCalculation.service.js";
 import { generateTransactionNumber } from "./wallet.service.js";
 
@@ -145,115 +149,173 @@ export const createClientPaymentRequest = async (payload: {
       };
     }
 
-    const allocated = await runTransaction(async (tx) => {
-      const debited = await tx.vendorWallet.updateMany({
-        where: {
-          id: wallet.id,
-          balance: { gte: numAmount },
-        },
-        data: {
-          balance: { decrement: numAmount },
-          totalClientTransacted: { increment: numAmount },
-        },
-      });
+    let allocated = null;
+    try {
+      allocated = await runTransaction(async (tx) => {
+        const debited = await tx.vendorWallet.updateMany({
+          where: {
+            id: wallet.id,
+            balance: { gte: numAmount },
+          },
+          data: {
+            balance: { decrement: numAmount },
+            totalClientTransacted: { increment: numAmount },
+          },
+        });
 
-      if (debited.count === 0) {
-        return null;
-      }
+        if (debited.count === 0) {
+          return null;
+        }
 
-      const updatedWallet = await tx.vendorWallet.findUniqueOrThrow({
-        where: { id: wallet.id },
-      });
+        const updatedWallet = await tx.vendorWallet.findUniqueOrThrow({
+          where: { id: wallet.id },
+        });
 
-      const tierInfo = await getVendorEffectiveCommission(vendor.id, tx);
-      const commissionAmount = Number(
-        ((numAmount * tierInfo.commissionPercentage) / 100).toFixed(2)
-      );
+        if (updatedWallet.balance < updatedWallet.lockedBalance) {
+          throw new Error("WALLET_AVAILABLE_BELOW_LOCKED");
+        }
 
-      const clientTxCode = `CTX-${Date.now().toString(36).toUpperCase()}-${crypto
-        .randomBytes(2)
-        .toString("hex")
-        .toUpperCase()}`;
+        const tierInfo = await getVendorEffectiveCommission(vendor.id, tx);
+        const commissionAmount = Number(
+          ((numAmount * tierInfo.commissionPercentage) / 100).toFixed(2)
+        );
 
-      const clientTx = await tx.clientTransaction.create({
-        data: {
-          transactionId: clientTxCode,
-          clientId: payload.clientId,
-          vendorId: vendor.id,
-          requestedAmount: numAmount,
-          allocatedAmount: numAmount,
-          paymentMethod,
-          status: "ASSIGNED",
-          allocationStatus: "ALLOCATED",
-          paymentDetails: selectedPaymentDetails as Prisma.InputJsonValue,
-          vendorBalanceBefore: wallet.balance,
-          vendorBalanceAfter: updatedWallet.balance,
-          tierAtTransaction: tierInfo.tierName,
-          commissionPercentage: tierInfo.commissionPercentage,
-          commissionAmount,
-          priorityPosition: entry.priorityPosition,
-          clientReference: payload.clientReference || null,
-          idempotencyKey: payload.idempotencyKey || null,
+        const clientTxCode = `CTX-${Date.now().toString(36).toUpperCase()}-${crypto
+          .randomBytes(2)
+          .toString("hex")
+          .toUpperCase()}`;
+
+        const clientTx = await tx.clientTransaction.create({
+          data: {
+            transactionId: clientTxCode,
+            clientId: payload.clientId,
+            vendorId: vendor.id,
+            requestedAmount: numAmount,
+            allocatedAmount: numAmount,
+            paymentMethod,
+            status: "ASSIGNED",
+            allocationStatus: "ALLOCATED",
+            paymentDetails: selectedPaymentDetails as Prisma.InputJsonValue,
+            vendorBalanceBefore: wallet.balance,
+            vendorBalanceAfter: updatedWallet.balance,
+            tierAtTransaction: tierInfo.tierName,
+            commissionPercentage: tierInfo.commissionPercentage,
+            commissionAmount,
+            priorityPosition: entry.priorityPosition,
+            clientReference: payload.clientReference || null,
+            idempotencyKey: payload.idempotencyKey || null,
+            ipAddress: payload.ipAddress || null,
+            allocationTimestamp: new Date(),
+          },
+        });
+
+        const walletTx = await tx.walletTransaction.create({
+          data: {
+            transactionNumber: generateTransactionNumber("WTX"),
+            vendorId: vendor.id,
+            walletId: wallet.id,
+            transactionType: "DEBIT_CLIENT_TRANSACTION",
+            amount: numAmount,
+            balanceBefore: wallet.balance,
+            balanceAfter: updatedWallet.balance,
+            referenceType: "ClientTransaction",
+            referenceId: clientTx.id,
+            description: `Allocated ₹${numAmount} for client transaction ${clientTx.transactionId}`,
+            createdBy: "system",
+          },
+        });
+
+        const availAfterDebit = Math.max(
+          0,
+          updatedWallet.balance - updatedWallet.lockedBalance
+        );
+        const outboxKeys = await enqueueOutboxNotifications(tx, [
+          {
+            ownerRole: "vendor",
+            userId: vendor.id,
+            category: "wallet",
+            type: "wallet_debited",
+            title: "Amount Debited",
+            body: `₹${numAmount.toLocaleString("en-IN")} has been debited from your wallet. Available balance: ₹${availAfterDebit.toLocaleString("en-IN")}. Ref: ${walletTx.transactionNumber} (${clientTx.transactionId}).`,
+            screen: "/(vendor)/statement",
+            channelId: "payments",
+            priority: "high",
+            relatedTransactionId: walletTx.transactionNumber,
+            idempotencyKey: `fcfs_wallet_debit:${clientTx.id}`,
+            data: {
+              amount: numAmount,
+              balance: availAfterDebit,
+              walletBalance: updatedWallet.balance,
+              transactionNumber: walletTx.transactionNumber,
+              transactionId: clientTx.transactionId,
+              paymentMethod,
+            },
+          },
+          {
+            ownerRole: "vendor",
+            userId: vendor.id,
+            category: "payment",
+            type: "client_payment_allocated",
+            title: "New Incoming Payment Assigned",
+            body: `Order ${clientTx.transactionId} for ₹${numAmount.toLocaleString("en-IN")} (${paymentMethod}) has been allocated to your account.`,
+            screen: "/(vendor)/statement",
+            channelId: "payments",
+            priority: "high",
+            relatedTransactionId: clientTx.transactionId,
+            idempotencyKey: `fcfs_assigned:${clientTx.id}`,
+            data: {
+              transactionId: clientTx.transactionId,
+              amount: numAmount,
+              paymentMethod,
+            },
+          },
+        ]);
+
+        await tx.fcfsQueue.update({
+          where: { id: entry.id },
+          data: {
+            lastAllocatedAt: new Date(),
+            consecutiveSkips: 0,
+            totalAllocatedTransactions: { increment: 1 },
+            totalAllocatedVolume: { increment: numAmount },
+          },
+        });
+
+        await logAction({
+          actor: "system",
+          actorRole: "system",
+          action: "CLIENT_PAYMENT_REQUEST_ALLOCATED",
+          targetType: "ClientTransaction",
+          targetId: clientTx.id,
+          metadata: {
+            vendorId: vendor.id,
+            requestedAmount: numAmount,
+            paymentMethod,
+            priorityPosition: entry.priorityPosition,
+          },
           ipAddress: payload.ipAddress || null,
-          allocationTimestamp: new Date(),
-        },
-      });
+          db: tx,
+        });
 
-      await tx.walletTransaction.create({
-        data: {
-          transactionNumber: generateTransactionNumber("WTX"),
-          vendorId: vendor.id,
-          walletId: wallet.id,
-          transactionType: "DEBIT_CLIENT_TRANSACTION",
-          amount: numAmount,
-          balanceBefore: wallet.balance,
-          balanceAfter: updatedWallet.balance,
-          referenceType: "ClientTransaction",
-          referenceId: clientTx.id,
-          description: `Allocated ₹${numAmount} for client transaction ${clientTx.transactionId}`,
-          createdBy: "system",
-        },
+        return {
+          assigned: true,
+          status: clientTx.status,
+          transaction: clientTx,
+          vendor: {
+            id: vendor.id,
+            firstName: vendor.firstName,
+            lastName: vendor.lastName,
+          },
+          wallet: updatedWallet,
+          paymentDetails: selectedPaymentDetails,
+          outboxKeys,
+        };
       });
-
-      await tx.fcfsQueue.update({
-        where: { id: entry.id },
-        data: {
-          lastAllocatedAt: new Date(),
-          consecutiveSkips: 0,
-          totalAllocatedTransactions: { increment: 1 },
-          totalAllocatedVolume: { increment: numAmount },
-        },
-      });
-
-      await logAction({
-        actor: "system",
-        actorRole: "system",
-        action: "CLIENT_PAYMENT_REQUEST_ALLOCATED",
-        targetType: "ClientTransaction",
-        targetId: clientTx.id,
-        metadata: {
-          vendorId: vendor.id,
-          requestedAmount: numAmount,
-          paymentMethod,
-          priorityPosition: entry.priorityPosition,
-        },
-        ipAddress: payload.ipAddress || null,
-        db: tx,
-      });
-
-      return {
-        assigned: true,
-        status: clientTx.status,
-        transaction: clientTx,
-        vendor: {
-          id: vendor.id,
-          firstName: vendor.firstName,
-          lastName: vendor.lastName,
-        },
-        wallet: updatedWallet,
-        paymentDetails: selectedPaymentDetails,
-      };
-    });
+    } catch (err) {
+      if (!(err instanceof Error && err.message === "WALLET_AVAILABLE_BELOW_LOCKED")) {
+        throw err;
+      }
+    }
 
     if (allocated) {
       emitRealtimeEvent({
@@ -281,6 +343,7 @@ export const createClientPaymentRequest = async (payload: {
           action: "allocated",
         },
       });
+      void flushNotificationOutboxByKeys(allocated.outboxKeys);
       return allocated;
     }
   }

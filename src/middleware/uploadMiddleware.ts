@@ -46,12 +46,13 @@ const isSupportedUploadFile = (
 
 const createOptionalUploadMiddleware = (
   fieldName: string,
-  allowPdf = false
+  allowPdf = false,
+  maxBytes = 10 * 1024 * 1024
 ): RequestHandler => {
   const uploader = multer({
     storage: multer.memoryStorage(),
     limits: {
-      fileSize: 10 * 1024 * 1024,
+      fileSize: maxBytes,
     },
     fileFilter: (_req, file, cb) => {
       if (isSupportedUploadFile(file, allowPdf)) {
@@ -92,3 +93,5 @@ export const uploadOptionalBlogCover =
   createOptionalUploadMiddleware("coverImage", false);
 export const uploadOptionalVendorDocument =
   createOptionalUploadMiddleware("document", true);
+export const uploadOptionalNotificationImage =
+  createOptionalUploadMiddleware("image", false, 5 * 1024 * 1024);

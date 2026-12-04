@@ -1,3 +1,4 @@
+import { AppError } from "../middleware/errorHandler.js";
 import * as allocationService from "../services/allocation.service.js";
 import * as fcfsService from "../services/fcfs.service.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
@@ -37,8 +38,24 @@ export const allocateTransaction = asyncHandler(async (req, res) => {
     (Array.isArray(forwarded) ? forwarded[0] : forwarded) ||
     null;
 
+  const requestedClientId =
+    typeof body.clientId === "string" && body.clientId.trim()
+      ? body.clientId.trim()
+      : "";
+
+  let resolvedClientId = requestedClientId;
+  if (req.client && !req.admin) {
+    if (requestedClientId && requestedClientId !== req.client.id) {
+      throw new AppError(
+        "Forbidden. You cannot allocate transactions on behalf of another client.",
+        403
+      );
+    }
+    resolvedClientId = req.client.id;
+  }
+
   const result = await allocationService.allocateClientTransaction({
-    clientId: String(body.clientId ?? ""),
+    clientId: resolvedClientId,
     requestedAmount: Number(body.requestedAmount),
     paymentMethod: body.paymentMethod as "bank" | "wallet" | "both" | undefined,
     clientReference:

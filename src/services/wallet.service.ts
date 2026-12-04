@@ -15,6 +15,10 @@ import {
   getMonthDateRange,
   recalculateVendorMonthlyTier,
 } from "./tierCalculation.service.js";
+import {
+  enqueueOutboxNotifications,
+  flushNotificationOutboxByKeys,
+} from "./pushNotification.service.js";
 
 export const generateTransactionNumber = (prefix = "WTX"): string => {
   const ts = Date.now().toString(36).toUpperCase();
@@ -60,6 +64,7 @@ export const creditWallet = async ({
   createdBy = "system",
   db,
   skipTierRecalc = false,
+  suppressNotification = false,
 }: {
   vendorId: string;
   amount: number;
@@ -70,7 +75,12 @@ export const creditWallet = async ({
   createdBy?: string;
   db?: Prisma.TransactionClient;
   skipTierRecalc?: boolean;
-}): Promise<{ wallet: VendorWallet; transaction: WalletTransaction }> => {
+  suppressNotification?: boolean;
+}): Promise<{
+  wallet: VendorWallet;
+  transaction: WalletTransaction;
+  outboxKeys: string[];
+}> => {
   const numAmount = Number(amount);
   if (!Number.isFinite(numAmount) || numAmount <= 0) {
     throw new AppError("Credit amount must be greater than zero", 400);
@@ -122,10 +132,54 @@ export const creditWallet = async ({
       });
     }
 
-    return { wallet: updatedWallet, transaction };
+    let outboxKeys: string[] = [];
+    if (!suppressNotification) {
+      const availableBal = Math.max(
+        0,
+        updatedWallet.balance - updatedWallet.lockedBalance
+      );
+      outboxKeys = await enqueueOutboxNotifications(tx, [
+        {
+          ownerRole: "vendor",
+          userId: vendorId,
+          category: "wallet",
+          type:
+            transactionType === "COMMISSION_CREDIT"
+              ? "commission_credited"
+              : "wallet_credited",
+          title: "Amount Credited",
+          body: `₹${numAmount.toLocaleString("en-IN")} has been credited to your wallet. Available balance: ₹${availableBal.toLocaleString("en-IN")}.`,
+          screen:
+            transactionType === "COMMISSION_CREDIT"
+              ? "/(vendor)/commission"
+              : "/(vendor)/dashboard",
+          channelId: "payments",
+          priority: "high",
+          relatedTransactionId: transaction.transactionNumber,
+          idempotencyKey: `wallet_credit:${transaction.id}`,
+          data: {
+            amount: numAmount,
+            balance: availableBal,
+            walletBalance: updatedWallet.balance,
+            transactionNumber: transaction.transactionNumber,
+            transactionType,
+            referenceId,
+          },
+        },
+      ]);
+    }
+
+    return { wallet: updatedWallet, transaction, outboxKeys };
   };
 
-  return db ? run(db) : runTransaction(run);
+  if (db) {
+    return run(db);
+  }
+  const res = await runTransaction(run);
+  if (res.outboxKeys.length > 0) {
+    void flushNotificationOutboxByKeys(res.outboxKeys);
+  }
+  return res;
 };
 
 export const debitWallet = async ({
@@ -138,6 +192,7 @@ export const debitWallet = async ({
   createdBy = "system",
   db,
   skipTierRecalc = false,
+  suppressNotification = false,
 }: {
   vendorId: string;
   amount: number;
@@ -148,7 +203,12 @@ export const debitWallet = async ({
   createdBy?: string;
   db?: Prisma.TransactionClient;
   skipTierRecalc?: boolean;
-}): Promise<{ wallet: VendorWallet; transaction: WalletTransaction }> => {
+  suppressNotification?: boolean;
+}): Promise<{
+  wallet: VendorWallet;
+  transaction: WalletTransaction;
+  outboxKeys: string[];
+}> => {
   const numAmount = Number(amount);
   if (!Number.isFinite(numAmount) || numAmount <= 0) {
     throw new AppError("Debit amount must be greater than zero", 400);
@@ -204,10 +264,48 @@ export const debitWallet = async ({
       },
     });
 
-    return { wallet: updatedWallet, transaction };
+    let outboxKeys: string[] = [];
+    if (!suppressNotification) {
+      const availAfter = Math.max(
+        0,
+        updatedWallet.balance - updatedWallet.lockedBalance
+      );
+      outboxKeys = await enqueueOutboxNotifications(tx, [
+        {
+          ownerRole: "vendor",
+          userId: vendorId,
+          category: "wallet",
+          type: "wallet_debited",
+          title: "Amount Debited",
+          body: `₹${numAmount.toLocaleString("en-IN")} has been debited from your wallet. Available balance: ₹${availAfter.toLocaleString("en-IN")}. Ref: ${transaction.transactionNumber}${description ? ` (${description})` : ""}.`,
+          screen: "/(vendor)/statement",
+          channelId: "payments",
+          priority: "high",
+          relatedTransactionId: transaction.transactionNumber,
+          idempotencyKey: `wallet_debit:${transaction.id}`,
+          data: {
+            amount: numAmount,
+            balance: availAfter,
+            walletBalance: updatedWallet.balance,
+            transactionNumber: transaction.transactionNumber,
+            transactionType,
+            referenceId,
+          },
+        },
+      ]);
+    }
+
+    return { wallet: updatedWallet, transaction, outboxKeys };
   };
 
-  return db ? run(db) : runTransaction(run);
+  if (db) {
+    return run(db);
+  }
+  const res = await runTransaction(run);
+  if (res.outboxKeys.length > 0) {
+    void flushNotificationOutboxByKeys(res.outboxKeys);
+  }
+  return res;
 };
 
 export const getWalletBalance = async (vendorId: string) => {

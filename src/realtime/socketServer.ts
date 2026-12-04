@@ -21,7 +21,10 @@ export type RealtimeEventName =
   | "website:settings_updated"
   | "website:blog_updated"
   | "website:review_updated"
-  | "website:blogger_updated";
+  | "website:blogger_updated"
+  | "notification:new"
+  | "notification:unread_count"
+  | "broadcast:updated";
 
 export type SocketPrincipal =
   | {
@@ -34,6 +37,12 @@ export type SocketPrincipal =
       kind: "vendor";
       id: string;
       role: "vendor";
+      email: string;
+    }
+  | {
+      kind: "client";
+      id: string;
+      role: "client";
       email: string;
     }
   | {
@@ -216,6 +225,22 @@ const verifySocketPrincipal = async (
       };
     }
 
+    if (decoded.role === "client" && decoded.id && UUID_REGEX.test(decoded.id.trim())) {
+      const client = await prisma.clientAccount.findUnique({
+        where: { id: decoded.id },
+        select: { id: true, email: true, status: true, isActive: true, isBlocked: true },
+      });
+      if (!client || client.isBlocked || !client.isActive || client.status !== "active") {
+        throw new Error("Client account not found or inactive");
+      }
+      return {
+        kind: "client",
+        id: client.id,
+        role: "client",
+        email: client.email,
+      };
+    }
+
     throw new Error("Unsupported token role");
   }
 
@@ -308,12 +333,16 @@ export const initSocketServer = (httpServer: HttpServer): SocketIOServer => {
 
     if (principal.kind === "admin") {
       void socket.join("admins");
+      void socket.join(`admin:${principal.id}`);
       if (principal.role === "super_admin") {
         void socket.join("super_admins");
       }
     } else if (principal.kind === "vendor") {
       void socket.join(`vendor:${principal.id}`);
       void socket.join("vendors");
+    } else if (principal.kind === "client") {
+      void socket.join(`client:${principal.id}`);
+      void socket.join("clients");
     } else if (principal.kind === "blogger") {
       void socket.join(`blogger:${principal.id}`);
       void socket.join("bloggers");
@@ -349,6 +378,8 @@ export const emitRealtimeEvent = ({
   payload = {},
   vendorId,
   vendorIds,
+  adminId,
+  clientId,
   includeAdmins = true,
   includeAllVendors = false,
   includeBloggers = false,
@@ -358,6 +389,8 @@ export const emitRealtimeEvent = ({
   payload?: Record<string, unknown>;
   vendorId?: string | null;
   vendorIds?: string[];
+  adminId?: string | null;
+  clientId?: string | null;
   includeAdmins?: boolean;
   includeAllVendors?: boolean;
   includeBloggers?: boolean;
@@ -386,6 +419,12 @@ export const emitRealtimeEvent = ({
       }
     }
 
+    if (adminId) {
+      ioInstance.to(`admin:${adminId}`).emit(event, { ...eventPayload, adminId });
+    }
+    if (clientId) {
+      ioInstance.to(`client:${clientId}`).emit(event, { ...eventPayload, clientId });
+    }
     if (includeAdmins) {
       ioInstance.to("admins").emit(event, eventPayload);
     }
