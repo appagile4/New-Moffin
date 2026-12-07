@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  FlatList,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -57,13 +58,13 @@ export default function VendorBankAccountsScreen() {
     }
   }, [dispatch, token]);
 
-  const handleRefresh = async () => {
+  const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     await dispatch(fetchBankAccountsThunk());
     setRefreshing(false);
-  };
+  }, [dispatch]);
 
-  const openAddModal = () => {
+  const openAddModal = useCallback(() => {
     setEditing(null);
     setBankName("");
     setAccountNumber("");
@@ -73,9 +74,9 @@ export default function VendorBankAccountsScreen() {
     setIsDefault(bankAccounts.length === 0);
     setFormError(null);
     setModalOpen(true);
-  };
+  }, [bankAccounts.length]);
 
-  const openEditModal = (acc: VendorBankAccount) => {
+  const openEditModal = useCallback((acc: VendorBankAccount) => {
     setEditing(acc);
     setBankName(acc.bankName);
     setAccountNumber(acc.accountNumber);
@@ -85,7 +86,7 @@ export default function VendorBankAccountsScreen() {
     setIsDefault(acc.isDefault);
     setFormError(null);
     setModalOpen(true);
-  };
+  }, []);
 
   const handleSave = async () => {
     if (
@@ -134,97 +135,124 @@ export default function VendorBankAccountsScreen() {
     }
   };
 
-  const handleDelete = (acc: VendorBankAccount) => {
-    confirmPlatformAction({
-      title: "Delete Bank Account",
-      message: `Remove ${acc.bankName} (${acc.accountNumber})?`,
-      confirmLabel: "Delete",
-      destructive: true,
-      onConfirm: () => {
-        void dispatch(deleteBankAccountThunk(acc.id));
-      },
-    });
-  };
+  const handleDelete = useCallback(
+    (acc: VendorBankAccount) => {
+      confirmPlatformAction({
+        title: "Delete Bank Account",
+        message: `Remove ${acc.bankName} (${acc.accountNumber})?`,
+        confirmLabel: "Delete",
+        destructive: true,
+        onConfirm: () => {
+          void dispatch(deleteBankAccountThunk(acc.id));
+        },
+      });
+    },
+    [dispatch]
+  );
+
+  const keyExtractor = useCallback((item: VendorBankAccount) => item.id, []);
+
+  const contentContainerStyle = useMemo(
+    () => [styles.scrollContent, { paddingBottom: getBottomSafePadding(insets) }],
+    [insets]
+  );
+
+  const renderBankAccountItem = useCallback(
+    ({ item: acc }: { item: VendorBankAccount }) => (
+      <View style={styles.card}>
+        <View style={styles.cardTop}>
+          <View style={styles.bankTitleWrap}>
+            <Text style={styles.bankName}>{acc.bankName}</Text>
+            <Text style={styles.accNumber}>
+              A/C: {acc.accountNumber} • IFSC: {acc.ifscCode}
+            </Text>
+          </View>
+          {acc.isDefault ? (
+            <View style={styles.defaultPill}>
+              <Text style={styles.defaultText}>DEFAULT</Text>
+            </View>
+          ) : null}
+        </View>
+
+        <Text style={styles.metaText}>
+          Holder: {acc.accountHolderName} • Branch: {acc.branchName}
+        </Text>
+
+        <View style={styles.actionsRow}>
+          {!acc.isDefault ? (
+            <Pressable
+              style={styles.actionChip}
+              onPress={() => void dispatch(setDefaultBankAccountThunk(acc.id))}
+            >
+              <Text style={styles.actionChipText}>Set Default</Text>
+            </Pressable>
+          ) : null}
+          <Pressable
+            style={styles.actionChip}
+            onPress={() => openEditModal(acc)}
+          >
+            <Text style={styles.actionChipText}>Edit</Text>
+          </Pressable>
+          <Pressable
+            style={[styles.actionChip, styles.deleteChip]}
+            onPress={() => handleDelete(acc)}
+          >
+            <Text style={styles.deleteChipText}>Delete</Text>
+          </Pressable>
+        </View>
+      </View>
+    ),
+    [dispatch, handleDelete, openEditModal]
+  );
+
+  const listHeader = useMemo(
+    () => (
+      <VendorSubScreenHeader
+        title="Bank Accounts"
+        subtitle="Manage payout & settlement accounts"
+        rightSlot={
+          <Pressable style={styles.addBtn} onPress={openAddModal}>
+            <Ionicons name="add" size={18} color="#FFFFFF" />
+            <Text style={styles.addBtnText}>Add</Text>
+          </Pressable>
+        }
+      />
+    ),
+    [openAddModal]
+  );
+
+  const listEmpty = useMemo(
+    () =>
+      isLoadingBankAccounts ? (
+        <CardListSkeleton count={3} />
+      ) : (
+        <View style={styles.emptyBox}>
+          <Text style={styles.emptyText}>
+            No bank accounts added yet. Tap Add to register one.
+          </Text>
+        </View>
+      ),
+    [isLoadingBankAccounts]
+  );
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
-      <ScrollView
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingBottom: getBottomSafePadding(insets) },
-        ]}
+      <FlatList
+        data={bankAccounts}
+        keyExtractor={keyExtractor}
+        renderItem={renderBankAccountItem}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={listEmpty}
+        contentContainerStyle={contentContainerStyle}
+        showsVerticalScrollIndicator={false}
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        removeClippedSubviews
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
         }
-      >
-        <VendorSubScreenHeader
-          title="Bank Accounts"
-          subtitle="Manage payout & settlement accounts"
-          rightSlot={
-            <Pressable style={styles.addBtn} onPress={openAddModal}>
-              <Ionicons name="add" size={18} color="#FFFFFF" />
-              <Text style={styles.addBtnText}>Add</Text>
-            </Pressable>
-          }
-        />
-
-        {isLoadingBankAccounts && bankAccounts.length === 0 ? (
-          <CardListSkeleton count={3} />
-        ) : bankAccounts.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyText}>
-              No bank accounts added yet. Tap Add to register one.
-            </Text>
-          </View>
-        ) : (
-          bankAccounts.map((acc) => (
-            <View key={acc.id} style={styles.card}>
-              <View style={styles.cardTop}>
-                <View style={styles.bankTitleWrap}>
-                  <Text style={styles.bankName}>{acc.bankName}</Text>
-                  <Text style={styles.accNumber}>
-                    A/C: {acc.accountNumber} • IFSC: {acc.ifscCode}
-                  </Text>
-                </View>
-                {acc.isDefault ? (
-                  <View style={styles.defaultPill}>
-                    <Text style={styles.defaultText}>DEFAULT</Text>
-                  </View>
-                ) : null}
-              </View>
-
-              <Text style={styles.metaText}>
-                Holder: {acc.accountHolderName} • Branch: {acc.branchName}
-              </Text>
-
-              <View style={styles.actionsRow}>
-                {!acc.isDefault ? (
-                  <Pressable
-                    style={styles.actionChip}
-                    onPress={() =>
-                      void dispatch(setDefaultBankAccountThunk(acc.id))
-                    }
-                  >
-                    <Text style={styles.actionChipText}>Set Default</Text>
-                  </Pressable>
-                ) : null}
-                <Pressable
-                  style={styles.actionChip}
-                  onPress={() => openEditModal(acc)}
-                >
-                  <Text style={styles.actionChipText}>Edit</Text>
-                </Pressable>
-                <Pressable
-                  style={[styles.actionChip, styles.deleteChip]}
-                  onPress={() => handleDelete(acc)}
-                >
-                  <Text style={styles.deleteChipText}>Delete</Text>
-                </Pressable>
-              </View>
-            </View>
-          ))
-        )}
-      </ScrollView>
+      />
 
       <Modal
         visible={modalOpen}

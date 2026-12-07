@@ -12,7 +12,18 @@ export type VendorRealtimeEventName =
   | "tier:updated"
   | "queue:updated"
   | "notification:new"
-  | "notification:unread_count";
+  | "notification:unread_count"
+  | "new_message"
+  | "message_delivered"
+  | "message_read"
+  | "typing_indicator"
+  | "conversation_updated"
+  | "conversation_closed"
+  | "conversation_reopened"
+  | "support_ticket:created"
+  | "support_ticket:updated"
+  | "support_notification:new"
+  | "financial_audit:updated";
 
 export type VendorSocketStatus =
   | "disconnected"
@@ -31,6 +42,17 @@ const TRACKED_EVENTS: readonly VendorRealtimeEventName[] = [
   "queue:updated",
   "notification:new",
   "notification:unread_count",
+  "new_message",
+  "message_delivered",
+  "message_read",
+  "typing_indicator",
+  "conversation_updated",
+  "conversation_closed",
+  "conversation_reopened",
+  "support_ticket:created",
+  "support_ticket:updated",
+  "support_notification:new",
+  "financial_audit:updated",
 ];
 
 type EventSubscriber = (event: string, payload: unknown) => void;
@@ -184,4 +206,50 @@ export const subscribeVendorRealtime = (
   return () => {
     eventSubscribers.delete(entry);
   };
+};
+
+export const joinSupportConversationSocket = (conversationId: string): void => {
+  if (!conversationId || !socket?.connected) return;
+  socket.emit("join_conversation", { conversationId });
+};
+
+export const leaveSupportConversationSocket = (conversationId: string): void => {
+  if (!conversationId || !socket?.connected) return;
+  socket.emit("leave_conversation", { conversationId });
+};
+
+export const sendSupportMessageSocket = (payload: {
+  conversationId: string;
+  body: string;
+  clientMessageId: string;
+}): Promise<{ ok: boolean; error?: string; message?: unknown }> =>
+  new Promise((resolve) => {
+    if (!socket?.connected) {
+      resolve({ ok: false, error: "Socket not connected" });
+      return;
+    }
+    socket.emit(
+      "send_message",
+      payload,
+      (ack?: { ok?: boolean; error?: string; message?: unknown }) => {
+        resolve({
+          ok: Boolean(ack?.ok),
+          error: ack?.error,
+          message: ack?.message,
+        });
+      }
+    );
+  });
+
+export const emitSupportTypingSocket = (
+  conversationId: string,
+  isTyping: boolean
+): void => {
+  if (!conversationId || !socket?.connected) return;
+  socket.emit(isTyping ? "typing_start" : "typing_stop", { conversationId });
+};
+
+export const emitSupportReadSocket = (conversationId: string): void => {
+  if (!conversationId || !socket?.connected) return;
+  socket.emit("message_read", { conversationId });
 };

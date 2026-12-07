@@ -1,8 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  FlatList,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -58,13 +59,13 @@ export default function VendorWalletsScreen() {
     }
   }, [dispatch, token]);
 
-  const handleRefresh = async () => {
+  const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     await dispatch(fetchWalletsThunk());
     setRefreshing(false);
-  };
+  }, [dispatch]);
 
-  const openAddModal = () => {
+  const openAddModal = useCallback(() => {
     setEditing(null);
     setWalletName("");
     setWalletIdInput("");
@@ -72,9 +73,9 @@ export default function VendorWalletsScreen() {
     setQrAsset(null);
     setFormError(null);
     setModalOpen(true);
-  };
+  }, [wallets.length]);
 
-  const openEditModal = (w: VendorPaymentWallet) => {
+  const openEditModal = useCallback((w: VendorPaymentWallet) => {
     setEditing(w);
     setWalletName(w.walletName);
     setWalletIdInput(w.walletId);
@@ -82,7 +83,7 @@ export default function VendorWalletsScreen() {
     setQrAsset(null);
     setFormError(null);
     setModalOpen(true);
-  };
+  }, []);
 
   const handlePickQr = async () => {
     const picked = await pickProfilePhotoAsset();
@@ -128,106 +129,128 @@ export default function VendorWalletsScreen() {
     }
   };
 
-  const handleDelete = (w: VendorPaymentWallet) => {
-    confirmPlatformAction({
-      title: "Delete Wallet",
-      message: `Remove ${w.walletName} (${w.walletId})?`,
-      confirmLabel: "Delete",
-      destructive: true,
-      onConfirm: () => {
-        void dispatch(deleteWalletThunk(w.id));
-      },
-    });
-  };
+  const handleDelete = useCallback(
+    (w: VendorPaymentWallet) => {
+      confirmPlatformAction({
+        title: "Delete Wallet",
+        message: `Remove ${w.walletName} (${w.walletId})?`,
+        confirmLabel: "Delete",
+        destructive: true,
+        onConfirm: () => {
+          void dispatch(deleteWalletThunk(w.id));
+        },
+      });
+    },
+    [dispatch]
+  );
+
+  const keyExtractor = useCallback((item: VendorPaymentWallet) => item.id, []);
+
+  const contentContainerStyle = useMemo(
+    () => [styles.scrollContent, { paddingBottom: getBottomSafePadding(insets) }],
+    [insets]
+  );
+
+  const renderWalletItem = useCallback(
+    ({ item: w }: { item: VendorPaymentWallet }) => (
+      <View style={styles.card}>
+        <View style={styles.cardTop}>
+          {w.qrCode ? (
+            <Image
+              source={{ uri: w.qrCode }}
+              style={styles.qrThumb}
+              contentFit="cover"
+            />
+          ) : (
+            <View style={styles.qrPlaceholder}>
+              <Ionicons name="qr-code-outline" size={22} color="#2621F3" />
+            </View>
+          )}
+
+          <View style={styles.walletMeta}>
+            <Text style={styles.walletName}>{w.walletName}</Text>
+            <Text style={styles.walletId}>{w.walletId}</Text>
+          </View>
+
+          {w.isDefault ? (
+            <View style={styles.defaultPill}>
+              <Text style={styles.defaultText}>DEFAULT</Text>
+            </View>
+          ) : null}
+        </View>
+
+        <View style={styles.actionsRow}>
+          {!w.isDefault ? (
+            <Pressable
+              style={styles.actionChip}
+              onPress={() => void dispatch(setDefaultWalletThunk(w.id))}
+            >
+              <Text style={styles.actionChipText}>Set Default</Text>
+            </Pressable>
+          ) : null}
+          <Pressable style={styles.actionChip} onPress={() => openEditModal(w)}>
+            <Text style={styles.actionChipText}>Edit</Text>
+          </Pressable>
+          <Pressable
+            style={[styles.actionChip, styles.deleteChip]}
+            onPress={() => handleDelete(w)}
+          >
+            <Text style={styles.deleteChipText}>Delete</Text>
+          </Pressable>
+        </View>
+      </View>
+    ),
+    [dispatch, handleDelete, openEditModal]
+  );
+
+  const listHeader = useMemo(
+    () => (
+      <VendorSubScreenHeader
+        title="Wallets & UPI QR"
+        subtitle="Manage UPI VPAs and QR code images"
+        rightSlot={
+          <Pressable style={styles.addBtn} onPress={openAddModal}>
+            <Ionicons name="add" size={18} color="#FFFFFF" />
+            <Text style={styles.addBtnText}>Add</Text>
+          </Pressable>
+        }
+      />
+    ),
+    [openAddModal]
+  );
+
+  const listEmpty = useMemo(
+    () =>
+      isLoadingWallets ? (
+        <CardListSkeleton count={3} />
+      ) : (
+        <View style={styles.emptyBox}>
+          <Text style={styles.emptyText}>
+            No UPI / payment wallets added yet. Tap Add to create one.
+          </Text>
+        </View>
+      ),
+    [isLoadingWallets]
+  );
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
-      <ScrollView
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingBottom: getBottomSafePadding(insets) },
-        ]}
+      <FlatList
+        data={wallets}
+        keyExtractor={keyExtractor}
+        renderItem={renderWalletItem}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={listEmpty}
+        contentContainerStyle={contentContainerStyle}
+        showsVerticalScrollIndicator={false}
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        removeClippedSubviews
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
         }
-      >
-        <VendorSubScreenHeader
-          title="Wallets & UPI QR"
-          subtitle="Manage UPI VPAs and QR code images"
-          rightSlot={
-            <Pressable style={styles.addBtn} onPress={openAddModal}>
-              <Ionicons name="add" size={18} color="#FFFFFF" />
-              <Text style={styles.addBtnText}>Add</Text>
-            </Pressable>
-          }
-        />
-
-        {isLoadingWallets && wallets.length === 0 ? (
-          <CardListSkeleton count={3} />
-        ) : wallets.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyText}>
-              No UPI / payment wallets added yet. Tap Add to create one.
-            </Text>
-          </View>
-        ) : (
-          wallets.map((w) => (
-            <View key={w.id} style={styles.card}>
-              <View style={styles.cardTop}>
-                {w.qrCode ? (
-                  <Image
-                    source={{ uri: w.qrCode }}
-                    style={styles.qrThumb}
-                    contentFit="cover"
-                  />
-                ) : (
-                  <View style={styles.qrPlaceholder}>
-                    <Ionicons
-                      name="qr-code-outline"
-                      size={22}
-                      color="#2621F3"
-                    />
-                  </View>
-                )}
-
-                <View style={styles.walletMeta}>
-                  <Text style={styles.walletName}>{w.walletName}</Text>
-                  <Text style={styles.walletId}>{w.walletId}</Text>
-                </View>
-
-                {w.isDefault ? (
-                  <View style={styles.defaultPill}>
-                    <Text style={styles.defaultText}>DEFAULT</Text>
-                  </View>
-                ) : null}
-              </View>
-
-              <View style={styles.actionsRow}>
-                {!w.isDefault ? (
-                  <Pressable
-                    style={styles.actionChip}
-                    onPress={() => void dispatch(setDefaultWalletThunk(w.id))}
-                  >
-                    <Text style={styles.actionChipText}>Set Default</Text>
-                  </Pressable>
-                ) : null}
-                <Pressable
-                  style={styles.actionChip}
-                  onPress={() => openEditModal(w)}
-                >
-                  <Text style={styles.actionChipText}>Edit</Text>
-                </Pressable>
-                <Pressable
-                  style={[styles.actionChip, styles.deleteChip]}
-                  onPress={() => handleDelete(w)}
-                >
-                  <Text style={styles.deleteChipText}>Delete</Text>
-                </Pressable>
-              </View>
-            </View>
-          ))
-        )}
-      </ScrollView>
+      />
 
       <Modal
         visible={modalOpen}

@@ -10,9 +10,9 @@ import { Feather, Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import React, { memo, useCallback, useMemo } from "react";
 import {
+  FlatList,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -133,15 +133,23 @@ export default function VendorDashboardScreen() {
     router.push("/Screens/vendor/withdrawals");
   }, []);
 
-  return (
-    <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
-      <ScrollView
-        contentContainerStyle={contentContainerStyle}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} />
-        }
-      >
+  const listData = isInitialLoading ? [] : recentTransactions;
+
+  const keyExtractor = useCallback(
+    (txn: (typeof recentTransactions)[number]) => `${txn.sourceKind}-${txn.id}`,
+    []
+  );
+
+  const renderTransactionItem = useCallback(
+    ({ item: txn }: { item: (typeof recentTransactions)[number] }) => (
+      <TransactionRowCard transaction={txn} />
+    ),
+    []
+  );
+
+  const listHeader = useMemo(
+    () => (
+      <>
         <VendorHeaderBar pendingCount={summary.pendingCount} />
 
         {portalError ? (
@@ -231,26 +239,57 @@ export default function VendorDashboardScreen() {
                 <Text style={styles.viewAllText}>View All</Text>
               </Pressable>
             </View>
-
-            {recentTransactions.length === 0 ? (
-              <View style={styles.emptyBox}>
-                <Text style={styles.emptyText}>
-                  {isSyncingEmpty
-                    ? "Syncing transactions from backend..."
-                    : "No recent transactions yet. Tap Top-up to start."}
-                </Text>
-              </View>
-            ) : (
-              recentTransactions.map((txn) => (
-                <TransactionRowCard
-                  key={`${txn.sourceKind}-${txn.id}`}
-                  transaction={txn}
-                />
-              ))
-            )}
           </>
         )}
-      </ScrollView>
+      </>
+    ),
+    [
+      currentPeriodLabel,
+      handleCyclePeriod,
+      handleGoStatement,
+      handleGoTopUps,
+      handleGoWithdrawals,
+      isInitialLoading,
+      openHubModal,
+      overviewMetrics,
+      portalError,
+      summary.pendingCount,
+      summary.totalBalanceInr,
+    ]
+  );
+
+  const listEmpty = useMemo(
+    () =>
+      isInitialLoading ? undefined : (
+        <View style={styles.emptyBox}>
+          <Text style={styles.emptyText}>
+            {isSyncingEmpty
+              ? "Syncing transactions from backend..."
+              : "No recent transactions yet. Tap Top-up to start."}
+          </Text>
+        </View>
+      ),
+    [isInitialLoading, isSyncingEmpty]
+  );
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
+      <FlatList
+        data={listData}
+        keyExtractor={keyExtractor}
+        renderItem={renderTransactionItem}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={listEmpty}
+        contentContainerStyle={contentContainerStyle}
+        showsVerticalScrollIndicator={false}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={5}
+        removeClippedSubviews
+        refreshControl={
+          <RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} />
+        }
+      />
 
       {showHubModal ? (
         <QuickActionModal visible onClose={closeHubModal} />

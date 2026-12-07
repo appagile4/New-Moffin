@@ -1,8 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  FlatList,
   KeyboardAvoidingView,
   Linking,
   Modal,
@@ -63,11 +64,11 @@ export default function VendorDocumentsScreen() {
     }
   }, [dispatch, token]);
 
-  const handleRefresh = async () => {
+  const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     await dispatch(fetchDocumentsThunk());
     setRefreshing(false);
-  };
+  }, [dispatch]);
 
   const handlePickFile = async () => {
     const picked = await pickProfilePhotoAsset();
@@ -109,117 +110,141 @@ export default function VendorDocumentsScreen() {
     }
   };
 
-  const handleDelete = (doc: VendorDocumentItem) => {
-    confirmPlatformAction({
-      title: "Delete Document",
-      message: `Remove "${doc.title}"?`,
-      confirmLabel: "Delete",
-      destructive: true,
-      onConfirm: () => {
-        void dispatch(deleteDocumentThunk(doc.id));
-      },
-    });
-  };
+  const handleDelete = useCallback(
+    (doc: VendorDocumentItem) => {
+      confirmPlatformAction({
+        title: "Delete Document",
+        message: `Remove "${doc.title}"?`,
+        confirmLabel: "Delete",
+        destructive: true,
+        onConfirm: () => {
+          void dispatch(deleteDocumentThunk(doc.id));
+        },
+      });
+    },
+    [dispatch]
+  );
+
+  const keyExtractor = useCallback((item: VendorDocumentItem) => item.id, []);
+
+  const contentContainerStyle = useMemo(
+    () => [styles.scrollContent, { paddingBottom: getBottomSafePadding(insets) }],
+    [insets]
+  );
+
+  const renderDocumentItem = useCallback(
+    ({ item: doc }: { item: VendorDocumentItem }) => {
+      const statusPalette =
+        doc.status === "approved"
+          ? { bg: "#DCFCE7", text: "#15803D" }
+          : doc.status === "rejected"
+            ? { bg: "#FEE2E2", text: "#DC2626" }
+            : { bg: "#FEF3C7", text: "#B45309" };
+
+      return (
+        <View style={styles.card}>
+          <View style={styles.cardRow}>
+            <Image
+              source={{ uri: doc.fileUrl }}
+              style={styles.thumb}
+              contentFit="cover"
+            />
+            <View style={styles.docMeta}>
+              <Text style={styles.docTitle}>{doc.title}</Text>
+              <Text style={styles.docType}>
+                {doc.documentType.replace(/_/g, " ").toUpperCase()} •{" "}
+                {formatDateTimeLabel(doc.createdAt)}
+              </Text>
+              {doc.notes ? (
+                <Text style={styles.docNotes}>{doc.notes}</Text>
+              ) : null}
+            </View>
+            <View
+              style={[
+                styles.statusBadge,
+                { backgroundColor: statusPalette.bg },
+              ]}
+            >
+              <Text style={[styles.statusText, { color: statusPalette.text }]}>
+                {doc.status.toUpperCase()}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.actionsRow}>
+            <Pressable
+              style={styles.actionChip}
+              onPress={() => void Linking.openURL(doc.fileUrl)}
+            >
+              <Text style={styles.actionChipText}>View File</Text>
+            </Pressable>
+            <Pressable
+              style={[styles.actionChip, styles.deleteChip]}
+              onPress={() => handleDelete(doc)}
+            >
+              <Text style={styles.deleteChipText}>Delete</Text>
+            </Pressable>
+          </View>
+        </View>
+      );
+    },
+    [handleDelete]
+  );
+
+  const listHeader = useMemo(
+    () => (
+      <VendorSubScreenHeader
+        title="KYC Documents"
+        subtitle="Upload documents for Cloudinary & Admin verification"
+        rightSlot={
+          <Pressable
+            style={styles.addBtn}
+            onPress={() => {
+              setFormError(null);
+              setModalOpen(true);
+            }}
+          >
+            <Ionicons name="cloud-upload-outline" size={16} color="#FFFFFF" />
+            <Text style={styles.addBtnText}>Upload</Text>
+          </Pressable>
+        }
+      />
+    ),
+    []
+  );
+
+  const listEmpty = useMemo(
+    () =>
+      isLoadingDocuments ? (
+        <CardListSkeleton count={3} />
+      ) : (
+        <View style={styles.emptyBox}>
+          <Text style={styles.emptyText}>
+            No verification documents uploaded yet. Tap Upload to submit.
+          </Text>
+        </View>
+      ),
+    [isLoadingDocuments]
+  );
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
-      <ScrollView
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingBottom: getBottomSafePadding(insets) },
-        ]}
+      <FlatList
+        data={documents}
+        keyExtractor={keyExtractor}
+        renderItem={renderDocumentItem}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={listEmpty}
+        contentContainerStyle={contentContainerStyle}
+        showsVerticalScrollIndicator={false}
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        removeClippedSubviews
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
         }
-      >
-        <VendorSubScreenHeader
-          title="KYC Documents"
-          subtitle="Upload documents for Cloudinary & Admin verification"
-          rightSlot={
-            <Pressable
-              style={styles.addBtn}
-              onPress={() => {
-                setFormError(null);
-                setModalOpen(true);
-              }}
-            >
-              <Ionicons name="cloud-upload-outline" size={16} color="#FFFFFF" />
-              <Text style={styles.addBtnText}>Upload</Text>
-            </Pressable>
-          }
-        />
-
-        {isLoadingDocuments && documents.length === 0 ? (
-          <CardListSkeleton count={3} />
-        ) : documents.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyText}>
-              No verification documents uploaded yet. Tap Upload to submit.
-            </Text>
-          </View>
-        ) : (
-          documents.map((doc) => {
-            const statusPalette =
-              doc.status === "approved"
-                ? { bg: "#DCFCE7", text: "#15803D" }
-                : doc.status === "rejected"
-                  ? { bg: "#FEE2E2", text: "#DC2626" }
-                  : { bg: "#FEF3C7", text: "#B45309" };
-
-            return (
-              <View key={doc.id} style={styles.card}>
-                <View style={styles.cardRow}>
-                  <Image
-                    source={{ uri: doc.fileUrl }}
-                    style={styles.thumb}
-                    contentFit="cover"
-                  />
-                  <View style={styles.docMeta}>
-                    <Text style={styles.docTitle}>{doc.title}</Text>
-                    <Text style={styles.docType}>
-                      {doc.documentType.replace(/_/g, " ").toUpperCase()} •{" "}
-                      {formatDateTimeLabel(doc.createdAt)}
-                    </Text>
-                    {doc.notes ? (
-                      <Text style={styles.docNotes}>{doc.notes}</Text>
-                    ) : null}
-                  </View>
-                  <View
-                    style={[
-                      styles.statusBadge,
-                      { backgroundColor: statusPalette.bg },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.statusText,
-                        { color: statusPalette.text },
-                      ]}
-                    >
-                      {doc.status.toUpperCase()}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.actionsRow}>
-                  <Pressable
-                    style={styles.actionChip}
-                    onPress={() => void Linking.openURL(doc.fileUrl)}
-                  >
-                    <Text style={styles.actionChipText}>View File</Text>
-                  </Pressable>
-                  <Pressable
-                    style={[styles.actionChip, styles.deleteChip]}
-                    onPress={() => handleDelete(doc)}
-                  >
-                    <Text style={styles.deleteChipText}>Delete</Text>
-                  </Pressable>
-                </View>
-              </View>
-            );
-          })
-        )}
-      </ScrollView>
+      />
 
       <Modal
         visible={modalOpen}

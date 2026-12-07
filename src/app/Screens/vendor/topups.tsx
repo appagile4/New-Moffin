@@ -417,7 +417,7 @@ export default function VendorTopUpsScreen() {
     }
   }, [dispatch, includeAllCountries, token]);
 
-  const handleRefresh = async () => {
+  const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     await dispatch(
       fetchTopUpsBundleThunk({
@@ -426,18 +426,18 @@ export default function VendorTopUpsScreen() {
       }),
     );
     setRefreshing(false);
-  };
+  }, [dispatch, includeAllCountries, statusFilter]);
 
-  const toggleExpanded = (id: string) => {
+  const toggleExpanded = useCallback((id: string) => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
+  }, []);
 
-  const toggleDest = (id: string) => {
+  const toggleDest = useCallback((id: string) => {
     setSelectedDestIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
-  };
+  }, []);
 
   const handleCreateTopUp = async () => {
     const parsed = Number.parseFloat(amountInput.replace(/,/g, "").trim());
@@ -467,62 +467,65 @@ export default function VendorTopUpsScreen() {
     }
   };
 
-  const openProofModal = (
-    topUp: TopUpRequestItem,
-    focusDestinationId?: string,
-  ) => {
-    const assignedOptions = getTopUpAssignedOptions(topUp, destinations);
-    const defaultOpt =
-      (focusDestinationId
-        ? assignedOptions.find((o) => o.destinationId === focusDestinationId)
-        : undefined) ??
-      assignedOptions.find(
-        (o) =>
-          !isLegAlreadyCovered(
-            findConfirmationForDestination(topUp, o.destinationId),
-            [],
-            o.destinationId,
-          ),
-      ) ??
-      assignedOptions[0];
+  const openProofModal = useCallback(
+    (
+      topUp: TopUpRequestItem,
+      focusDestinationId?: string,
+    ) => {
+      const assignedOptions = getTopUpAssignedOptions(topUp, destinations);
+      const defaultOpt =
+        (focusDestinationId
+          ? assignedOptions.find((o) => o.destinationId === focusDestinationId)
+          : undefined) ??
+        assignedOptions.find(
+          (o) =>
+            !isLegAlreadyCovered(
+              findConfirmationForDestination(topUp, o.destinationId),
+              [],
+              o.destinationId,
+            ),
+        ) ??
+        assignedOptions[0];
 
-    const initialDrafts: Record<string, LegProofDraft> = {};
-    for (const opt of assignedOptions) {
-      initialDrafts[opt.destinationId] = {
-        amount: String(
-          opt.assignedAmount ??
+      const initialDrafts: Record<string, LegProofDraft> = {};
+      for (const opt of assignedOptions) {
+        initialDrafts[opt.destinationId] = {
+          amount: String(
+            opt.assignedAmount ??
+              topUp.adminResponse?.approvedAmount ??
+              topUp.requestedAmount,
+          ),
+          utr: "",
+          utrStatus: null,
+          note: "",
+          asset: null,
+        };
+      }
+
+      setProofTarget(topUp);
+      setLegDrafts(initialDrafts);
+      setSubmittedLegIds([]);
+      setSubmittingLegKey(null);
+      setProofDestId(defaultOpt?.destinationId || destinations[0]?.id || "");
+      setProofMethod(
+        defaultOpt?.type ??
+          (topUp.preferredPaymentMethod === "wallet" ? "wallet" : "bank"),
+      );
+      setProofAmount(
+        String(
+          defaultOpt?.assignedAmount ??
             topUp.adminResponse?.approvedAmount ??
             topUp.requestedAmount,
         ),
-        utr: "",
-        utrStatus: null,
-        note: "",
-        asset: null,
-      };
-    }
-
-    setProofTarget(topUp);
-    setLegDrafts(initialDrafts);
-    setSubmittedLegIds([]);
-    setSubmittingLegKey(null);
-    setProofDestId(defaultOpt?.destinationId || destinations[0]?.id || "");
-    setProofMethod(
-      defaultOpt?.type ??
-        (topUp.preferredPaymentMethod === "wallet" ? "wallet" : "bank"),
-    );
-    setProofAmount(
-      String(
-        defaultOpt?.assignedAmount ??
-          topUp.adminResponse?.approvedAmount ??
-          topUp.requestedAmount,
-      ),
-    );
-    setUtrInput("");
-    setUtrStatus(null);
-    setProofNote("");
-    setProofAsset(null);
-    setProofError(null);
-  };
+      );
+      setUtrInput("");
+      setUtrStatus(null);
+      setProofNote("");
+      setProofAsset(null);
+      setProofError(null);
+    },
+    [destinations],
+  );
 
   const updateLegDraft = (destId: string, patch: Partial<LegProofDraft>) => {
     setLegDrafts((prev) => ({
@@ -729,39 +732,42 @@ export default function VendorTopUpsScreen() {
     }
   };
 
-  const renderCredentialRows = (opt: ResolvedAssignedDestination) => {
-    const { rows, qrCode } = buildDestinationDetailRows(
-      opt.destination,
-      opt.type,
-      opt.name,
-      opt.instructions,
-    );
-    return (
-      <View style={styles.credentialsBlock}>
-        {rows.map((row) => (
-          <View
-            key={`${opt.destinationId}-${row.label}`}
-            style={styles.kvRow}
-          >
-            <Text style={styles.kvLabel}>{row.label}</Text>
-            <Text style={styles.kvValue} selectable>
-              {row.value}
-            </Text>
-          </View>
-        ))}
-        {qrCode ? (
-          <View style={styles.qrRow}>
-            <Text style={styles.kvLabel}>Scan QR</Text>
-            <Image
-              source={{ uri: qrCode }}
-              style={styles.qrPreview}
-              resizeMode="contain"
-            />
-          </View>
-        ) : null}
-      </View>
-    );
-  };
+  const renderCredentialRows = useCallback(
+    (opt: ResolvedAssignedDestination) => {
+      const { rows, qrCode } = buildDestinationDetailRows(
+        opt.destination,
+        opt.type,
+        opt.name,
+        opt.instructions,
+      );
+      return (
+        <View style={styles.credentialsBlock}>
+          {rows.map((row) => (
+            <View
+              key={`${opt.destinationId}-${row.label}`}
+              style={styles.kvRow}
+            >
+              <Text style={styles.kvLabel}>{row.label}</Text>
+              <Text style={styles.kvValue} selectable>
+                {row.value}
+              </Text>
+            </View>
+          ))}
+          {qrCode ? (
+            <View style={styles.qrRow}>
+              <Text style={styles.kvLabel}>Scan QR</Text>
+              <Image
+                source={{ uri: qrCode }}
+                style={styles.qrPreview}
+                resizeMode="contain"
+              />
+            </View>
+          ) : null}
+        </View>
+      );
+    },
+    [],
+  );
 
   const destTotal = destinationsPagination.total;
   const destPage = destinationsPagination.page;
@@ -868,18 +874,322 @@ export default function VendorTopUpsScreen() {
       } satisfies ResolvedAssignedDestination;
     })();
 
-  return (
-    <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
-      <ScrollView
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingBottom: getBottomSafePadding(insets) },
-        ]}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
-        }
-      >
+  const handleLoadMoreTopUps = useCallback(() => {
+    if (
+      isLoadingTopUps ||
+      isLoadingMoreTopUps ||
+      topUpsPagination.page >= topUpsPagination.totalPages
+    ) {
+      return;
+    }
+    void dispatch(
+      fetchTopUpsBundleThunk({
+        includeAllCountries,
+        status: statusFilter,
+        page: topUpsPagination.page + 1,
+        limit: topUpsPagination.limit || 20,
+        append: true,
+      }),
+    );
+  }, [
+    dispatch,
+    includeAllCountries,
+    isLoadingMoreTopUps,
+    isLoadingTopUps,
+    statusFilter,
+    topUpsPagination.limit,
+    topUpsPagination.page,
+    topUpsPagination.totalPages,
+  ]);
+
+  const topUpKeyExtractor = useCallback((item: TopUpRequestItem) => item.id, []);
+
+  const topUpsContentStyle = useMemo(
+    () => [
+      styles.scrollContent,
+      { paddingBottom: getBottomSafePadding(insets) },
+    ],
+    [insets],
+  );
+
+  const renderTopUpItem = useCallback(
+    ({ item }: { item: TopUpRequestItem }) => {
+      const statusStyle = getStatusAppearance(item.status);
+      const assignedOptions = getTopUpAssignedOptions(item, destinations);
+      const isExpanded = Boolean(expandedIds[item.id]);
+      const displayAmount =
+        item.adminResponse?.approvedAmount || item.requestedAmount;
+      const hasSplitAllocations =
+        (item.adminResponse?.destinationAllocations?.length ?? 0) >= 2;
+      const pendingCount = assignedOptions.filter(
+        (opt) =>
+          !isLegAlreadyCovered(
+            findConfirmationForDestination(item, opt.destinationId),
+            [],
+            opt.destinationId,
+          ),
+      ).length;
+      const canSubmitProof =
+        item.status === "AWAITING_PAYMENT" ||
+        item.status === "REJECTED" ||
+        (hasSplitAllocations &&
+          pendingCount > 0 &&
+          item.status === "PAYMENT_SUBMITTED");
+
+      const summarySubtitle = hasSplitAllocations
+        ? `${assignedOptions.length} split accounts (${assignedOptions.length - pendingCount}/${assignedOptions.length} sent)`
+        : assignedOptions.length === 1
+          ? `Pay to ${assignedOptions[0].name}`
+          : item.preferredPaymentMethod.toUpperCase();
+
+      return (
+        <View style={styles.requestCard}>
+          <View
+            style={[
+              styles.cardAccentBar,
+              { backgroundColor: statusStyle.stripe },
+            ]}
+          />
+
+          <View style={styles.cardBody}>
+            {/* Main Compact Header Row */}
+            <Pressable
+              style={styles.cardHeaderPress}
+              onPress={() => toggleExpanded(item.id)}
+            >
+              <View style={styles.cardHeaderLeft}>
+                <Text style={styles.cardAmount}>
+                  {formatAmountForCurrency(displayAmount, currency)}
+                </Text>
+                <Text style={styles.cardMetaLine} numberOfLines={1}>
+                  {item.topUpId} • {formatDateTimeLabel(item.createdAt)}
+                </Text>
+                <Text style={styles.cardSubMeta} numberOfLines={1}>
+                  {summarySubtitle}
+                </Text>
+              </View>
+
+              <View style={styles.cardHeaderRight}>
+                <View
+                  style={[
+                    styles.statusPill,
+                    { backgroundColor: statusStyle.bg },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.statusPillText,
+                      { color: statusStyle.text },
+                    ]}
+                  >
+                    {statusStyle.label}
+                  </Text>
+                </View>
+                <View style={styles.chevronCircle}>
+                  <Ionicons
+                    name={isExpanded ? "chevron-up" : "chevron-down"}
+                    size={15}
+                    color="#4B5563"
+                  />
+                </View>
+              </View>
+            </Pressable>
+
+            {/* Collapsible Request Details Dropdown */}
+            {isExpanded ? (
+              <View style={styles.dropdownPanel}>
+                <View style={styles.dropdownSection}>
+                  <View style={styles.kvRow}>
+                    <Text style={styles.kvLabel}>Requested</Text>
+                    <Text style={styles.kvValue}>
+                      {formatAmountForCurrency(item.requestedAmount, currency)}
+                    </Text>
+                  </View>
+                  {item.adminResponse?.approvedAmount ? (
+                    <View style={styles.kvRow}>
+                      <Text style={styles.kvLabel}>Approved</Text>
+                      <Text style={styles.kvValue}>
+                        {formatAmountForCurrency(
+                          item.adminResponse.approvedAmount,
+                          currency,
+                        )}
+                      </Text>
+                    </View>
+                  ) : null}
+                  <View style={styles.kvRow}>
+                    <Text style={styles.kvLabel}>Method</Text>
+                    <Text style={styles.kvValue}>
+                      {item.preferredPaymentMethod.toUpperCase()}
+                    </Text>
+                  </View>
+                  {item.notes ? (
+                    <View style={styles.kvRow}>
+                      <Text style={styles.kvLabel}>Your Note</Text>
+                      <Text style={styles.kvValue}>{item.notes}</Text>
+                    </View>
+                  ) : null}
+                  {item.adminResponse?.adminMessage ? (
+                    <View style={styles.kvRow}>
+                      <Text style={styles.kvLabel}>Admin Note</Text>
+                      <Text style={styles.kvValueAccent}>
+                        {item.adminResponse.adminMessage}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+
+                {assignedOptions.length > 0 ? (
+                  <View style={styles.accountsBlock}>
+                    <Text style={styles.dropdownSectionTitle}>
+                      {hasSplitAllocations
+                        ? "Split Payment Accounts"
+                        : "Company Payment Account"}
+                    </Text>
+
+                    {assignedOptions.map((opt, idx) => {
+                      const legConf = findConfirmationForDestination(
+                        item,
+                        opt.destinationId,
+                      );
+                      const covered = isLegAlreadyCovered(
+                        legConf,
+                        [],
+                        opt.destinationId,
+                      );
+
+                      return (
+                        <View
+                          key={opt.destinationId}
+                          style={[
+                            styles.accountItem,
+                            idx > 0 ? styles.accountItemDivider : null,
+                          ]}
+                        >
+                          <View style={styles.accountItemTop}>
+                            <View style={styles.accountNameRow}>
+                              <Text
+                                style={styles.accountName}
+                                numberOfLines={1}
+                              >
+                                {opt.name}
+                              </Text>
+                              <Text style={styles.accountTypeLabel}>
+                                {opt.type === "bank" ? "Bank" : "Wallet"}
+                              </Text>
+                            </View>
+
+                            {opt.assignedAmount != null ? (
+                              <Text style={styles.accountAmount}>
+                                {formatAmountForCurrency(
+                                  opt.assignedAmount,
+                                  currency,
+                                )}
+                              </Text>
+                            ) : null}
+                          </View>
+
+                          {renderCredentialRows(opt)}
+
+                          {legConf ? (
+                            <Text
+                              style={[
+                                styles.legReceiptText,
+                                legConf.status === "APPROVED"
+                                  ? styles.legTextSuccess
+                                  : legConf.status === "REJECTED"
+                                    ? styles.legTextError
+                                    : styles.legTextPending,
+                              ]}
+                            >
+                              {legConf.status === "APPROVED"
+                                ? `Approved • ${formatAmountForCurrency(legConf.amountPaid, currency)} • UTR ${legConf.transactionId}`
+                                : legConf.status === "REJECTED"
+                                  ? `Rejected: ${legConf.rejectionReason || "Re-upload required"}`
+                                  : `Proof submitted • ${formatAmountForCurrency(legConf.amountPaid, currency)} • UTR ${legConf.transactionId}`}
+                            </Text>
+                          ) : null}
+
+                          {!covered && hasSplitAllocations && canSubmitProof ? (
+                            <Pressable
+                              style={styles.inlineUploadLink}
+                              onPress={() =>
+                                openProofModal(item, opt.destinationId)
+                              }
+                            >
+                              <Ionicons
+                                name="cloud-upload-outline"
+                                size={14}
+                                color="#2621F3"
+                              />
+                              <Text style={styles.inlineUploadLinkText}>
+                                Upload proof for {opt.name}
+                              </Text>
+                            </Pressable>
+                          ) : null}
+                        </View>
+                      );
+                    })}
+                  </View>
+                ) : (item.confirmations ?? []).length > 0 ? (
+                  <View style={styles.accountsBlock}>
+                    <Text style={styles.dropdownSectionTitle}>
+                      Submitted Confirmations
+                    </Text>
+                    {(item.confirmations ?? []).map((conf, idx) => (
+                      <View
+                        key={conf.id}
+                        style={[
+                          styles.kvRow,
+                          idx > 0 ? styles.accountItemDivider : null,
+                        ]}
+                      >
+                        <Text style={styles.kvLabel}>
+                          {conf.status.replace(/_/g, " ")}
+                        </Text>
+                        <Text style={styles.kvValue}>
+                          {formatAmountForCurrency(conf.amountPaid, currency)}{" "}
+                          • UTR {conf.transactionId}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
+            {/* Primary Action CTA when action needed */}
+            {canSubmitProof ? (
+              <Pressable
+                style={styles.primaryCtaBtn}
+                onPress={() => openProofModal(item)}
+              >
+                <Ionicons name="receipt-outline" size={15} color="#FFFFFF" />
+                <Text style={styles.primaryCtaText}>
+                  {hasSplitAllocations
+                    ? pendingCount > 1
+                      ? `Submit ${pendingCount} Payment Proofs`
+                      : "Upload Remaining Payment Proof"
+                    : "Submit Payment Proof"}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      );
+    },
+    [
+      currency,
+      destinations,
+      expandedIds,
+      openProofModal,
+      renderCredentialRows,
+      toggleExpanded,
+    ],
+  );
+
+  const topUpsListHeader = useMemo(
+    () => (
+      <>
         <VendorSubScreenHeader
           title="Top-Ups"
           subtitle="Wallet funding & payment proofs"
@@ -948,316 +1258,114 @@ export default function VendorTopUpsScreen() {
             );
           })}
         </ScrollView>
+      </>
+    ),
+    [
+      includeAllCountries,
+      myCountryFlag,
+      myCountryLabel,
+      statusFilter,
+      topUps.length,
+      topUpsPagination.total,
+    ],
+  );
 
-        {isLoadingTopUps && topUps.length === 0 ? (
-          <CardListSkeleton count={4} />
-        ) : topUps.length === 0 ? (
-          <View style={styles.emptyState}>
-            <Ionicons name="wallet-outline" size={28} color="#94A3B8" />
-            <Text style={styles.emptyTitle}>No top-up requests match</Text>
-            <Text style={styles.emptySubtitle}>
-              Tap + Request above to fund your wallet balance or reset filter.
-            </Text>
-          </View>
+  const topUpsListEmpty = useMemo(
+    () =>
+      isLoadingTopUps ? (
+        <CardListSkeleton count={4} />
+      ) : (
+        <View style={styles.emptyState}>
+          <Ionicons name="wallet-outline" size={28} color="#94A3B8" />
+          <Text style={styles.emptyTitle}>No top-up requests match</Text>
+          <Text style={styles.emptySubtitle}>
+            Tap + Request above to fund your wallet balance or reset filter.
+          </Text>
+        </View>
+      ),
+    [isLoadingTopUps],
+  );
+
+  const topUpsListFooter = useMemo(() => {
+    if (topUpsPagination.page >= topUpsPagination.totalPages) return undefined;
+    return (
+      <Pressable
+        style={styles.loadMoreBtn}
+        disabled={isLoadingMoreTopUps}
+        onPress={handleLoadMoreTopUps}
+      >
+        {isLoadingMoreTopUps ? (
+          <ActivityIndicator size="small" color="#2621F3" />
         ) : (
-          topUps.map((item) => {
-            const statusStyle = getStatusAppearance(item.status);
-            const assignedOptions = getTopUpAssignedOptions(item, destinations);
-            const isExpanded = Boolean(expandedIds[item.id]);
-            const displayAmount =
-              item.adminResponse?.approvedAmount || item.requestedAmount;
-            const hasSplitAllocations =
-              (item.adminResponse?.destinationAllocations?.length ?? 0) >= 2;
-            const pendingCount = assignedOptions.filter(
-              (opt) =>
-                !isLegAlreadyCovered(
-                  findConfirmationForDestination(item, opt.destinationId),
-                  [],
-                  opt.destinationId,
-                ),
-            ).length;
-            const canSubmitProof =
-              item.status === "AWAITING_PAYMENT" ||
-              item.status === "REJECTED" ||
-              (hasSplitAllocations &&
-                pendingCount > 0 &&
-                item.status === "PAYMENT_SUBMITTED");
-
-            const summarySubtitle = hasSplitAllocations
-              ? `${assignedOptions.length} split accounts (${assignedOptions.length - pendingCount}/${assignedOptions.length} sent)`
-              : assignedOptions.length === 1
-                ? `Pay to ${assignedOptions[0].name}`
-                : item.preferredPaymentMethod.toUpperCase();
-
-            return (
-              <View key={item.id} style={styles.requestCard}>
-                <View
-                  style={[
-                    styles.cardAccentBar,
-                    { backgroundColor: statusStyle.stripe },
-                  ]}
-                />
-
-                <View style={styles.cardBody}>
-                  {/* Main Compact Header Row */}
-                  <Pressable
-                    style={styles.cardHeaderPress}
-                    onPress={() => toggleExpanded(item.id)}
-                  >
-                    <View style={styles.cardHeaderLeft}>
-                      <Text style={styles.cardAmount}>
-                        {formatAmountForCurrency(displayAmount, currency)}
-                      </Text>
-                      <Text style={styles.cardMetaLine} numberOfLines={1}>
-                        {item.topUpId} • {formatDateTimeLabel(item.createdAt)}
-                      </Text>
-                      <Text style={styles.cardSubMeta} numberOfLines={1}>
-                        {summarySubtitle}
-                      </Text>
-                    </View>
-
-                    <View style={styles.cardHeaderRight}>
-                      <View
-                        style={[
-                          styles.statusPill,
-                          { backgroundColor: statusStyle.bg },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.statusPillText,
-                            { color: statusStyle.text },
-                          ]}
-                        >
-                          {statusStyle.label}
-                        </Text>
-                      </View>
-                      <View style={styles.chevronCircle}>
-                        <Ionicons
-                          name={isExpanded ? "chevron-up" : "chevron-down"}
-                          size={15}
-                          color="#4B5563"
-                        />
-                      </View>
-                    </View>
-                  </Pressable>
-
-                  {/* Collapsible Request Details Dropdown */}
-                  {isExpanded ? (
-                    <View style={styles.dropdownPanel}>
-                      <View style={styles.dropdownSection}>
-                        <View style={styles.kvRow}>
-                          <Text style={styles.kvLabel}>Requested</Text>
-                          <Text style={styles.kvValue}>
-                            {formatAmountForCurrency(item.requestedAmount, currency)}
-                          </Text>
-                        </View>
-                        {item.adminResponse?.approvedAmount ? (
-                          <View style={styles.kvRow}>
-                            <Text style={styles.kvLabel}>Approved</Text>
-                            <Text style={styles.kvValue}>
-                              {formatAmountForCurrency(
-                                item.adminResponse.approvedAmount,
-                                currency,
-                              )}
-                            </Text>
-                          </View>
-                        ) : null}
-                        <View style={styles.kvRow}>
-                          <Text style={styles.kvLabel}>Method</Text>
-                          <Text style={styles.kvValue}>
-                            {item.preferredPaymentMethod.toUpperCase()}
-                          </Text>
-                        </View>
-                        {item.notes ? (
-                          <View style={styles.kvRow}>
-                            <Text style={styles.kvLabel}>Your Note</Text>
-                            <Text style={styles.kvValue}>{item.notes}</Text>
-                          </View>
-                        ) : null}
-                        {item.adminResponse?.adminMessage ? (
-                          <View style={styles.kvRow}>
-                            <Text style={styles.kvLabel}>Admin Note</Text>
-                            <Text style={styles.kvValueAccent}>
-                              {item.adminResponse.adminMessage}
-                            </Text>
-                          </View>
-                        ) : null}
-                      </View>
-
-                      {assignedOptions.length > 0 ? (
-                        <View style={styles.accountsBlock}>
-                          <Text style={styles.dropdownSectionTitle}>
-                            {hasSplitAllocations
-                              ? "Split Payment Accounts"
-                              : "Company Payment Account"}
-                          </Text>
-
-                          {assignedOptions.map((opt, idx) => {
-                            const legConf = findConfirmationForDestination(
-                              item,
-                              opt.destinationId,
-                            );
-                            const covered = isLegAlreadyCovered(
-                              legConf,
-                              [],
-                              opt.destinationId,
-                            );
-
-                            return (
-                              <View
-                                key={opt.destinationId}
-                                style={[
-                                  styles.accountItem,
-                                  idx > 0 ? styles.accountItemDivider : null,
-                                ]}
-                              >
-                                <View style={styles.accountItemTop}>
-                                  <View style={styles.accountNameRow}>
-                                    <Text
-                                      style={styles.accountName}
-                                      numberOfLines={1}
-                                    >
-                                      {opt.name}
-                                    </Text>
-                                    <Text style={styles.accountTypeLabel}>
-                                      {opt.type === "bank" ? "Bank" : "Wallet"}
-                                    </Text>
-                                  </View>
-
-                                  {opt.assignedAmount != null ? (
-                                    <Text style={styles.accountAmount}>
-                                      {formatAmountForCurrency(
-                                        opt.assignedAmount,
-                                        currency,
-                                      )}
-                                    </Text>
-                                  ) : null}
-                                </View>
-
-                                {renderCredentialRows(opt)}
-
-                                {legConf ? (
-                                  <Text
-                                    style={[
-                                      styles.legReceiptText,
-                                      legConf.status === "APPROVED"
-                                        ? styles.legTextSuccess
-                                        : legConf.status === "REJECTED"
-                                          ? styles.legTextError
-                                          : styles.legTextPending,
-                                    ]}
-                                  >
-                                    {legConf.status === "APPROVED"
-                                      ? `Approved • ${formatAmountForCurrency(legConf.amountPaid, currency)} • UTR ${legConf.transactionId}`
-                                      : legConf.status === "REJECTED"
-                                        ? `Rejected: ${legConf.rejectionReason || "Re-upload required"}`
-                                        : `Proof submitted • ${formatAmountForCurrency(legConf.amountPaid, currency)} • UTR ${legConf.transactionId}`}
-                                  </Text>
-                                ) : null}
-
-                                {!covered &&
-                                hasSplitAllocations &&
-                                canSubmitProof ? (
-                                  <Pressable
-                                    style={styles.inlineUploadLink}
-                                    onPress={() =>
-                                      openProofModal(item, opt.destinationId)
-                                    }
-                                  >
-                                    <Ionicons
-                                      name="cloud-upload-outline"
-                                      size={14}
-                                      color="#2621F3"
-                                    />
-                                    <Text style={styles.inlineUploadLinkText}>
-                                      Upload proof for {opt.name}
-                                    </Text>
-                                  </Pressable>
-                                ) : null}
-                              </View>
-                            );
-                          })}
-                        </View>
-                      ) : (item.confirmations ?? []).length > 0 ? (
-                        <View style={styles.accountsBlock}>
-                          <Text style={styles.dropdownSectionTitle}>
-                            Submitted Confirmations
-                          </Text>
-                          {(item.confirmations ?? []).map((conf, idx) => (
-                            <View
-                              key={conf.id}
-                              style={[
-                                styles.kvRow,
-                                idx > 0 ? styles.accountItemDivider : null,
-                              ]}
-                            >
-                              <Text style={styles.kvLabel}>
-                                {conf.status.replace(/_/g, " ")}
-                              </Text>
-                              <Text style={styles.kvValue}>
-                                {formatAmountForCurrency(conf.amountPaid, currency)}{" "}
-                                • UTR {conf.transactionId}
-                              </Text>
-                            </View>
-                          ))}
-                        </View>
-                      ) : null}
-                    </View>
-                  ) : null}
-
-                  {/* Primary Action CTA when action needed */}
-                  {canSubmitProof ? (
-                    <Pressable
-                      style={styles.primaryCtaBtn}
-                      onPress={() => openProofModal(item)}
-                    >
-                      <Ionicons
-                        name="receipt-outline"
-                        size={15}
-                        color="#FFFFFF"
-                      />
-                      <Text style={styles.primaryCtaText}>
-                        {hasSplitAllocations
-                          ? pendingCount > 1
-                            ? `Submit ${pendingCount} Payment Proofs`
-                            : "Upload Remaining Payment Proof"
-                          : "Submit Payment Proof"}
-                      </Text>
-                    </Pressable>
-                  ) : null}
-                </View>
-              </View>
-            );
-          })
+          <Text style={styles.loadMoreBtnText}>
+            Load More Top-Ups ({topUps.length} / {topUpsPagination.total})
+          </Text>
         )}
+      </Pressable>
+    );
+  }, [
+    handleLoadMoreTopUps,
+    isLoadingMoreTopUps,
+    topUps.length,
+    topUpsPagination.page,
+    topUpsPagination.total,
+    topUpsPagination.totalPages,
+  ]);
 
-        {topUpsPagination.page < topUpsPagination.totalPages ? (
-          <Pressable
-            style={styles.loadMoreBtn}
-            disabled={isLoadingMoreTopUps}
-            onPress={() => {
-              void dispatch(
-                fetchTopUpsBundleThunk({
-                  includeAllCountries,
-                  status: statusFilter,
-                  page: topUpsPagination.page + 1,
-                  limit: topUpsPagination.limit || 20,
-                  append: true,
-                }),
-              );
-            }}
-          >
-            {isLoadingMoreTopUps ? (
-              <ActivityIndicator size="small" color="#2621F3" />
-            ) : (
-              <Text style={styles.loadMoreBtnText}>
-                Load More Top-Ups ({topUps.length} / {topUpsPagination.total})
-              </Text>
-            )}
-          </Pressable>
-        ) : null}
-      </ScrollView>
+  const destKeyExtractor = useCallback(
+    (item: CompanyPaymentDestination) => item.id,
+    [],
+  );
+
+  const renderDestItem = useCallback(
+    ({ item: dest }: { item: CompanyPaymentDestination }) => {
+      const chosen = selectedDestIds.includes(dest.id);
+      const countryPrefix =
+        includeAllCountries && dest.countryIso ? `${dest.countryIso} · ` : "";
+      return (
+        <Pressable
+          style={[styles.optionRow, chosen ? styles.optionRowActive : null]}
+          onPress={() => toggleDest(dest.id)}
+        >
+          <Ionicons
+            name={chosen ? "checkbox" : "square-outline"}
+            size={18}
+            color={chosen ? "#2621F3" : "#9CA3AF"}
+          />
+          <Text style={styles.optionRowText} numberOfLines={1}>
+            {dest.name}
+          </Text>
+          <Text style={styles.optionRowType}>
+            {countryPrefix}
+            {dest.type === "bank" ? "Bank" : "Wallet"}
+          </Text>
+        </Pressable>
+      );
+    },
+    [includeAllCountries, selectedDestIds, toggleDest],
+  );
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
+      <FlatList
+        data={topUps}
+        keyExtractor={topUpKeyExtractor}
+        renderItem={renderTopUpItem}
+        ListHeaderComponent={topUpsListHeader}
+        ListEmptyComponent={topUpsListEmpty}
+        ListFooterComponent={topUpsListFooter}
+        contentContainerStyle={topUpsContentStyle}
+        showsVerticalScrollIndicator={false}
+        onEndReached={handleLoadMoreTopUps}
+        onEndReachedThreshold={0.35}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        removeClippedSubviews
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+        }
+      />
 
       {/* Create Top-Up Sheet Modal */}
       <Modal
@@ -1283,168 +1391,144 @@ export default function VendorTopUpsScreen() {
               </Pressable>
             </View>
 
-            <ScrollView
-              showsVerticalScrollIndicator={false}
+            <FlatList
+              data={visibleModalDests}
+              keyExtractor={destKeyExtractor}
+              renderItem={renderDestItem}
+              style={styles.modalScrollList}
               keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              onEndReached={handleLoadMoreDestinations}
+              onEndReachedThreshold={0.35}
+              initialNumToRender={12}
+              maxToRenderPerBatch={12}
+              windowSize={7}
+              removeClippedSubviews={false}
               contentContainerStyle={{
                 paddingBottom: getBottomSafePadding(insets, 48),
               }}
-            >
+              ListHeaderComponent={
+                <View>
+                  <View style={styles.currencyInputRow}>
+                    <Text style={styles.currencyPrefix}>₹</Text>
+                    <TextInput
+                      style={styles.currencyInput}
+                      placeholder="0.00"
+                      placeholderTextColor="#9CA3AF"
+                      keyboardType="decimal-pad"
+                      value={amountInput}
+                      onChangeText={setAmountInput}
+                    />
+                  </View>
 
-            <View style={styles.currencyInputRow}>
-              <Text style={styles.currencyPrefix}>₹</Text>
-              <TextInput
-                style={styles.currencyInput}
-                placeholder="0.00"
-                placeholderTextColor="#9CA3AF"
-                keyboardType="decimal-pad"
-                value={amountInput}
-                onChangeText={setAmountInput}
-              />
-            </View>
+                  <Text style={styles.fieldLabel}>Preferred Payment Method</Text>
+                  <View style={styles.segmentRow}>
+                    {METHOD_OPTIONS.map((opt) => {
+                      const active = method === opt.key;
+                      return (
+                        <Pressable
+                          key={opt.key}
+                          style={[
+                            styles.segmentBtn,
+                            active ? styles.segmentBtnActive : null,
+                          ]}
+                          onPress={() => {
+                            setMethod(opt.key);
+                            setClientVisibleCount(15);
+                          }}
+                        >
+                          <Text
+                            style={[
+                              styles.segmentText,
+                              active ? styles.segmentTextActive : null,
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
 
-            <Text style={styles.fieldLabel}>Preferred Payment Method</Text>
-            <View style={styles.segmentRow}>
-              {METHOD_OPTIONS.map((opt) => {
-                const active = method === opt.key;
-                return (
-                  <Pressable
-                    key={opt.key}
-                    style={[
-                      styles.segmentBtn,
-                      active ? styles.segmentBtnActive : null,
-                    ]}
-                    onPress={() => {
-                      setMethod(opt.key);
-                      setClientVisibleCount(15);
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.segmentText,
-                        active ? styles.segmentTextActive : null,
-                      ]}
-                    >
-                      {opt.label}
+                  <View style={styles.destLabelRow}>
+                    <Text style={styles.destLabelText}>
+                      Preferred Company Account (
+                      {isLoadingDestinations && visibleModalDests.length === 0
+                        ? "Loading..."
+                        : `${visibleModalDests.length}${
+                            totalModalDestCount > visibleModalDests.length
+                              ? ` of ${totalModalDestCount}`
+                              : ""
+                          } Available`}
+                      )
                     </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <View style={styles.destLabelRow}>
-              <Text style={styles.destLabelText}>
-                Preferred Company Account (
-                {isLoadingDestinations && visibleModalDests.length === 0
-                  ? "Loading..."
-                  : `${visibleModalDests.length}${
-                      totalModalDestCount > visibleModalDests.length
-                        ? ` of ${totalModalDestCount}`
-                        : ""
-                    } Available`}
-                )
-              </Text>
-              <Pressable
-                style={styles.destScopePill}
-                onPress={() => {
-              setIncludeAllCountries((prev) => !prev);
-              setClientVisibleCount(15);
-            }}
-                hitSlop={6}
-              >
-                {includeAllCountries ? (
-                  <Ionicons name="globe-outline" size={12} color="#2621F3" />
-                ) : (
-                  <Text style={styles.destScopeFlag}>{myCountryFlag}</Text>
-                )}
-                <Text style={styles.destScopeText} numberOfLines={1}>
-                  {includeAllCountries ? "All Countries" : myCountryLabel}
-                </Text>
-              </Pressable>
-            </View>
-
-            <View style={styles.destSearchWrap}>
-              <Ionicons name="search-outline" size={16} color="#9CA3AF" />
-              <TextInput
-                style={styles.destSearchInputInner}
-                placeholder="Search bank, wallet or country..."
-                placeholderTextColor="#9CA3AF"
-                value={destSearch}
-                onChangeText={setDestSearch}
-                returnKeyType="search"
-                autoCorrect={false}
-              />
-              {destSearch.length > 0 ? (
-                <Pressable onPress={() => setDestSearch("")} hitSlop={8}>
-                  <Ionicons name="close-circle" size={16} color="#9CA3AF" />
-                </Pressable>
-              ) : null}
-            </View>
-
-            {isLoadingDestinations && visibleModalDests.length === 0 ? (
-              <View style={styles.destEmptyBox}>
-                <ActivityIndicator size="small" color="#2621F3" />
-                <Text style={styles.destEmptyText}>
-                  Loading payment destinations...
-                </Text>
-              </View>
-            ) : visibleModalDests.length === 0 ? (
-              <View style={styles.destEmptyBox}>
-                <Text style={styles.destEmptyText}>
-                  {destSearch.trim()
-                    ? `No banks or wallets match "${destSearch.trim()}".`
-                    : "No matching banks or wallets available."}
-                </Text>
-                {destSearch.trim() ? (
-                  <Pressable
-                    style={styles.destResetBtn}
-                    onPress={() => setDestSearch("")}
-                  >
-                    <Text style={styles.destResetBtnText}>Clear search</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            ) : (
-              <FlatList
-                data={visibleModalDests}
-                keyExtractor={(item) => item.id}
-                style={styles.destSelectList}
-                nestedScrollEnabled
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator
-                onEndReached={handleLoadMoreDestinations}
-                onEndReachedThreshold={0.35}
-                renderItem={({ item: dest }) => {
-                  const chosen = selectedDestIds.includes(dest.id);
-                  const countryPrefix =
-                    includeAllCountries && dest.countryIso
-                      ? `${dest.countryIso} · `
-                      : "";
-                  return (
                     <Pressable
-                      style={[
-                        styles.optionRow,
-                        chosen ? styles.optionRowActive : null,
-                      ]}
-                      onPress={() => toggleDest(dest.id)}
+                      style={styles.destScopePill}
+                      onPress={() => {
+                        setIncludeAllCountries((prev) => !prev);
+                        setClientVisibleCount(15);
+                      }}
+                      hitSlop={6}
                     >
-                      <Ionicons
-                        name={chosen ? "checkbox" : "square-outline"}
-                        size={18}
-                        color={chosen ? "#2621F3" : "#9CA3AF"}
-                      />
-                      <Text style={styles.optionRowText} numberOfLines={1}>
-                        {dest.name}
-                      </Text>
-                      <Text style={styles.optionRowType}>
-                        {countryPrefix}
-                        {dest.type === "bank" ? "Bank" : "Wallet"}
+                      {includeAllCountries ? (
+                        <Ionicons name="globe-outline" size={12} color="#2621F3" />
+                      ) : (
+                        <Text style={styles.destScopeFlag}>{myCountryFlag}</Text>
+                      )}
+                      <Text style={styles.destScopeText} numberOfLines={1}>
+                        {includeAllCountries ? "All Countries" : myCountryLabel}
                       </Text>
                     </Pressable>
-                  );
-                }}
-                ListFooterComponent={
-                  isLoadingMoreDestinations ? (
+                  </View>
+
+                  <View style={styles.destSearchWrap}>
+                    <Ionicons name="search-outline" size={16} color="#9CA3AF" />
+                    <TextInput
+                      style={styles.destSearchInputInner}
+                      placeholder="Search bank, wallet or country..."
+                      placeholderTextColor="#9CA3AF"
+                      value={destSearch}
+                      onChangeText={setDestSearch}
+                      returnKeyType="search"
+                      autoCorrect={false}
+                    />
+                    {destSearch.length > 0 ? (
+                      <Pressable onPress={() => setDestSearch("")} hitSlop={8}>
+                        <Ionicons name="close-circle" size={16} color="#9CA3AF" />
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </View>
+              }
+              ListEmptyComponent={
+                isLoadingDestinations ? (
+                  <View style={styles.destEmptyBox}>
+                    <ActivityIndicator size="small" color="#2621F3" />
+                    <Text style={styles.destEmptyText}>
+                      Loading payment destinations...
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.destEmptyBox}>
+                    <Text style={styles.destEmptyText}>
+                      {destSearch.trim()
+                        ? `No banks or wallets match "${destSearch.trim()}".`
+                        : "No matching banks or wallets available."}
+                    </Text>
+                    {destSearch.trim() ? (
+                      <Pressable
+                        style={styles.destResetBtn}
+                        onPress={() => setDestSearch("")}
+                      >
+                        <Text style={styles.destResetBtnText}>Clear search</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                )
+              }
+              ListFooterComponent={
+                <View style={styles.modalFooterWrap}>
+                  {isLoadingMoreDestinations ? (
                     <View style={styles.destFooterLoading}>
                       <ActivityIndicator size="small" color="#2621F3" />
                       <Text style={styles.destFooterText}>
@@ -1461,35 +1545,34 @@ export default function VendorTopUpsScreen() {
                         {totalModalDestCount})
                       </Text>
                     </Pressable>
-                  ) : undefined
-                }
-              />
-            )}
+                  ) : null}
 
-            <TextInput
-              style={styles.inputField}
-              placeholder="Note for finance team (optional)"
-              placeholderTextColor="#9CA3AF"
-              value={notes}
-              onChangeText={setNotes}
+                  <TextInput
+                    style={styles.inputField}
+                    placeholder="Note for finance team (optional)"
+                    placeholderTextColor="#9CA3AF"
+                    value={notes}
+                    onChangeText={setNotes}
+                  />
+
+                  {createError ? (
+                    <Text style={styles.errorText}>{createError}</Text>
+                  ) : null}
+
+                  <Pressable
+                    style={styles.submitBtn}
+                    onPress={handleCreateTopUp}
+                    disabled={isSaving}
+                  >
+                    {isSaving ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Text style={styles.submitBtnText}>Send Top-Up Request</Text>
+                    )}
+                  </Pressable>
+                </View>
+              }
             />
-
-            {createError ? (
-              <Text style={styles.errorText}>{createError}</Text>
-            ) : null}
-
-            <Pressable
-              style={styles.submitBtn}
-              onPress={handleCreateTopUp}
-              disabled={isSaving}
-            >
-              {isSaving ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Text style={styles.submitBtnText}>Send Top-Up Request</Text>
-              )}
-            </Pressable>
-            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -2422,6 +2505,12 @@ const styles = StyleSheet.create({
   destSelectList: {
     maxHeight: 215,
     marginBottom: 12,
+  },
+  modalScrollList: {
+    flexShrink: 1,
+  },
+  modalFooterWrap: {
+    paddingTop: 6,
   },
   optionRow: {
     flexDirection: "row",

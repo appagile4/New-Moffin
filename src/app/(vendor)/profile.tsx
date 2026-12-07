@@ -517,6 +517,26 @@ export default function VendorProfileScreen() {
               </Text>
               <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
             </Pressable>
+            <View style={styles.plainSeparator} />
+
+            <Pressable
+              style={({ pressed }) => [
+                styles.listRow,
+                pressed ? styles.listRowPressed : null,
+              ]}
+              onPress={() => router.push("/Screens/vendor/support")}
+            >
+              <View style={styles.monochromeIconWell}>
+                <Ionicons name="headset-outline" size={18} color="#1E293B" />
+              </View>
+              <View style={styles.rowTextWrap}>
+                <Text style={styles.rowTitle}>Support &amp; Live Chat</Text>
+                <Text style={styles.rowSubtitle}>
+                  Raise complaints, confirm payouts &amp; chat live
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+            </Pressable>
           </View>
         </View>
 

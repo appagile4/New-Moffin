@@ -61,6 +61,14 @@ const HUB_ITEMS = [
     color: "#2621F3",
     bg: "#EEF2FF",
   },
+  {
+    title: "Support & Live Chat Desk",
+    subtitle: "Raise complaints, confirm payouts & chat with support",
+    route: "/Screens/vendor/support" as const,
+    icon: "headset-outline" as const,
+    color: "#0284C7",
+    bg: "#E0F2FE",
+  },
 ];
 
 export const QuickActionModal: React.FC<QuickActionModalProps> = ({

@@ -21,9 +21,10 @@ import { getBottomSafePadding } from "@/utils/layout";
 import { formatDateTimeLabel } from "@/utils/walletMetrics";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  FlatList,
   Image,
   Modal,
   Pressable,
@@ -205,10 +206,10 @@ export function NotificationCenterModal({
     onClose();
   };
 
-  const handleRefresh = () => {
+  const handleRefresh = useCallback(() => {
     if (!token) return;
     void dispatch(fetchNotificationsInboxThunk({ token }));
-  };
+  }, [dispatch, token]);
 
   const handleEnablePush = async () => {
     if (!token || !vendor?.id) return;
@@ -237,14 +238,17 @@ export function NotificationCenterModal({
     );
   };
 
-  const handleOpenDetail = (item: AppNotificationItem) => {
-    if (token && !item.isRead) {
-      void dispatch(
-        markNotificationReadThunk({ token, notificationId: item.id }),
-      );
-    }
-    setSelectedId(item.id);
-  };
+  const handleOpenDetail = useCallback(
+    (item: AppNotificationItem) => {
+      if (token && !item.isRead) {
+        void dispatch(
+          markNotificationReadThunk({ token, notificationId: item.id }),
+        );
+      }
+      setSelectedId(item.id);
+    },
+    [dispatch, token],
+  );
 
   const handleNavigateItem = (item: AppNotificationItem) => {
     if (token && !item.isRead) {
@@ -257,22 +261,178 @@ export function NotificationCenterModal({
     router.push(route);
   };
 
-  const handleDeleteItem = async (item: AppNotificationItem) => {
-    if (!token || deletingId) return;
-    setDeletingId(item.id);
-    try {
-      await dispatch(
-        deleteNotificationThunk({ token, notificationId: item.id })
-      ).unwrap();
-      if (selectedId === item.id) {
-        setSelectedId(null);
+  const handleDeleteItem = useCallback(
+    async (item: AppNotificationItem) => {
+      if (!token || deletingId) return;
+      setDeletingId(item.id);
+      try {
+        await dispatch(
+          deleteNotificationThunk({ token, notificationId: item.id })
+        ).unwrap();
+        if (selectedId === item.id) {
+          setSelectedId(null);
+        }
+      } catch {
+        // keep item intact on network failure
+      } finally {
+        setDeletingId(null);
       }
-    } catch {
-      // keep item intact on network failure
-    } finally {
-      setDeletingId(null);
+    },
+    [deletingId, dispatch, selectedId, token],
+  );
+
+  const handleLoadMoreInbox = useCallback(() => {
+    if (
+      !token ||
+      isLoadingInbox ||
+      isLoadingMoreInbox ||
+      pagination.page >= pagination.totalPages
+    ) {
+      return;
     }
-  };
+    void dispatch(
+      fetchNotificationsInboxThunk({
+        token,
+        page: pagination.page + 1,
+        limit: pagination.limit || 25,
+        append: true,
+      }),
+    );
+  }, [
+    dispatch,
+    isLoadingInbox,
+    isLoadingMoreInbox,
+    pagination.limit,
+    pagination.page,
+    pagination.totalPages,
+    token,
+  ]);
+
+  const notificationKeyExtractor = useCallback(
+    (item: AppNotificationItem) => item.id,
+    [],
+  );
+
+  const listContentContainerStyle = useMemo(
+    () => [styles.listContent, { paddingBottom: getBottomSafePadding(insets) }],
+    [insets],
+  );
+
+  const renderNotificationItem = useCallback(
+    ({ item }: { item: AppNotificationItem }) => {
+      const visual = getCategoryVisual(item.category);
+      const thumbUri =
+        item.imageUrl ||
+        (typeof item.data?.imageUrl === "string" ? item.data.imageUrl : null);
+      return (
+        <Pressable
+          style={[styles.itemCard, !item.isRead ? styles.itemCardUnread : null]}
+          onPress={() => handleOpenDetail(item)}
+        >
+          <View style={[styles.itemIconWrap, { backgroundColor: visual.bg }]}>
+            <Ionicons name={visual.icon} size={18} color={visual.fg} />
+          </View>
+
+          <View style={styles.itemBodyWrap}>
+            <View style={styles.itemTop}>
+              <Text style={[styles.itemCategory, { color: visual.fg }]}>
+                {visual.label}
+              </Text>
+              <View style={styles.itemTimeWrap}>
+                <Text style={styles.itemTime}>
+                  {formatDateTimeLabel(item.createdAt)}
+                </Text>
+                {!item.isRead ? <View style={styles.unreadDot} /> : null}
+                {token ? (
+                  <Pressable
+                    hitSlop={8}
+                    disabled={deletingId === item.id}
+                    onPress={(e) => {
+                      e.stopPropagation?.();
+                      void handleDeleteItem(item);
+                    }}
+                  >
+                    {deletingId === item.id ? (
+                      <ActivityIndicator size="small" color="#94A3B8" />
+                    ) : (
+                      <Ionicons
+                        name="trash-outline"
+                        size={14}
+                        color="#94A3B8"
+                      />
+                    )}
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+
+            <Text style={styles.itemTitle}>{item.title}</Text>
+            <Text numberOfLines={3} style={styles.itemBody}>
+              {item.body}
+            </Text>
+            {thumbUri ? (
+              <Image
+                source={{ uri: thumbUri }}
+                style={styles.itemThumb}
+                resizeMode="cover"
+              />
+            ) : null}
+          </View>
+        </Pressable>
+      );
+    },
+    [deletingId, handleDeleteItem, handleOpenDetail, token],
+  );
+
+  const listEmpty = useMemo(
+    () =>
+      isLoadingInbox ? (
+        <CardListSkeleton count={4} />
+      ) : (
+        <View style={styles.emptyBox}>
+          <Ionicons
+            name="notifications-off-outline"
+            size={34}
+            color="#94A3B8"
+          />
+          <Text style={styles.emptyTitle}>
+            No notifications in this category
+          </Text>
+          <Text style={styles.emptyText}>
+            Payment receipts, wallet updates, admin responses, payouts, and
+            platform broadcasts appear here automatically.
+          </Text>
+        </View>
+      ),
+    [isLoadingInbox],
+  );
+
+  const listFooter = useMemo(() => {
+    if (!token || pagination.page >= pagination.totalPages) return undefined;
+    return (
+      <Pressable
+        style={styles.loadMoreBtn}
+        disabled={isLoadingMoreInbox}
+        onPress={handleLoadMoreInbox}
+      >
+        {isLoadingMoreInbox ? (
+          <ActivityIndicator size="small" color="#2621F3" />
+        ) : (
+          <Text style={styles.loadMoreBtnText}>
+            Load More Notifications ({items.length} / {pagination.total})
+          </Text>
+        )}
+      </Pressable>
+    );
+  }, [
+    handleLoadMoreInbox,
+    isLoadingMoreInbox,
+    items.length,
+    pagination.page,
+    pagination.total,
+    pagination.totalPages,
+    token,
+  ]);
 
   const isPushReady =
     notificationsEnabled &&
@@ -603,151 +763,28 @@ export function NotificationCenterModal({
               })}
             </ScrollView>
 
-            <ScrollView
+            <FlatList
+              data={filteredItems}
+              keyExtractor={notificationKeyExtractor}
+              renderItem={renderNotificationItem}
+              ListEmptyComponent={listEmpty}
+              ListFooterComponent={listFooter}
               style={styles.list}
-              contentContainerStyle={[
-                styles.listContent,
-                { paddingBottom: getBottomSafePadding(insets) },
-              ]}
+              contentContainerStyle={listContentContainerStyle}
+              showsVerticalScrollIndicator={false}
+              onEndReached={handleLoadMoreInbox}
+              onEndReachedThreshold={0.35}
+              initialNumToRender={10}
+              maxToRenderPerBatch={10}
+              windowSize={7}
+              removeClippedSubviews
               refreshControl={
                 <RefreshControl
                   refreshing={isLoadingInbox && !isLoadingMoreInbox}
                   onRefresh={handleRefresh}
                 />
               }
-            >
-              {isLoadingInbox && items.length === 0 ? (
-                <CardListSkeleton count={4} />
-              ) : filteredItems.length === 0 ? (
-                <View style={styles.emptyBox}>
-                  <Ionicons
-                    name="notifications-off-outline"
-                    size={34}
-                    color="#94A3B8"
-                  />
-                  <Text style={styles.emptyTitle}>
-                    No notifications in this category
-                  </Text>
-                  <Text style={styles.emptyText}>
-                    Payment receipts, wallet updates, admin responses, payouts,
-                    and platform broadcasts appear here automatically.
-                  </Text>
-                </View>
-              ) : (
-                <>
-                  {filteredItems.map((item) => {
-                    const visual = getCategoryVisual(item.category);
-                    const thumbUri =
-                      item.imageUrl ||
-                      (typeof item.data?.imageUrl === "string"
-                        ? item.data.imageUrl
-                        : null);
-                    return (
-                      <Pressable
-                        key={item.id}
-                        style={[
-                          styles.itemCard,
-                          !item.isRead ? styles.itemCardUnread : null,
-                        ]}
-                        onPress={() => handleOpenDetail(item)}
-                      >
-                        <View
-                          style={[
-                            styles.itemIconWrap,
-                            { backgroundColor: visual.bg },
-                          ]}
-                        >
-                          <Ionicons
-                            name={visual.icon}
-                            size={18}
-                            color={visual.fg}
-                          />
-                        </View>
-
-                        <View style={styles.itemBodyWrap}>
-                          <View style={styles.itemTop}>
-                            <Text
-                              style={[styles.itemCategory, { color: visual.fg }]}
-                            >
-                              {visual.label}
-                            </Text>
-                            <View style={styles.itemTimeWrap}>
-                              <Text style={styles.itemTime}>
-                                {formatDateTimeLabel(item.createdAt)}
-                              </Text>
-                              {!item.isRead ? (
-                                <View style={styles.unreadDot} />
-                              ) : null}
-                              {token ? (
-                                <Pressable
-                                  hitSlop={8}
-                                  disabled={deletingId === item.id}
-                                  onPress={(e) => {
-                                    e.stopPropagation?.();
-                                    void handleDeleteItem(item);
-                                  }}
-                                >
-                                  {deletingId === item.id ? (
-                                    <ActivityIndicator
-                                      size="small"
-                                      color="#94A3B8"
-                                    />
-                                  ) : (
-                                    <Ionicons
-                                      name="trash-outline"
-                                      size={14}
-                                      color="#94A3B8"
-                                    />
-                                  )}
-                                </Pressable>
-                              ) : null}
-                            </View>
-                          </View>
-
-                          <Text style={styles.itemTitle}>{item.title}</Text>
-                          <Text numberOfLines={3} style={styles.itemBody}>
-                            {item.body}
-                          </Text>
-                          {thumbUri ? (
-                            <Image
-                              source={{ uri: thumbUri }}
-                              style={styles.itemThumb}
-                              resizeMode="cover"
-                            />
-                          ) : null}
-                        </View>
-                      </Pressable>
-                    );
-                  })}
-
-                  {token && pagination.page < pagination.totalPages ? (
-                    <Pressable
-                      style={styles.loadMoreBtn}
-                      disabled={isLoadingMoreInbox}
-                      onPress={() => {
-                        void dispatch(
-                          fetchNotificationsInboxThunk({
-                            token,
-                            page: pagination.page + 1,
-                            limit: pagination.limit || 25,
-                            append: true,
-                          }),
-                        );
-                      }}
-                    >
-                      {isLoadingMoreInbox ? (
-                        <ActivityIndicator size="small" color="#2621F3" />
-                      ) : (
-                        <Text style={styles.loadMoreBtnText}>
-                          Load More Notifications ({items.length} /{" "}
-                          {pagination.total})
-                        </Text>
-                      )}
-                    </Pressable>
-                  ) : null}
-                </>
-              )}
-            </ScrollView>
+            />
           </>
         )}
       </SafeAreaView>

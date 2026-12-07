@@ -1,8 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  FlatList,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -82,11 +83,11 @@ export default function VendorWithdrawalsScreen() {
     }
   }, [dispatch, token, statusFilter]);
 
-  const handleRefresh = async () => {
+  const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     await dispatch(fetchWithdrawalsBundleThunk({ status: statusFilter }));
     setRefreshing(false);
-  };
+  }, [dispatch, statusFilter]);
 
   const pendingReservedAmount =
     withdrawalEligibility?.pendingReservedAmount ??
@@ -166,7 +167,7 @@ export default function VendorWithdrawalsScreen() {
           ? "Your withdrawal eligibility is unlocked. Verify your KYC and add valid bank account details before submitting a request."
           : `Your withdrawal eligibility is unlocked. Minimum withdrawal amount is ${minWithdrawalLabel}, subject to available wallet balance.`;
 
-  const openModal = () => {
+  const openModal = useCallback(() => {
     if (!isWithdrawalUnlocked) {
       showPlatformAlert(
         "Withdrawal Eligibility Locked",
@@ -202,7 +203,17 @@ export default function VendorWithdrawalsScreen() {
     setNotes("");
     setFormError(null);
     setModalOpen(true);
-  };
+  }, [
+    availableWithdrawable,
+    bankAccounts,
+    isVendorKycApproved,
+    isWithdrawalUnlocked,
+    minWithdrawalAmount,
+    minWithdrawalLabel,
+    silverVCount,
+    verifiedBanks.length,
+    wallets,
+  ]);
 
   const handleCreate = async () => {
     if (!isWithdrawalUnlocked) {
@@ -282,66 +293,168 @@ export default function VendorWithdrawalsScreen() {
     }
   };
 
-  const handleApprove = (withdrawalId: string) => {
-    confirmPlatformAction({
-      title: "Confirm Payout Receipt",
-      message: `Confirm you received the payout for ${withdrawalId}?`,
-      confirmLabel: "Confirm Received",
-      onConfirm: async () => {
-        try {
-          await dispatch(approveWithdrawalThunk(withdrawalId)).unwrap();
-          showPlatformAlert(
-            "Withdrawal Confirmed",
-            "Commission deduction settled cleanly."
-          );
-        } catch (err) {
-          showPlatformAlert(
-            "Failed",
-            typeof err === "string" ? err : "Could not approve withdrawal."
-          );
-        }
-      },
-    });
-  };
+  const handleApprove = useCallback(
+    (withdrawalId: string) => {
+      confirmPlatformAction({
+        title: "Confirm Payout Receipt",
+        message: `Confirm you received the payout for ${withdrawalId}?`,
+        confirmLabel: "Confirm Received",
+        onConfirm: async () => {
+          try {
+            await dispatch(approveWithdrawalThunk(withdrawalId)).unwrap();
+            showPlatformAlert(
+              "Withdrawal Confirmed",
+              "Commission deduction settled cleanly."
+            );
+          } catch (err) {
+            showPlatformAlert(
+              "Failed",
+              typeof err === "string" ? err : "Could not approve withdrawal."
+            );
+          }
+        },
+      });
+    },
+    [dispatch]
+  );
 
-  const handleReject = (withdrawalId: string) => {
-    confirmPlatformAction({
-      title: "Reject Payout",
-      message: `Mark withdrawal ${withdrawalId} as not received/rejected?`,
-      confirmLabel: "Reject",
-      destructive: true,
-      onConfirm: async () => {
-        try {
-          await dispatch(rejectWithdrawalThunk({ withdrawalId })).unwrap();
-          showPlatformAlert(
-            "Marked Rejected",
-            "Withdrawal rejected. No commission was deducted."
-          );
-        } catch (err) {
-          showPlatformAlert(
-            "Failed",
-            typeof err === "string" ? err : "Could not reject withdrawal."
-          );
-        }
-      },
-    });
-  };
+  const handleReject = useCallback(
+    (withdrawalId: string) => {
+      confirmPlatformAction({
+        title: "Reject Payout",
+        message: `Mark withdrawal ${withdrawalId} as not received/rejected?`,
+        confirmLabel: "Reject",
+        destructive: true,
+        onConfirm: async () => {
+          try {
+            await dispatch(rejectWithdrawalThunk({ withdrawalId })).unwrap();
+            showPlatformAlert(
+              "Marked Rejected",
+              "Withdrawal rejected. No commission was deducted."
+            );
+          } catch (err) {
+            showPlatformAlert(
+              "Failed",
+              typeof err === "string" ? err : "Could not reject withdrawal."
+            );
+          }
+        },
+      });
+    },
+    [dispatch]
+  );
 
   const savedChoices = destType === "bank" ? bankAccounts : wallets;
 
   const displayedSilverCount = Math.min(requiredSilverVCount, silverVCount);
 
-  return (
-    <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
-      <ScrollView
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingBottom: getBottomSafePadding(insets) },
-        ]}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
-        }
-      >
+  const handleLoadMoreWithdrawals = useCallback(() => {
+    if (
+      isLoadingWithdrawals ||
+      isLoadingMoreWithdrawals ||
+      withdrawalsPagination.page >= withdrawalsPagination.totalPages
+    ) {
+      return;
+    }
+    void dispatch(
+      fetchWithdrawalsBundleThunk({
+        status: statusFilter,
+        page: withdrawalsPagination.page + 1,
+        limit: withdrawalsPagination.limit || 20,
+        append: true,
+      })
+    );
+  }, [
+    dispatch,
+    isLoadingMoreWithdrawals,
+    isLoadingWithdrawals,
+    statusFilter,
+    withdrawalsPagination.limit,
+    withdrawalsPagination.page,
+    withdrawalsPagination.totalPages,
+  ]);
+
+  const withdrawalKeyExtractor = useCallback(
+    (item: (typeof withdrawals)[number]) => item.id,
+    []
+  );
+
+  const contentContainerStyle = useMemo(
+    () => [styles.scrollContent, { paddingBottom: getBottomSafePadding(insets) }],
+    [insets]
+  );
+
+  const renderWithdrawalItem = useCallback(
+    ({ item }: { item: (typeof withdrawals)[number] }) => {
+      const badge =
+        item.status === "APPROVED"
+          ? { bg: "#DCFCE7", text: "#15803D" }
+          : item.status === "REJECTED"
+            ? { bg: "#FEE2E2", text: "#DC2626" }
+            : { bg: "#FEF3C7", text: "#B45309" };
+
+      const busy =
+        actionPendingId === item.withdrawalId || actionPendingId === item.id;
+
+      return (
+        <View style={styles.card}>
+          <View style={styles.cardTop}>
+            <View>
+              <Text style={styles.wthCode}>{item.withdrawalId}</Text>
+              <Text style={styles.amountText}>
+                {formatAmountForCurrency(item.amount, currency)}
+              </Text>
+            </View>
+            <View style={[styles.statusBadge, { backgroundColor: badge.bg }]}>
+              <Text style={[styles.statusText, { color: badge.text }]}>
+                {item.status.replace(/_/g, " ")}
+              </Text>
+            </View>
+          </View>
+
+          <Text style={styles.metaText}>
+            To: {item.destinationType.toUpperCase()} •{" "}
+            {formatDateTimeLabel(item.createdAt)}
+          </Text>
+
+          {item.adminPaymentDetails?.transactionId ? (
+            <Text style={styles.utrInfo}>
+              Admin UTR: {item.adminPaymentDetails.transactionId}
+              {item.adminPaymentDetails.adminNotes
+                ? ` • ${item.adminPaymentDetails.adminNotes}`
+                : ""}
+            </Text>
+          ) : null}
+
+          {item.status === "PAYMENT_SENT_BY_ADMIN" ? (
+            <View style={styles.confirmRow}>
+              <Pressable
+                style={[styles.confirmBtn, styles.approveBtn]}
+                disabled={busy}
+                onPress={() => handleApprove(item.withdrawalId)}
+              >
+                <Text style={styles.confirmBtnText}>
+                  {busy ? "Processing..." : "Confirm Received"}
+                </Text>
+              </Pressable>
+              <Pressable
+                style={[styles.confirmBtn, styles.rejectBtn]}
+                disabled={busy}
+                onPress={() => handleReject(item.withdrawalId)}
+              >
+                <Text style={styles.confirmBtnText}>Reject</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+      );
+    },
+    [actionPendingId, currency, handleApprove, handleReject]
+  );
+
+  const listHeader = useMemo(
+    () => (
+      <>
         <VendorSubScreenHeader
           title="Commission Withdrawals"
           subtitle={`Min payout ${minWithdrawalLabel} • 2 lifetime Silver V tiers required`}
@@ -611,113 +724,123 @@ export default function VendorWithdrawalsScreen() {
             );
           })}
         </ScrollView>
+      </>
+    ),
+    [
+      availableWithdrawable,
+      canSubmitWithdrawal,
+      currency,
+      displayedSilverCount,
+      eligibilityMessage,
+      eligibleWithdrawalAmount,
+      hasVerifiedBank,
+      isVendorKycApproved,
+      isWithdrawalUnlocked,
+      minWithdrawalAmount,
+      minWithdrawalLabel,
+      openModal,
+      primaryBank,
+      requiredSilverVCount,
+      silverVCount,
+      statusFilter,
+      wallet?.totalWithdrawn,
+      withdrawalEligibility,
+    ]
+  );
 
-        {isLoadingWithdrawals && withdrawals.length === 0 ? (
-          <MetricsAndListSkeleton count={4} />
-        ) : withdrawals.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyText}>
-              No commission withdrawal requests match this filter.
-            </Text>
-          </View>
+  const listEmpty = useMemo(
+    () =>
+      isLoadingWithdrawals ? (
+        <MetricsAndListSkeleton count={4} />
+      ) : (
+        <View style={styles.emptyBox}>
+          <Text style={styles.emptyText}>
+            No commission withdrawal requests match this filter.
+          </Text>
+        </View>
+      ),
+    [isLoadingWithdrawals]
+  );
+
+  const listFooter = useMemo(() => {
+    if (withdrawalsPagination.page >= withdrawalsPagination.totalPages) {
+      return undefined;
+    }
+    return (
+      <Pressable
+        style={styles.loadMoreBtn}
+        disabled={isLoadingMoreWithdrawals}
+        onPress={handleLoadMoreWithdrawals}
+      >
+        {isLoadingMoreWithdrawals ? (
+          <ActivityIndicator size="small" color="#2621F3" />
         ) : (
-          <>
-            {withdrawals.map((item) => {
-              const badge =
-                item.status === "APPROVED"
-                  ? { bg: "#DCFCE7", text: "#15803D" }
-                  : item.status === "REJECTED"
-                    ? { bg: "#FEE2E2", text: "#DC2626" }
-                    : { bg: "#FEF3C7", text: "#B45309" };
-
-              const busy =
-                actionPendingId === item.withdrawalId ||
-                actionPendingId === item.id;
-
-              return (
-                <View key={item.id} style={styles.card}>
-                  <View style={styles.cardTop}>
-                    <View>
-                      <Text style={styles.wthCode}>{item.withdrawalId}</Text>
-                      <Text style={styles.amountText}>
-                        {formatAmountForCurrency(item.amount, currency)}
-                      </Text>
-                    </View>
-                    <View
-                      style={[styles.statusBadge, { backgroundColor: badge.bg }]}
-                    >
-                      <Text style={[styles.statusText, { color: badge.text }]}>
-                        {item.status.replace(/_/g, " ")}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <Text style={styles.metaText}>
-                    To: {item.destinationType.toUpperCase()} •{" "}
-                    {formatDateTimeLabel(item.createdAt)}
-                  </Text>
-
-                  {item.adminPaymentDetails?.transactionId ? (
-                    <Text style={styles.utrInfo}>
-                      Admin UTR: {item.adminPaymentDetails.transactionId}
-                      {item.adminPaymentDetails.adminNotes
-                        ? ` • ${item.adminPaymentDetails.adminNotes}`
-                        : ""}
-                    </Text>
-                  ) : null}
-
-                  {item.status === "PAYMENT_SENT_BY_ADMIN" ? (
-                    <View style={styles.confirmRow}>
-                      <Pressable
-                        style={[styles.confirmBtn, styles.approveBtn]}
-                        disabled={busy}
-                        onPress={() => handleApprove(item.withdrawalId)}
-                      >
-                        <Text style={styles.confirmBtnText}>
-                          {busy ? "Processing..." : "Confirm Received"}
-                        </Text>
-                      </Pressable>
-                      <Pressable
-                        style={[styles.confirmBtn, styles.rejectBtn]}
-                        disabled={busy}
-                        onPress={() => handleReject(item.withdrawalId)}
-                      >
-                        <Text style={styles.confirmBtnText}>Reject</Text>
-                      </Pressable>
-                    </View>
-                  ) : null}
-                </View>
-              );
-            })}
-
-            {withdrawalsPagination.page < withdrawalsPagination.totalPages ? (
-              <Pressable
-                style={styles.loadMoreBtn}
-                disabled={isLoadingMoreWithdrawals}
-                onPress={() => {
-                  void dispatch(
-                    fetchWithdrawalsBundleThunk({
-                      status: statusFilter,
-                      page: withdrawalsPagination.page + 1,
-                      limit: withdrawalsPagination.limit || 20,
-                      append: true,
-                    })
-                  );
-                }}
-              >
-                {isLoadingMoreWithdrawals ? (
-                  <ActivityIndicator size="small" color="#2621F3" />
-                ) : (
-                  <Text style={styles.loadMoreBtnText}>
-                    Load More Withdrawals ({withdrawals.length} /{" "}
-                    {withdrawalsPagination.total})
-                  </Text>
-                )}
-              </Pressable>
-            ) : null}
-          </>
+          <Text style={styles.loadMoreBtnText}>
+            Load More Withdrawals ({withdrawals.length} /{" "}
+            {withdrawalsPagination.total})
+          </Text>
         )}
-      </ScrollView>
+      </Pressable>
+    );
+  }, [
+    handleLoadMoreWithdrawals,
+    isLoadingMoreWithdrawals,
+    withdrawals.length,
+    withdrawalsPagination.page,
+    withdrawalsPagination.total,
+    withdrawalsPagination.totalPages,
+  ]);
+
+  const savedChoiceKeyExtractor = useCallback(
+    (entry: (typeof savedChoices)[number]) => entry.id,
+    []
+  );
+
+  const renderSavedChoiceItem = useCallback(
+    ({ item: entry }: { item: (typeof savedChoices)[number] }) => {
+      const active = selectedId === entry.id;
+      const label =
+        "bankName" in entry
+          ? `${entry.bankName} • ${entry.accountNumber}`
+          : `${entry.walletName} • ${entry.walletId}`;
+      return (
+        <Pressable
+          style={[styles.savedRow, active ? styles.savedRowActive : null]}
+          onPress={() => setSelectedId(entry.id)}
+        >
+          <Ionicons
+            name={active ? "radio-button-on" : "radio-button-off"}
+            size={18}
+            color={active ? "#2621F3" : "#6B7280"}
+          />
+          <Text style={styles.savedRowText}>{label}</Text>
+        </Pressable>
+      );
+    },
+    [selectedId]
+  );
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
+      <FlatList
+        data={withdrawals}
+        keyExtractor={withdrawalKeyExtractor}
+        renderItem={renderWithdrawalItem}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={listEmpty}
+        ListFooterComponent={listFooter}
+        contentContainerStyle={contentContainerStyle}
+        showsVerticalScrollIndicator={false}
+        onEndReached={handleLoadMoreWithdrawals}
+        onEndReachedThreshold={0.35}
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        removeClippedSubviews
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+        }
+      />
 
       <Modal
         visible={modalOpen}
@@ -730,174 +853,167 @@ export default function VendorWithdrawalsScreen() {
           behavior={Platform.OS === "ios" ? "padding" : "height"}
         >
           <View style={[styles.modalCard, { maxHeight: "88%" }]}>
-            <ScrollView
+            <FlatList
+              data={!isManual ? savedChoices : []}
+              keyExtractor={savedChoiceKeyExtractor}
+              renderItem={renderSavedChoiceItem}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
+              initialNumToRender={10}
+              maxToRenderPerBatch={10}
+              windowSize={5}
+              removeClippedSubviews={false}
               contentContainerStyle={{
                 paddingBottom: getBottomSafePadding(insets, 36),
               }}
-            >
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Request Commission Payout</Text>
-              <Pressable onPress={() => setModalOpen(false)}>
-                <Ionicons name="close" size={22} color="#6B7280" />
-              </Pressable>
-            </View>
+              ListHeaderComponent={
+                <View>
+                  <View style={styles.modalHeader}>
+                    <Text style={styles.modalTitle}>
+                      Request Commission Payout
+                    </Text>
+                    <Pressable onPress={() => setModalOpen(false)}>
+                      <Ionicons name="close" size={22} color="#6B7280" />
+                    </Pressable>
+                  </View>
 
-            <TextInput
-              style={styles.input}
-              placeholder={`Amount in INR (Min ₹${minWithdrawalAmount.toLocaleString("en-IN")})`}
-              placeholderTextColor="#9CA3AF"
-              keyboardType="decimal-pad"
-              value={amountInput}
-              onChangeText={setAmountInput}
-            />
+                  <TextInput
+                    style={styles.input}
+                    placeholder={`Amount in INR (Min ₹${minWithdrawalAmount.toLocaleString("en-IN")})`}
+                    placeholderTextColor="#9CA3AF"
+                    keyboardType="decimal-pad"
+                    value={amountInput}
+                    onChangeText={setAmountInput}
+                  />
 
-            <View style={styles.chipRow}>
-              {(["bank", "wallet"] as const).map((t) => (
-                <Pressable
-                  key={t}
-                  style={[
-                    styles.choiceChip,
-                    destType === t ? styles.choiceChipActive : null,
-                  ]}
-                  onPress={() => {
-                    setDestType(t);
-                    setSelectedId("");
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.choiceChipText,
-                      destType === t ? styles.choiceChipTextActive : null,
-                    ]}
-                  >
-                    {t === "bank" ? "Bank Account" : "UPI / Wallet"}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-
-            <Pressable
-              style={styles.modeToggleRow}
-              onPress={() => setIsManual(!isManual)}
-            >
-              <Ionicons
-                name={isManual ? "checkbox" : "square-outline"}
-                size={19}
-                color="#2621F3"
-              />
-              <Text style={styles.modeToggleText}>
-                Enter destination manually
-              </Text>
-            </Pressable>
-
-            {!isManual ? (
-              savedChoices.length === 0 ? (
-                <Text style={styles.emptySavedText}>
-                  No saved {destType} found. Toggle manual entry above.
-                </Text>
-              ) : (
-                <ScrollView style={styles.savedList}>
-                  {savedChoices.map((entry) => {
-                    const active = selectedId === entry.id;
-                    const label =
-                      "bankName" in entry
-                        ? `${entry.bankName} • ${entry.accountNumber}`
-                        : `${entry.walletName} • ${entry.walletId}`;
-                    return (
+                  <View style={styles.chipRow}>
+                    {(["bank", "wallet"] as const).map((t) => (
                       <Pressable
-                        key={entry.id}
+                        key={t}
                         style={[
-                          styles.savedRow,
-                          active ? styles.savedRowActive : null,
+                          styles.choiceChip,
+                          destType === t ? styles.choiceChipActive : null,
                         ]}
-                        onPress={() => setSelectedId(entry.id)}
+                        onPress={() => {
+                          setDestType(t);
+                          setSelectedId("");
+                        }}
                       >
-                        <Ionicons
-                          name={active ? "radio-button-on" : "radio-button-off"}
-                          size={18}
-                          color={active ? "#2621F3" : "#6B7280"}
-                        />
-                        <Text style={styles.savedRowText}>{label}</Text>
+                        <Text
+                          style={[
+                            styles.choiceChipText,
+                            destType === t ? styles.choiceChipTextActive : null,
+                          ]}
+                        >
+                          {t === "bank" ? "Bank Account" : "UPI / Wallet"}
+                        </Text>
                       </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              )
-            ) : destType === "bank" ? (
-              <>
-                <TextInput
-                  style={styles.input}
-                  placeholder="Bank Name"
-                  placeholderTextColor="#9CA3AF"
-                  value={manualBankName}
-                  onChangeText={setManualBankName}
-                />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Account Number"
-                  placeholderTextColor="#9CA3AF"
-                  value={manualAccountNumber}
-                  onChangeText={setManualAccountNumber}
-                />
-                <TextInput
-                  style={styles.input}
-                  placeholder="IFSC Code"
-                  placeholderTextColor="#9CA3AF"
-                  autoCapitalize="characters"
-                  value={manualIfsc}
-                  onChangeText={setManualIfsc}
-                />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Account Holder Name"
-                  placeholderTextColor="#9CA3AF"
-                  value={manualHolder}
-                  onChangeText={setManualHolder}
-                />
-              </>
-            ) : (
-              <>
-                <TextInput
-                  style={styles.input}
-                  placeholder="Wallet App Name"
-                  placeholderTextColor="#9CA3AF"
-                  value={manualWalletName}
-                  onChangeText={setManualWalletName}
-                />
-                <TextInput
-                  style={styles.input}
-                  placeholder="UPI VPA / Wallet ID"
-                  placeholderTextColor="#9CA3AF"
-                  value={manualWalletId}
-                  onChangeText={setManualWalletId}
-                />
-              </>
-            )}
+                    ))}
+                  </View>
 
-            <TextInput
-              style={styles.input}
-              placeholder="Notes (optional)"
-              placeholderTextColor="#9CA3AF"
-              value={notes}
-              onChangeText={setNotes}
+                  <Pressable
+                    style={styles.modeToggleRow}
+                    onPress={() => setIsManual(!isManual)}
+                  >
+                    <Ionicons
+                      name={isManual ? "checkbox" : "square-outline"}
+                      size={19}
+                      color="#2621F3"
+                    />
+                    <Text style={styles.modeToggleText}>
+                      Enter destination manually
+                    </Text>
+                  </Pressable>
+                </View>
+              }
+              ListEmptyComponent={
+                !isManual ? (
+                  <Text style={styles.emptySavedText}>
+                    No saved {destType} found. Toggle manual entry above.
+                  </Text>
+                ) : undefined
+              }
+              ListFooterComponent={
+                <View style={{ marginTop: !isManual ? 10 : 0 }}>
+                  {isManual ? (
+                    destType === "bank" ? (
+                      <>
+                        <TextInput
+                          style={styles.input}
+                          placeholder="Bank Name"
+                          placeholderTextColor="#9CA3AF"
+                          value={manualBankName}
+                          onChangeText={setManualBankName}
+                        />
+                        <TextInput
+                          style={styles.input}
+                          placeholder="Account Number"
+                          placeholderTextColor="#9CA3AF"
+                          value={manualAccountNumber}
+                          onChangeText={setManualAccountNumber}
+                        />
+                        <TextInput
+                          style={styles.input}
+                          placeholder="IFSC Code"
+                          placeholderTextColor="#9CA3AF"
+                          autoCapitalize="characters"
+                          value={manualIfsc}
+                          onChangeText={setManualIfsc}
+                        />
+                        <TextInput
+                          style={styles.input}
+                          placeholder="Account Holder Name"
+                          placeholderTextColor="#9CA3AF"
+                          value={manualHolder}
+                          onChangeText={setManualHolder}
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <TextInput
+                          style={styles.input}
+                          placeholder="Wallet App Name"
+                          placeholderTextColor="#9CA3AF"
+                          value={manualWalletName}
+                          onChangeText={setManualWalletName}
+                        />
+                        <TextInput
+                          style={styles.input}
+                          placeholder="UPI VPA / Wallet ID"
+                          placeholderTextColor="#9CA3AF"
+                          value={manualWalletId}
+                          onChangeText={setManualWalletId}
+                        />
+                      </>
+                    )
+                  ) : null}
+
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Notes (optional)"
+                    placeholderTextColor="#9CA3AF"
+                    value={notes}
+                    onChangeText={setNotes}
+                  />
+
+                  {formError ? (
+                    <Text style={styles.errorText}>{formError}</Text>
+                  ) : null}
+
+                  <Pressable
+                    style={styles.saveBtn}
+                    onPress={handleCreate}
+                    disabled={isSaving}
+                  >
+                    {isSaving ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Text style={styles.saveBtnText}>Submit Withdrawal</Text>
+                    )}
+                  </Pressable>
+                </View>
+              }
             />
-
-            {formError ? <Text style={styles.errorText}>{formError}</Text> : null}
-
-            <Pressable
-              style={styles.saveBtn}
-              onPress={handleCreate}
-              disabled={isSaving}
-            >
-              {isSaving ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Text style={styles.saveBtnText}>Submit Withdrawal</Text>
-              )}
-            </Pressable>
-            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>
