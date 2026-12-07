@@ -287,6 +287,14 @@ model Vendor {
   legacyClientPayments LegacyClientPayment[]
   pushDeviceTokens     PushDeviceToken[]
   notifications        UserNotification[]
+  ownedSupportTickets  SupportTicket[]        @relation("VendorOwnedTickets")
+  relatedSupportTickets SupportTicket[]       @relation("VendorRelatedTickets")
+  supportConversations SupportConversation[]
+  supportRatings       SupportRating[]
+  supportNotifications SupportNotification[]
+  vendorActivityLogs   VendorActivityLog[]
+  financialAuditLogs   FinancialAuditLog[]
+  paymentReconciliations PaymentReconciliation[]
 
   @@index([mobileNumber])
   @@index([verificationStatus, isActive])
@@ -582,6 +590,7 @@ model TopUpRequest {
 
   vendor        Vendor                @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   confirmations PaymentConfirmation[]
+  supportTickets SupportTicket[]
 
   @@index([vendorId, status])
   @@index([countryIso])
@@ -613,6 +622,7 @@ model PaymentConfirmation {
   topUpRequest TopUpRequest        @relation(fields: [topUpRequestId], references: [id], onDelete: Cascade)
   vendor       Vendor              @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   destination  PaymentDestination? @relation(fields: [paymentDestinationId], references: [id], onDelete: SetNull)
+  supportTickets SupportTicket[]
 
   @@index([topUpRequestId])
   @@index([vendorId, status])
@@ -656,6 +666,7 @@ model VendorWithdrawal {
   updatedAt           DateTime               @updatedAt @map("updated_at")
 
   vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  supportTickets SupportTicket[]
 
   @@index([vendorId, createdAt])
   @@index([status, createdAt])
@@ -692,6 +703,12 @@ model ClientAccount {
   legacyPayments     LegacyClientPayment[]
   pushDeviceTokens   PushDeviceToken[]
   notifications      UserNotification[]
+  supportTickets     SupportTicket[]
+  supportConversations SupportConversation[]
+  supportRatings     SupportRating[]
+  supportNotifications SupportNotification[]
+  financialAuditLogs FinancialAuditLog[]
+  paymentReconciliations PaymentReconciliation[]
 
   @@index([mobile])
   @@index([status])
@@ -739,6 +756,7 @@ model ClientTransaction {
   client             ClientAccount             @relation(fields: [clientId], references: [id], onDelete: Cascade)
   vendor             Vendor?                   @relation(fields: [vendorId], references: [id], onDelete: SetNull)
   walletTransactions ClientWalletTransaction[]
+  supportTickets     SupportTicket[]
 
   @@index([vendorId, status])
   @@index([clientId, status])
@@ -792,6 +810,9 @@ model AdminAccount {
   pushDeviceTokens       PushDeviceToken[]
   notifications          UserNotification[]
   broadcastNotifications BroadcastNotification[]
+  supportMessages        SupportMessage[]
+  supportInternalNotes   SupportInternalNote[]
+  supportNotifications   SupportNotification[]
 
   @@index([role, isActive])
   @@map("admins")
@@ -851,6 +872,7 @@ model ClientWithdrawal {
   updatedAt           DateTime               @updatedAt @map("updated_at")
 
   client ClientAccount @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  supportTickets SupportTicket[]
 
   @@index([clientId, createdAt])
   @@index([status, createdAt])
@@ -1222,4 +1244,711 @@ model NotificationOutbox {
   @@index([status, nextRetryAt])
   @@index([userId, createdAt])
   @@map("notification_outbox")
+}
+
+// ============================================================================
+// SUPPORT, RBAC, LIVE CHAT, MEDIA, VENDOR ACTIVITY & FINANCIAL AUDIT MODELS
+// ============================================================================
+
+enum SupportPermissionCategory {
+  CUSTOMER_SUPPORT
+  VENDOR_SUPPORT
+  FINANCIAL_OPERATIONS
+  COMPLAINT_MANAGEMENT
+  ADMINISTRATIVE
+}
+
+enum SupportStaffStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum SupportPresenceStatus {
+  ONLINE
+  BUSY
+  AWAY
+  OFFLINE
+}
+
+enum SupportRequesterRole {
+  CUSTOMER
+  VENDOR
+}
+
+enum SupportTicketCategory {
+  ORDER_ISSUE
+  PAYMENT_ISSUE
+  REFUND_REQUEST
+  VENDOR_COMMUNICATION
+  PRODUCT_SERVICE_ISSUE
+  ACCOUNT_ISSUE
+  TECHNICAL_ISSUE
+  PAYMENT_NOT_RECEIVED
+  PAYMENT_PROOF_ISSUE
+  ACCOUNT_VERIFICATION
+  ORDER_DISPUTE
+  CUSTOMER_COMPLAINT
+  TRANSACTION_DISPUTE
+  PLATFORM_TECHNICAL_ISSUE
+  OTHER
+}
+
+enum SupportTicketStatus {
+  NEW
+  OPEN
+  ASSIGNED
+  IN_PROGRESS
+  WAITING_FOR_CUSTOMER
+  WAITING_FOR_VENDOR
+  WAITING_FOR_FINANCE
+  ESCALATED
+  RESOLVED
+  CLOSED
+  REOPENED
+}
+
+enum SupportTicketPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+  CRITICAL
+}
+
+enum SupportConversationStatus {
+  OPEN
+  ASSIGNED
+  CLOSED
+}
+
+enum SupportMessageSenderType {
+  CUSTOMER
+  VENDOR
+  SUPPORT_STAFF
+  SUPER_ADMIN
+  SYSTEM
+}
+
+enum SupportMessageType {
+  TEXT
+  ATTACHMENT
+  SYSTEM
+  REPLY
+}
+
+enum SupportMessageDeliveryStatus {
+  SENT
+  DELIVERED
+  READ
+}
+
+enum SupportEscalationStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+enum FinancialEntityType {
+  TOP_UP
+  PAYMENT_CONFIRMATION
+  VENDOR_WITHDRAWAL
+  CLIENT_WITHDRAWAL
+  CLIENT_TRANSACTION
+}
+
+enum FinancialTimelineStatus {
+  REQUESTED
+  PROOF_SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  PAYMENT_PROCESSING
+  PAYMENT_SENT
+  AWAITING_VENDOR_CONFIRMATION
+  VENDOR_CONFIRMED
+  CONFIRMATION_DISPUTED
+  RECONCILIATION_COMPLETE
+}
+
+model SupportDepartment {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
+  name        String
+  description String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  roles   SupportRole[]
+  staff   SupportStaff[]
+  tickets SupportTicket[]
+
+  @@index([isActive])
+  @@map("support_departments")
+}
+
+model SupportRole {
+  id           String   @id @default(uuid()) @db.Uuid
+  code         String   @unique
+  name         String
+  description  String?
+  departmentId String?  @map("department_id") @db.Uuid
+  isSystem     Boolean  @default(false) @map("is_system")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  department  SupportDepartment?      @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  permissions SupportRolePermission[]
+  staff       SupportStaff[]
+
+  @@index([departmentId, isActive])
+  @@map("support_roles")
+}
+
+model SupportPermission {
+  id          String                    @id @default(uuid()) @db.Uuid
+  key         String                    @unique
+  category    SupportPermissionCategory
+  label       String
+  description String?
+  isSensitive Boolean                   @default(false) @map("is_sensitive")
+  createdAt   DateTime                  @default(now()) @map("created_at")
+
+  rolePermissions  SupportRolePermission[]
+  staffPermissions SupportStaffPermission[]
+
+  @@index([category])
+  @@map("support_permissions")
+}
+
+model SupportRolePermission {
+  id           String   @id @default(uuid()) @db.Uuid
+  roleId       String   @map("role_id") @db.Uuid
+  permissionId String   @map("permission_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  role       SupportRole       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission SupportPermission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@map("support_role_permissions")
+}
+
+model SupportStaff {
+  id                   String                @id @default(uuid()) @db.Uuid
+  staffCode            String                @unique @map("staff_code")
+  name                 String
+  email                String                @unique
+  passwordHash         String                @map("password_hash")
+  departmentId         String?               @map("department_id") @db.Uuid
+  roleId               String?               @map("role_id") @db.Uuid
+  assignedCategories   Json                  @default("[]") @map("assigned_categories")
+  status               SupportStaffStatus    @default(ACTIVE)
+  isActive             Boolean               @default(true) @map("is_active")
+  mfaEnabled           Boolean               @default(false) @map("mfa_enabled")
+  otpCodeHash          String?               @map("otp_code_hash")
+  otpExpiresAt         DateTime?             @map("otp_expires_at")
+  otpAttempts          Int                   @default(0) @map("otp_attempts")
+  otpLastSentAt        DateTime?             @map("otp_last_sent_at")
+  maxConcurrentTickets Int                   @default(25) @map("max_concurrent_tickets")
+  availabilityStatus   SupportPresenceStatus @default(OFFLINE) @map("availability_status")
+  lastActiveAt         DateTime?             @map("last_active_at")
+  lastLoginAt          DateTime?             @map("last_login_at")
+  createdByAdminId     String?               @map("created_by_admin_id") @db.Uuid
+  createdAt            DateTime              @default(now()) @map("created_at")
+  updatedAt            DateTime              @updatedAt @map("updated_at")
+
+  department          SupportDepartment?       @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  role                SupportRole?             @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  permissions         SupportStaffPermission[]
+  assignedTickets     SupportTicket[]          @relation("StaffAssignedTickets")
+  ticketAssignments   SupportTicketAssignment[]
+  conversations       SupportConversation[]
+  messages            SupportMessage[]
+  internalNotes       SupportInternalNote[]
+  escalationsFrom     SupportEscalation[]      @relation("EscalationFromStaff")
+  escalationsTo       SupportEscalation[]      @relation("EscalationToStaff")
+  notifications       SupportNotification[]
+  ratings             SupportRating[]
+
+  @@index([status, isActive])
+  @@index([departmentId])
+  @@index([roleId])
+  @@map("support_staff")
+}
+
+model SupportStaffPermission {
+  id               String   @id @default(uuid()) @db.Uuid
+  staffId          String   @map("staff_id") @db.Uuid
+  permissionId     String   @map("permission_id") @db.Uuid
+  granted          Boolean  @default(true)
+  grantedByAdminId String?  @map("granted_by_admin_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  staff      SupportStaff      @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  permission SupportPermission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([staffId, permissionId])
+  @@map("support_staff_permissions")
+}
+
+model SupportSLA {
+  id                     String                @id @default(uuid()) @db.Uuid
+  name                   String
+  priority               SupportTicketPriority @unique
+  firstResponseMinutes   Int                   @map("first_response_minutes")
+  resolutionMinutes      Int                   @map("resolution_minutes")
+  escalationAfterMinutes Int                   @map("escalation_after_minutes")
+  isActive               Boolean               @default(true) @map("is_active")
+  createdAt              DateTime              @default(now()) @map("created_at")
+  updatedAt              DateTime              @updatedAt @map("updated_at")
+
+  tickets SupportTicket[]
+
+  @@map("support_slas")
+}
+
+model SupportTicket {
+  id                           String                @id @default(uuid()) @db.Uuid
+  ticketNumber                 String                @unique @map("ticket_number")
+  requesterRole                SupportRequesterRole  @map("requester_role")
+  clientId                     String?               @map("client_id") @db.Uuid
+  vendorId                     String?               @map("vendor_id") @db.Uuid
+  departmentId                 String?               @map("department_id") @db.Uuid
+  assignedStaffId              String?               @map("assigned_staff_id") @db.Uuid
+  title                        String
+  category                     SupportTicketCategory
+  description                  String
+  priority                     SupportTicketPriority @default(NORMAL)
+  status                       SupportTicketStatus   @default(NEW)
+  preferredContactMethod       String?               @map("preferred_contact_method")
+  relatedOrderId               String?               @map("related_order_id") @db.Uuid
+  relatedVendorId              String?               @map("related_vendor_id") @db.Uuid
+  relatedTopUpId               String?               @map("related_top_up_id") @db.Uuid
+  relatedWithdrawalId          String?               @map("related_withdrawal_id") @db.Uuid
+  relatedClientWithdrawalId    String?               @map("related_client_withdrawal_id") @db.Uuid
+  relatedPaymentConfirmationId String?               @map("related_payment_confirmation_id") @db.Uuid
+  relatedTransactionRef        String?               @map("related_transaction_ref")
+  isFinancialDispute           Boolean               @default(false) @map("is_financial_dispute")
+  slaId                        String?               @map("sla_id") @db.Uuid
+  firstResponseDueAt           DateTime?             @map("first_response_due_at")
+  resolutionDueAt              DateTime?             @map("resolution_due_at")
+  firstRespondedAt             DateTime?             @map("first_responded_at")
+  resolvedAt                   DateTime?             @map("resolved_at")
+  closedAt                     DateTime?             @map("closed_at")
+  reopenedCount                Int                   @default(0) @map("reopened_count")
+  escalationLevel              Int                   @default(0) @map("escalation_level")
+  isOverdue                    Boolean               @default(false) @map("is_overdue")
+  resolutionNotes              String?               @map("resolution_notes")
+  lastActivityAt               DateTime              @default(now()) @map("last_activity_at")
+  isDeleted                    Boolean               @default(false) @map("is_deleted")
+  createdAt                    DateTime              @default(now()) @map("created_at")
+  updatedAt                    DateTime              @updatedAt @map("updated_at")
+
+  client                     ClientAccount?            @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  vendor                     Vendor?                   @relation("VendorOwnedTickets", fields: [vendorId], references: [id], onDelete: Cascade)
+  relatedVendor              Vendor?                   @relation("VendorRelatedTickets", fields: [relatedVendorId], references: [id], onDelete: SetNull)
+  department                 SupportDepartment?        @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  assignedStaff              SupportStaff?             @relation("StaffAssignedTickets", fields: [assignedStaffId], references: [id], onDelete: SetNull)
+  relatedOrder               ClientTransaction?        @relation(fields: [relatedOrderId], references: [id], onDelete: SetNull)
+  relatedTopUp               TopUpRequest?             @relation(fields: [relatedTopUpId], references: [id], onDelete: SetNull)
+  relatedWithdrawal          VendorWithdrawal?         @relation(fields: [relatedWithdrawalId], references: [id], onDelete: SetNull)
+  relatedClientWithdrawal    ClientWithdrawal?         @relation(fields: [relatedClientWithdrawalId], references: [id], onDelete: SetNull)
+  relatedPaymentConfirmation PaymentConfirmation?      @relation(fields: [relatedPaymentConfirmationId], references: [id], onDelete: SetNull)
+  sla                        SupportSLA?               @relation(fields: [slaId], references: [id], onDelete: SetNull)
+  conversation               SupportConversation?
+  assignments                SupportTicketAssignment[]
+  history                    SupportTicketHistory[]
+  internalNotes              SupportInternalNote[]
+  escalations                SupportEscalation[]
+  attachments                SupportAttachment[]
+  messages                   SupportMessage[]
+  notifications              SupportNotification[]
+  rating                     SupportRating?
+  reconciliations            PaymentReconciliation[]
+
+  @@index([status, priority, lastActivityAt])
+  @@index([assignedStaffId, status])
+  @@index([requesterRole, clientId, createdAt])
+  @@index([requesterRole, vendorId, createdAt])
+  @@index([isFinancialDispute, status])
+  @@index([resolutionDueAt, status])
+  @@map("support_tickets")
+}
+
+model SupportTicketAssignment {
+  id                String    @id @default(uuid()) @db.Uuid
+  ticketId          String    @map("ticket_id") @db.Uuid
+  staffId           String    @map("staff_id") @db.Uuid
+  assignedByActorId String    @map("assigned_by_actor_id")
+  assignedByRole    String    @map("assigned_by_role")
+  reason            String?
+  isActive          Boolean   @default(true) @map("is_active")
+  assignedAt        DateTime  @default(now()) @map("assigned_at")
+  unassignedAt      DateTime? @map("unassigned_at")
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  staff  SupportStaff  @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, isActive])
+  @@index([staffId, assignedAt])
+  @@map("support_ticket_assignments")
+}
+
+model SupportConversation {
+  id                 String                    @id @default(uuid()) @db.Uuid
+  conversationCode   String                    @unique @map("conversation_code")
+  ticketId           String?                   @unique @map("ticket_id") @db.Uuid
+  participantRole    SupportRequesterRole      @map("participant_role")
+  clientId           String?                   @map("client_id") @db.Uuid
+  vendorId           String?                   @map("vendor_id") @db.Uuid
+  assignedStaffId    String?                   @map("assigned_staff_id") @db.Uuid
+  status             SupportConversationStatus @default(OPEN)
+  priority           SupportTicketPriority     @default(NORMAL)
+  unreadBySupport    Int                       @default(0) @map("unread_by_support")
+  unreadByUser       Int                       @default(0) @map("unread_by_user")
+  lastMessagePreview String?                   @map("last_message_preview")
+  lastMessageAt      DateTime?                 @map("last_message_at")
+  closedAt           DateTime?                 @map("closed_at")
+  reopenedAt         DateTime?                 @map("reopened_at")
+  createdAt          DateTime                  @default(now()) @map("created_at")
+  updatedAt          DateTime                  @updatedAt @map("updated_at")
+
+  ticket        SupportTicket?        @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  client        ClientAccount?        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  vendor        Vendor?               @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  assignedStaff SupportStaff?         @relation(fields: [assignedStaffId], references: [id], onDelete: SetNull)
+  messages      SupportMessage[]
+  attachments   SupportAttachment[]
+  internalNotes SupportInternalNote[]
+  notifications SupportNotification[]
+
+  @@index([status, lastMessageAt])
+  @@index([assignedStaffId, status])
+  @@index([clientId])
+  @@index([vendorId])
+  @@map("support_conversations")
+}
+
+model SupportMessage {
+  id               String                       @id @default(uuid()) @db.Uuid
+  conversationId   String                       @map("conversation_id") @db.Uuid
+  ticketId         String?                      @map("ticket_id") @db.Uuid
+  clientMessageId  String?                      @map("client_message_id")
+  senderType       SupportMessageSenderType     @map("sender_type")
+  senderId         String                       @map("sender_id")
+  senderName       String                       @map("sender_name")
+  staffId          String?                      @map("staff_id") @db.Uuid
+  adminId          String?                      @map("admin_id") @db.Uuid
+  messageType      SupportMessageType           @default(TEXT) @map("message_type")
+  body             String
+  replyToMessageId String?                      @map("reply_to_message_id") @db.Uuid
+  deliveryStatus   SupportMessageDeliveryStatus @default(SENT) @map("delivery_status")
+  deliveredAt      DateTime?                    @map("delivered_at")
+  readAt           DateTime?                    @map("read_at")
+  isInternal       Boolean                      @default(false) @map("is_internal")
+  createdAt        DateTime                     @default(now()) @map("created_at")
+
+  conversation   SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  ticket         SupportTicket?      @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  staff          SupportStaff?       @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  admin          AdminAccount?       @relation(fields: [adminId], references: [id], onDelete: SetNull)
+  replyToMessage SupportMessage?     @relation("MessageReply", fields: [replyToMessageId], references: [id], onDelete: SetNull)
+  replies        SupportMessage[]    @relation("MessageReply")
+  attachments    SupportAttachment[]
+
+  @@unique([conversationId, clientMessageId])
+  @@index([conversationId, createdAt])
+  @@index([ticketId, createdAt])
+  @@map("support_messages")
+}
+
+model SupportAttachment {
+  id                         String   @id @default(uuid()) @db.Uuid
+  ticketId                   String?  @map("ticket_id") @db.Uuid
+  messageId                  String?  @map("message_id") @db.Uuid
+  conversationId             String?  @map("conversation_id") @db.Uuid
+  uploadedByRole             String   @map("uploaded_by_role")
+  uploadedById               String   @map("uploaded_by_id")
+  originalFilename           String   @map("original_filename")
+  sanitizedFilename          String   @map("sanitized_filename")
+  mimeType                   String   @map("mime_type")
+  extension                  String
+  fileSizeBytes              Int      @map("file_size_bytes")
+  storageProvider            String   @default("cloudinary") @map("storage_provider")
+  cloudinaryPublicId         String   @map("cloudinary_public_id")
+  cloudinaryResourceType     String   @default("image") @map("cloudinary_resource_type")
+  cloudinaryDeliveryType     String   @default("authenticated") @map("cloudinary_delivery_type")
+  secureUrl                  String   @map("secure_url")
+  isPrivateFinancialEvidence Boolean  @default(true) @map("is_private_financial_evidence")
+  createdAt                  DateTime @default(now()) @map("created_at")
+
+  ticket       SupportTicket?               @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  message      SupportMessage?              @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  conversation SupportConversation?         @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  accessLogs   SupportAttachmentAccessLog[]
+
+  @@index([ticketId, createdAt])
+  @@index([conversationId, createdAt])
+  @@index([messageId])
+  @@map("support_attachments")
+}
+
+model SupportAttachmentAccessLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  attachmentId   String   @map("attachment_id") @db.Uuid
+  accessedByRole String   @map("accessed_by_role")
+  accessedById   String   @map("accessed_by_id")
+  action         String
+  ipAddress      String?  @map("ip_address")
+  userAgent      String?  @map("user_agent")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  attachment SupportAttachment @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+
+  @@index([attachmentId, createdAt])
+  @@index([accessedById, createdAt])
+  @@map("support_attachment_access_logs")
+}
+
+model SupportInternalNote {
+  id             String   @id @default(uuid()) @db.Uuid
+  ticketId       String?  @map("ticket_id") @db.Uuid
+  conversationId String?  @map("conversation_id") @db.Uuid
+  authorActorId  String   @map("author_actor_id")
+  authorRole     String   @map("author_role")
+  authorName     String   @map("author_name")
+  staffId        String?  @map("staff_id") @db.Uuid
+  adminId        String?  @map("admin_id") @db.Uuid
+  content        String
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  ticket       SupportTicket?       @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  conversation SupportConversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  staff        SupportStaff?        @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  admin        AdminAccount?        @relation(fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, createdAt])
+  @@index([conversationId, createdAt])
+  @@map("support_internal_notes")
+}
+
+model SupportTicketHistory {
+  id            String   @id @default(uuid()) @db.Uuid
+  ticketId      String   @map("ticket_id") @db.Uuid
+  actorId       String   @map("actor_id")
+  actorRole     String   @map("actor_role")
+  actorName     String?  @map("actor_name")
+  action        String
+  previousValue Json?    @map("previous_value")
+  newValue      Json?    @map("new_value")
+  note          String?
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+  @@map("support_ticket_history")
+}
+
+model SupportEscalation {
+  id                 String                  @id @default(uuid()) @db.Uuid
+  ticketId           String                  @map("ticket_id") @db.Uuid
+  fromStaffId        String?                 @map("from_staff_id") @db.Uuid
+  toStaffId          String?                 @map("to_staff_id") @db.Uuid
+  escalatedByActorId String                  @map("escalated_by_actor_id")
+  escalatedByRole    String                  @map("escalated_by_role")
+  reason             String
+  previousPriority   SupportTicketPriority   @map("previous_priority")
+  newPriority        SupportTicketPriority   @map("new_priority")
+  escalationLevel    Int                     @map("escalation_level")
+  status             SupportEscalationStatus @default(OPEN)
+  resolvedAt         DateTime?               @map("resolved_at")
+  createdAt          DateTime                @default(now()) @map("created_at")
+
+  ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  fromStaff SupportStaff? @relation("EscalationFromStaff", fields: [fromStaffId], references: [id], onDelete: SetNull)
+  toStaff   SupportStaff? @relation("EscalationToStaff", fields: [toStaffId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, createdAt])
+  @@index([status, createdAt])
+  @@map("support_escalations")
+}
+
+model SupportNotification {
+  id                  String    @id @default(uuid()) @db.Uuid
+  recipientRole       String    @map("recipient_role")
+  staffId             String?   @map("staff_id") @db.Uuid
+  adminId             String?   @map("admin_id") @db.Uuid
+  vendorId            String?   @map("vendor_id") @db.Uuid
+  clientId            String?   @map("client_id") @db.Uuid
+  category            String
+  eventType           String    @map("event_type")
+  title               String
+  message             String
+  ticketId            String?   @map("ticket_id") @db.Uuid
+  conversationId      String?   @map("conversation_id") @db.Uuid
+  financialEntityType String?   @map("financial_entity_type")
+  financialEntityId   String?   @map("financial_entity_id")
+  metadata            Json      @default("{}")
+  isRead              Boolean   @default(false) @map("is_read")
+  readAt              DateTime? @map("read_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+
+  staff        SupportStaff?        @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  admin        AdminAccount?        @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  vendor       Vendor?              @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  client       ClientAccount?       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  ticket       SupportTicket?       @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  conversation SupportConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@index([staffId, isRead, createdAt])
+  @@index([adminId, isRead, createdAt])
+  @@index([vendorId, isRead, createdAt])
+  @@index([clientId, isRead, createdAt])
+  @@map("support_notifications")
+}
+
+model SupportSettings {
+  id                        String   @id @default("default")
+  autoAssignEnabled         Boolean  @default(true) @map("auto_assign_enabled")
+  autoAssignStrategy        String   @default("LEAST_LOADED") @map("auto_assign_strategy")
+  requireMfaForStaff        Boolean  @default(false) @map("require_mfa_for_staff")
+  maxAttachmentBytes        Int      @default(15728640) @map("max_attachment_bytes")
+  allowedMimeTypes          Json     @default("[\"image/jpeg\",\"image/png\",\"image/webp\",\"application/pdf\",\"video/mp4\"]") @map("allowed_mime_types")
+  allowStaffReopenTickets   Boolean  @default(true) @map("allow_staff_reopen_tickets")
+  escalationNotifySuperAdmin Boolean @default(true) @map("escalation_notify_super_admin")
+  updatedByAdminId          String?  @map("updated_by_admin_id") @db.Uuid
+  createdAt                 DateTime @default(now()) @map("created_at")
+  updatedAt                 DateTime @updatedAt @map("updated_at")
+
+  @@map("support_settings")
+}
+
+model SupportRating {
+  id         String               @id @default(uuid()) @db.Uuid
+  ticketId   String               @unique @map("ticket_id") @db.Uuid
+  raterRole  SupportRequesterRole @map("rater_role")
+  clientId   String?              @map("client_id") @db.Uuid
+  vendorId   String?              @map("vendor_id") @db.Uuid
+  staffId    String?              @map("staff_id") @db.Uuid
+  rating     Int
+  feedback   String?
+  createdAt  DateTime             @default(now()) @map("created_at")
+
+  ticket SupportTicket  @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  client ClientAccount? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  vendor Vendor?        @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  staff  SupportStaff?  @relation(fields: [staffId], references: [id], onDelete: SetNull)
+
+  @@index([staffId, createdAt])
+  @@index([raterRole, createdAt])
+  @@map("support_ratings")
+}
+
+model VendorActivityLog {
+  id            String   @id @default(uuid()) @db.Uuid
+  vendorId      String   @map("vendor_id") @db.Uuid
+  actorId       String   @map("actor_id")
+  actorRole     String   @map("actor_role")
+  actorName     String?  @map("actor_name")
+  eventType     String   @map("event_type")
+  summary       String
+  entityType    String   @map("entity_type")
+  entityId      String   @map("entity_id")
+  previousValue Json?    @map("previous_value")
+  newValue      Json?    @map("new_value")
+  attachmentUrl String?  @map("attachment_url")
+  ipAddress     String?  @map("ip_address")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, createdAt])
+  @@index([entityType, entityId])
+  @@index([eventType])
+  @@map("vendor_activity_logs")
+}
+
+model FinancialAuditLog {
+  id                   String                  @id @default(uuid()) @db.Uuid
+  entityType           FinancialEntityType     @map("entity_type")
+  entityId             String                  @map("entity_id")
+  referenceCode        String                  @map("reference_code")
+  vendorId             String?                 @map("vendor_id") @db.Uuid
+  clientId             String?                 @map("client_id") @db.Uuid
+  orderId              String?                 @map("order_id")
+  eventType            String                  @map("event_type")
+  financialStatus      FinancialTimelineStatus @map("financial_status")
+  requestedAmount      Float?                  @map("requested_amount")
+  approvedAmount       Float?                  @map("approved_amount")
+  executedAmount       Float?                  @map("executed_amount")
+  paymentMethod        String?                 @map("payment_method")
+  transactionReference String?                 @map("transaction_reference")
+  proofUrl             String?                 @map("proof_url")
+  reason               String?
+  actorId              String                  @map("actor_id")
+  actorRole            String                  @map("actor_role")
+  actorName            String?                 @map("actor_name")
+  previousState        Json?                   @map("previous_state")
+  newState             Json?                   @map("new_state")
+  metadata             Json                    @default("{}")
+  ipAddress            String?                 @map("ip_address")
+  createdAt            DateTime                @default(now()) @map("created_at")
+
+  vendor Vendor?        @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  client ClientAccount? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId, createdAt])
+  @@index([vendorId, createdAt])
+  @@index([clientId, createdAt])
+  @@index([financialStatus, createdAt])
+  @@index([referenceCode])
+  @@map("financial_audit_logs")
+}
+
+model PaymentReconciliation {
+  id                   String                  @id @default(uuid()) @db.Uuid
+  entityType           FinancialEntityType     @map("entity_type")
+  entityId             String                  @map("entity_id")
+  referenceCode        String                  @map("reference_code")
+  vendorId             String?                 @map("vendor_id") @db.Uuid
+  clientId             String?                 @map("client_id") @db.Uuid
+  requestedAmount      Float                   @map("requested_amount")
+  approvedAmount       Float?                  @map("approved_amount")
+  executedAmount       Float?                  @map("executed_amount")
+  paymentMethod        String?                 @map("payment_method")
+  transactionReference String?                 @map("transaction_reference")
+  executionProofUrl    String?                 @map("execution_proof_url")
+  financialStatus      FinancialTimelineStatus @default(REQUESTED) @map("financial_status")
+  reviewedByActorId    String?                 @map("reviewed_by_actor_id")
+  reviewedByRole       String?                 @map("reviewed_by_role")
+  reviewedAt           DateTime?               @map("reviewed_at")
+  reviewNotes          String?                 @map("review_notes")
+  rejectionReason      String?                 @map("rejection_reason")
+  executedByActorId    String?                 @map("executed_by_actor_id")
+  executedByRole       String?                 @map("executed_by_role")
+  executedAt           DateTime?               @map("executed_at")
+  vendorConfirmedById  String?                 @map("vendor_confirmed_by_id")
+  vendorConfirmedAt    DateTime?               @map("vendor_confirmed_at")
+  vendorDisputeReason  String?                 @map("vendor_dispute_reason")
+  reconciledByAdminId  String?                 @map("reconciled_by_admin_id")
+  reconciledAt         DateTime?               @map("reconciled_at")
+  reconciliationNotes  String?                 @map("reconciliation_notes")
+  ticketId             String?                 @map("ticket_id") @db.Uuid
+  createdAt            DateTime                @default(now()) @map("created_at")
+  updatedAt            DateTime                @updatedAt @map("updated_at")
+
+  vendor Vendor?        @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  client ClientAccount? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  ticket SupportTicket? @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+
+  @@unique([entityType, entityId])
+  @@index([financialStatus, updatedAt])
+  @@index([vendorId, updatedAt])
+  @@index([clientId, updatedAt])
+  @@index([referenceCode])
+  @@map("payment_reconciliations")
 }

@@ -16,7 +16,9 @@ import {
   closeSocketServer,
   initSocketServer,
 } from "./realtime/socketServer.js";
+import { initSupportSocketBridge } from "./realtime/supportSocketBridge.js";
 import { seedSuperAdmin } from "./services/adminAuth.service.js";
+import { seedSupportDefaults } from "./services/supportSeed.service.js";
 import {
   startPushReceiptScheduler,
   stopPushReceiptScheduler,
@@ -86,6 +88,8 @@ const startServer = async (): Promise<void> => {
     await seedSuperAdmin();
     await seedDefaultTiers();
     await seedWebsiteCmsDefaults();
+    await seedSupportDefaults();
+    initSupportSocketBridge();
     startMonthlyTierScheduler();
     startPushReceiptScheduler();
     startBroadcastScheduler();

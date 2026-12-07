@@ -108,8 +108,12 @@ export const sanitizeBloggerRecord = (blogger: {
   postCount: blogger._count?.blogPosts ?? undefined,
 });
 
+let seedWebsiteDefaultsPromise: Promise<void> | null = null;
+
 export const seedWebsiteCmsDefaults = async (): Promise<void> => {
-  await prisma.websiteSettings.upsert({
+  if (!seedWebsiteDefaultsPromise) {
+    seedWebsiteDefaultsPromise = (async () => {
+      await prisma.websiteSettings.upsert({
     where: { id: "default" },
     update: {},
     create: {
@@ -266,6 +270,12 @@ export const seedWebsiteCmsDefaults = async (): Promise<void> => {
       ],
     });
   }
+    })().catch((err) => {
+      seedWebsiteDefaultsPromise = null;
+      throw err;
+    });
+  }
+  return seedWebsiteDefaultsPromise;
 };
 
 // -------------------- PUBLIC WEBSITE API --------------------

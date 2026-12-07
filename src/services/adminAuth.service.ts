@@ -319,17 +319,19 @@ export const getAdminDashboardSummary = async () => {
   fourteenDaysAgo.setHours(0, 0, 0, 0);
 
   const [
-    vendorsAll,
+    vendorsGrouped,
     vendorWalletsAgg,
     clientsTotal,
     clientsActive,
     clientsBlocked,
     clientsWalletAgg,
     topUpsGrouped,
-    confirmationsAll,
-    clientTxAll,
-    vendorWithdrawalsAll,
-    clientWithdrawalsAll,
+    confirmationsGrouped,
+    recentApprovedConfirmations,
+    clientTxGrouped,
+    recentClientTx,
+    vendorWithdrawalsGrouped,
+    activeClientWithdrawals,
     tiersCount,
     fcfsActiveCount,
     recentOrders,
@@ -337,8 +339,9 @@ export const getAdminDashboardSummary = async () => {
     recentTopUps,
     auditResult,
   ] = await Promise.all([
-    prisma.vendor.findMany({
-      select: { verificationStatus: true, isActive: true },
+    prisma.vendor.groupBy({
+      by: ["verificationStatus", "isActive"],
+      _count: { _all: true },
     }),
     prisma.vendorWallet.aggregate({
       _sum: {
@@ -362,22 +365,44 @@ export const getAdminDashboardSummary = async () => {
       _count: true,
       _sum: { requestedAmount: true },
     }),
+    prisma.paymentConfirmation.groupBy({
+      by: ["status"],
+      _count: { _all: true },
+      _sum: { amountPaid: true },
+    }),
     prisma.paymentConfirmation.findMany({
-      select: { status: true, amountPaid: true, createdAt: true },
+      where: { status: "APPROVED", createdAt: { gte: fourteenDaysAgo } },
+      select: { amountPaid: true, createdAt: true },
+    }),
+    prisma.clientTransaction.groupBy({
+      by: ["status"],
+      _count: { _all: true },
+      _sum: {
+        requestedAmount: true,
+        approvedAmount: true,
+        commissionAmount: true,
+      },
     }),
     prisma.clientTransaction.findMany({
+      where: { createdAt: { gte: fourteenDaysAgo } },
       select: {
-        status: true,
         requestedAmount: true,
         approvedAmount: true,
         commissionAmount: true,
         createdAt: true,
       },
     }),
-    prisma.vendorWithdrawal.findMany({
-      select: { status: true, amount: true },
+    prisma.vendorWithdrawal.groupBy({
+      by: ["status"],
+      _count: { _all: true },
+      _sum: { amount: true },
     }),
     prisma.clientWithdrawal.findMany({
+      where: {
+        status: {
+          in: ["APPROVED", "PAYMENT_SENT_BY_ADMIN", "PENDING_ADMIN_PAYMENT"],
+        },
+      },
       select: {
         status: true,
         amount: true,
@@ -420,12 +445,20 @@ export const getAdminDashboardSummary = async () => {
   ]);
 
   const vendors = {
-    total: vendorsAll.length,
-    approved: vendorsAll.filter((v) => v.verificationStatus === "approved").length,
-    pending: vendorsAll.filter((v) => v.verificationStatus === "pending").length,
-    rejected: vendorsAll.filter((v) => v.verificationStatus === "rejected").length,
-    active: vendorsAll.filter((v) => v.isActive).length,
+    total: 0,
+    approved: 0,
+    pending: 0,
+    rejected: 0,
+    active: 0,
   };
+  for (const grp of vendorsGrouped) {
+    const cnt = grp._count._all;
+    vendors.total += cnt;
+    if (grp.verificationStatus === "approved") vendors.approved += cnt;
+    else if (grp.verificationStatus === "pending") vendors.pending += cnt;
+    else if (grp.verificationStatus === "rejected") vendors.rejected += cnt;
+    if (grp.isActive) vendors.active += cnt;
+  }
 
   let topUpPending = 0;
   let topUpAwaitingPayment = 0;
@@ -443,14 +476,16 @@ export const getAdminDashboardSummary = async () => {
   let confirmationsPending = 0;
   let confirmationsApproved = 0;
   let confirmationsApprovedVolume = 0;
-  for (const c of confirmationsAll) {
-    if (c.status === "PAYMENT_SUBMITTED") confirmationsPending += 1;
-    else if (c.status === "APPROVED") {
-      confirmationsApproved += 1;
-      confirmationsApprovedVolume += Number(c.amountPaid ?? 0);
+  for (const grp of confirmationsGrouped) {
+    const cnt = grp._count._all;
+    if (grp.status === "PAYMENT_SUBMITTED") confirmationsPending += cnt;
+    else if (grp.status === "APPROVED") {
+      confirmationsApproved += cnt;
+      confirmationsApprovedVolume += Number(grp._sum.amountPaid ?? 0);
     }
   }
 
+  let txTotalCount = 0;
   let txApprovedCount = 0;
   let txPendingCount = 0;
   let txRejectedCount = 0;
@@ -458,16 +493,18 @@ export const getAdminDashboardSummary = async () => {
   let txApprovedVolume = 0;
   let txCommissionTotal = 0;
 
-  for (const t of clientTxAll) {
-    txRequestedVolume += Number(t.requestedAmount ?? 0);
-    txApprovedVolume += Number(t.approvedAmount ?? 0);
-    txCommissionTotal += Number(t.commissionAmount ?? 0);
-    if (["APPROVED", "COMPLETED", "PAYMENT_CONFIRMED"].includes(t.status)) {
-      txApprovedCount += 1;
-    } else if (["REJECTED", "FAILED", "CANCELLED"].includes(t.status)) {
-      txRejectedCount += 1;
+  for (const grp of clientTxGrouped) {
+    const cnt = grp._count._all;
+    txTotalCount += cnt;
+    txRequestedVolume += Number(grp._sum.requestedAmount ?? 0);
+    txApprovedVolume += Number(grp._sum.approvedAmount ?? 0);
+    txCommissionTotal += Number(grp._sum.commissionAmount ?? 0);
+    if (["APPROVED", "COMPLETED", "PAYMENT_CONFIRMED"].includes(grp.status)) {
+      txApprovedCount += cnt;
+    } else if (["REJECTED", "FAILED", "CANCELLED"].includes(grp.status)) {
+      txRejectedCount += cnt;
     } else {
-      txPendingCount += 1;
+      txPendingCount += cnt;
     }
   }
 
@@ -476,7 +513,7 @@ export const getAdminDashboardSummary = async () => {
   let clientWithdrawPending = 0;
   let clientWithdrawApprovedVol = 0;
 
-  for (const cw of clientWithdrawalsAll) {
+  for (const cw of activeClientWithdrawals) {
     const fs = (cw.financialSettlement ?? {}) as Record<string, unknown>;
     const apd = (cw.adminPaymentDetails ?? {}) as Record<string, unknown>;
     const adminComm = Number(
@@ -492,14 +529,17 @@ export const getAdminDashboardSummary = async () => {
     }
   }
 
-  const vendorWithdrawPending = vendorWithdrawalsAll.filter(
-    (w) => w.status === "PENDING_ADMIN_PAYMENT"
-  ).length;
-  const vendorWithdrawApprovedVol = vendorWithdrawalsAll
-    .filter((w) => w.status === "APPROVED")
-    .reduce((sum, w) => sum + Number(w.amount ?? 0), 0);
+  let vendorWithdrawPending = 0;
+  let vendorWithdrawApprovedVol = 0;
+  for (const grp of vendorWithdrawalsGrouped) {
+    if (grp.status === "PENDING_ADMIN_PAYMENT") {
+      vendorWithdrawPending += grp._count._all;
+    } else if (grp.status === "APPROVED") {
+      vendorWithdrawApprovedVol += Number(grp._sum.amount ?? 0);
+    }
+  }
 
-  // Build 14-day timeline series from real PG records
+  // Build 14-day timeline series from bounded 14-day PG records
   const seriesMap = new Map<
     string,
     { date: string; orderVolume: number; topUpVolume: number; commission: number }
@@ -516,24 +556,20 @@ export const getAdminDashboardSummary = async () => {
     });
   }
 
-  for (const t of clientTxAll) {
-    if (t.createdAt >= fourteenDaysAgo) {
-      const key = t.createdAt.toISOString().slice(0, 10);
-      const bucket = seriesMap.get(key);
-      if (bucket) {
-        bucket.orderVolume += Number(t.approvedAmount || t.requestedAmount || 0);
-        bucket.commission += Number(t.commissionAmount ?? 0);
-      }
+  for (const t of recentClientTx) {
+    const key = t.createdAt.toISOString().slice(0, 10);
+    const bucket = seriesMap.get(key);
+    if (bucket) {
+      bucket.orderVolume += Number(t.approvedAmount || t.requestedAmount || 0);
+      bucket.commission += Number(t.commissionAmount ?? 0);
     }
   }
 
-  for (const c of confirmationsAll) {
-    if (c.status === "APPROVED" && c.createdAt >= fourteenDaysAgo) {
-      const key = c.createdAt.toISOString().slice(0, 10);
-      const bucket = seriesMap.get(key);
-      if (bucket) {
-        bucket.topUpVolume += Number(c.amountPaid ?? 0);
-      }
+  for (const c of recentApprovedConfirmations) {
+    const key = c.createdAt.toISOString().slice(0, 10);
+    const bucket = seriesMap.get(key);
+    if (bucket) {
+      bucket.topUpVolume += Number(c.amountPaid ?? 0);
     }
   }
 
@@ -570,7 +606,7 @@ export const getAdminDashboardSummary = async () => {
       approvedVolume: Number(confirmationsApprovedVolume.toFixed(2)),
     },
     transactions: {
-      total: clientTxAll.length,
+      total: txTotalCount,
       approved: txApprovedCount,
       pending: txPendingCount,
       rejected: txRejectedCount,

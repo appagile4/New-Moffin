@@ -18,6 +18,7 @@ import {
   type OtpEmailPurpose,
   sendVendorOtpEmail,
 } from "./email.service.js";
+import { recordVendorActivity } from "./financialAudit.service.js";
 
 export type SanitizedVendor = Omit<
   Vendor,
@@ -620,6 +621,16 @@ export const loginVendorInDb = async (
   }
 
   const token = signVendorToken(vendor);
+  void recordVendorActivity({
+    vendorId: vendor.id,
+    actorId: vendor.id,
+    actorRole: "vendor",
+    actorName: `${vendor.firstName} ${vendor.lastName}`.trim(),
+    eventType: "VENDOR_LOGIN",
+    summary: `Vendor signed in (${vendor.email})`,
+    entityType: "Vendor",
+    entityId: vendor.id,
+  });
   return {
     vendor: sanitizeVendor(vendor),
     token,

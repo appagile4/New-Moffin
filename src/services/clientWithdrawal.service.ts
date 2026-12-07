@@ -11,6 +11,7 @@ import { runTransaction } from "../utils/dbTransaction.js";
 import { parsePaginationParams } from "../utils/vendorSanitizer.js";
 import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
+import { recordFinancialAudit } from "./financialAudit.service.js";
 import {
   enqueueOutboxNotifications,
   flushNotificationOutboxByKeys,
@@ -340,6 +341,21 @@ export const createClientWithdrawalRequest = async ({
     ipAddress,
   });
 
+  await recordFinancialAudit({
+    entityType: "CLIENT_WITHDRAWAL",
+    entityId: withdrawal.id,
+    referenceCode: withdrawal.withdrawalId,
+    clientId,
+    eventType: "CLIENT_WITHDRAWAL_REQUESTED",
+    financialStatus: "REQUESTED",
+    requestedAmount: numAmount,
+    paymentMethod: destType,
+    actorId: clientId,
+    actorRole: "client",
+    newState: { status: withdrawal.status, amount: numAmount },
+    ipAddress,
+  });
+
   emitRealtimeEvent({
     event: "withdrawal:updated",
     includeAdmins: true,
@@ -522,37 +538,40 @@ export const adminGetClientWithdrawals = async (
       : {}),
   };
 
-  const [withdrawals, total, allWithdrawals] = await Promise.all([
-    prisma.clientWithdrawal.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      skip,
-      take: limit,
-      include: {
-        client: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-            mobile: true,
-            balance: true,
-            businessType: true,
+  const [withdrawals, total, groupedStats, approvedSettlementRows] =
+    await Promise.all([
+      prisma.clientWithdrawal.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        skip,
+        take: limit,
+        include: {
+          client: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              mobile: true,
+              balance: true,
+              businessType: true,
+            },
           },
         },
-      },
-    }),
-    prisma.clientWithdrawal.count({ where }),
-    prisma.clientWithdrawal.findMany({
-      select: {
-        status: true,
-        amount: true,
-        financialSettlement: true,
-        adminPaymentDetails: true,
-      },
-    }),
-  ]);
+      }),
+      prisma.clientWithdrawal.count({ where }),
+      prisma.clientWithdrawal.groupBy({
+        by: ["status"],
+        _count: { _all: true },
+        _sum: { amount: true },
+      }),
+      prisma.clientWithdrawal.findMany({
+        where: { status: "APPROVED" },
+        select: { financialSettlement: true },
+      }),
+    ]);
 
+  let totalCount = 0;
   let pendingAdminPaymentCount = 0;
   let paymentSentCount = 0;
   let approvedCount = 0;
@@ -561,20 +580,26 @@ export const adminGetClientWithdrawals = async (
   let pendingVolume = 0;
   let totalAdminCommissionDeducted = 0;
 
-  for (const w of allWithdrawals) {
-    if (w.status === "PENDING_ADMIN_PAYMENT") {
-      pendingAdminPaymentCount += 1;
-      pendingVolume += Number(w.amount ?? 0);
-    } else if (w.status === "PAYMENT_SENT_BY_ADMIN") {
-      paymentSentCount += 1;
-    } else if (w.status === "APPROVED") {
-      approvedCount += 1;
-      approvedVolume += Number(w.amount ?? 0);
-      const fs = asRecord(w.financialSettlement);
-      totalAdminCommissionDeducted += Number(fs.adminCommissionDeducted ?? 0);
-    } else if (w.status === "REJECTED") {
-      rejectedCount += 1;
+  for (const grp of groupedStats) {
+    const cnt = grp._count._all;
+    const sumAmt = Number(grp._sum.amount ?? 0);
+    totalCount += cnt;
+    if (grp.status === "PENDING_ADMIN_PAYMENT") {
+      pendingAdminPaymentCount += cnt;
+      pendingVolume += sumAmt;
+    } else if (grp.status === "PAYMENT_SENT_BY_ADMIN") {
+      paymentSentCount += cnt;
+    } else if (grp.status === "APPROVED") {
+      approvedCount += cnt;
+      approvedVolume += sumAmt;
+    } else if (grp.status === "REJECTED") {
+      rejectedCount += cnt;
     }
+  }
+
+  for (const row of approvedSettlementRows) {
+    const fs = asRecord(row.financialSettlement);
+    totalAdminCommissionDeducted += Number(fs.adminCommissionDeducted ?? 0);
   }
 
   const paidByIds = withdrawals
@@ -594,7 +619,7 @@ export const adminGetClientWithdrawals = async (
   return {
     withdrawals: enriched,
     stats: {
-      totalCount: allWithdrawals.length,
+      totalCount,
       pendingAdminPaymentCount,
       paymentSentCount,
       approvedCount,
@@ -882,6 +907,25 @@ export const adminSendClientWithdrawalPayment = async ({
     ipAddress,
   });
 
+  await recordFinancialAudit({
+    entityType: "CLIENT_WITHDRAWAL",
+    entityId: withdrawal.id,
+    referenceCode: withdrawal.withdrawalId,
+    clientId: withdrawal.clientId,
+    eventType: "ADMIN_CLIENT_WITHDRAWAL_PAYMENT_SENT",
+    financialStatus: "PAYMENT_SENT",
+    requestedAmount,
+    approvedAmount: paidAmount,
+    executedAmount: paidAmount,
+    paymentMethod: withdrawal.destinationType,
+    transactionReference: transactionId.trim(),
+    actorId: adminId,
+    actorRole: "super_admin",
+    previousState: { status: withdrawal.status },
+    newState: { status: updated.status, paidAmount, transactionId: transactionId.trim() },
+    ipAddress,
+  });
+
   emitRealtimeEvent({
     event: "withdrawal:updated",
     includeAdmins: true,
@@ -1083,6 +1127,24 @@ export const clientApproveWithdrawal = async (
       db: tx,
     });
 
+    await recordFinancialAudit({
+      entityType: "CLIENT_WITHDRAWAL",
+      entityId: withdrawal.id,
+      referenceCode: withdrawal.withdrawalId,
+      clientId,
+      eventType: "CLIENT_WITHDRAWAL_APPROVED_AND_SETTLED",
+      financialStatus: "RECONCILIATION_COMPLETE",
+      requestedAmount,
+      executedAmount: netAmountReceived,
+      transactionReference:
+        typeof apd.transactionId === "string" ? apd.transactionId : null,
+      actorId: clientId,
+      actorRole: "client",
+      newState: { status: "COMPLETED", newClientBalance: updatedClient.balance },
+      ipAddress,
+      db: tx,
+    });
+
     const outboxKeys = await enqueueOutboxNotifications(tx, [
       {
         ownerRole: "client",
@@ -1250,6 +1312,22 @@ export const clientRejectWithdrawal = async (
       amount: withdrawal.amount,
       rejectionReason: reason,
     },
+    ipAddress,
+  });
+
+  await recordFinancialAudit({
+    entityType: "CLIENT_WITHDRAWAL",
+    entityId: withdrawal.id,
+    referenceCode: withdrawal.withdrawalId,
+    clientId,
+    eventType: "CLIENT_WITHDRAWAL_REJECTED",
+    financialStatus: "CONFIRMATION_DISPUTED",
+    requestedAmount: withdrawal.amount,
+    reason,
+    actorId: clientId,
+    actorRole: "client",
+    previousState: { status: withdrawal.status },
+    newState: { status: updated.status, rejectionReason: reason },
     ipAddress,
   });
 

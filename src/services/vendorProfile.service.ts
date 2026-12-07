@@ -23,6 +23,7 @@ import {
 } from "../utils/vendorSanitizer.js";
 import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
+import { recordVendorActivity } from "./financialAudit.service.js";
 import { sendNotificationToUser } from "./pushNotification.service.js";
 import { syncVendorToQueue } from "./fcfs.service.js";
 import {
@@ -259,6 +260,16 @@ export const updateVendorProfileDetails = async (
     await prisma.vendor.update({
       where: { id: vendorId },
       data: updateData,
+    });
+    await recordVendorActivity({
+      vendorId,
+      actorId: vendorId,
+      actorRole: "vendor",
+      eventType: "PROFILE_UPDATED",
+      summary: `Vendor updated profile fields: ${Object.keys(updateData).join(", ")}`,
+      entityType: "Vendor",
+      entityId: vendorId,
+      newValue: { updatedFields: Object.keys(updateData) },
     });
   } catch (err) {
     if (uploadedPublicId) {
@@ -871,6 +882,17 @@ export const uploadVendorDocument = async (
       targetId: document.id,
       metadata: { documentType, title },
     });
+    await recordVendorActivity({
+      vendorId,
+      actorId: vendorId,
+      actorRole: "vendor",
+      eventType: "DOCUMENT_UPLOADED",
+      summary: `Uploaded KYC document "${title}" (${documentType})`,
+      entityType: "VendorDocument",
+      entityId: document.id,
+      attachmentUrl: document.fileUrl,
+      newValue: { documentType, title, status: document.status },
+    });
 
     return document;
   } catch (err) {
@@ -934,11 +956,6 @@ export const getPendingVendorsAdmin = async (
             totalCommissionEarned: true,
             totalWithdrawn: true,
           },
-        },
-        bankAccounts: {
-          where: { isActive: true },
-          orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }],
-          take: 2,
         },
       },
     }),
@@ -1011,11 +1028,6 @@ export const getAllVendorsAdmin = async (
             totalCommissionEarned: true,
             totalWithdrawn: true,
           },
-        },
-        bankAccounts: {
-          where: { isActive: true },
-          orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }],
-          take: 2,
         },
       },
     }),
@@ -1093,6 +1105,17 @@ export const approveVendorAdmin = async (vendorId: string, adminId: string) => {
       targetId: vendorId,
       metadata: { email: updated.email },
     }),
+    recordVendorActivity({
+      vendorId,
+      actorId: adminId,
+      actorRole: "super_admin",
+      eventType: "VENDOR_KYC_APPROVED",
+      summary: `Vendor KYC approved by SuperAdmin`,
+      entityType: "Vendor",
+      entityId: vendorId,
+      previousValue: { verificationStatus: existing.verificationStatus },
+      newValue: { verificationStatus: "approved" },
+    }),
   ]);
 
   const sanitized = sanitizeVendorRecord(updated);
@@ -1152,6 +1175,17 @@ export const rejectVendorAdmin = async (
     targetId: vendorId,
     metadata: { rejectionReason: cleanReason },
   });
+  await recordVendorActivity({
+    vendorId,
+    actorId: adminId,
+    actorRole: "super_admin",
+    eventType: "VENDOR_KYC_REJECTED",
+    summary: `Vendor KYC rejected: ${cleanReason}`,
+    entityType: "Vendor",
+    entityId: vendorId,
+    previousValue: { verificationStatus: existing.verificationStatus },
+    newValue: { verificationStatus: "rejected", rejectionReason: cleanReason },
+  });
 
   const sanitized = sanitizeVendorRecord(updated);
   emitRealtimeEvent({
@@ -1209,6 +1243,18 @@ export const setVendorActiveStatusAdmin = async (
     targetType: "Vendor",
     targetId: vendorId,
     metadata: { isActive },
+  });
+  await recordVendorActivity({
+    vendorId,
+    actorId: adminId,
+    actorRole: "super_admin",
+    eventType: isActive ? "VENDOR_ACTIVATED" : "VENDOR_SUSPENDED",
+    summary: isActive
+      ? `Vendor account activated by Admin`
+      : `Vendor account suspended/deactivated by Admin`,
+    entityType: "Vendor",
+    entityId: vendorId,
+    newValue: { isActive },
   });
 
   const sanitized = sanitizeVendorRecord(updated);
@@ -1347,6 +1393,18 @@ export const reviewVendorDocumentAdmin = async (
     targetType: "VendorDocument",
     targetId: documentId,
     metadata: { vendorId, status: rawStatus },
+  });
+  await recordVendorActivity({
+    vendorId,
+    actorId: adminId,
+    actorRole: "super_admin",
+    eventType: "DOCUMENT_REVIEWED",
+    summary: `Document "${updated.title}" marked ${rawStatus.toUpperCase()}${updated.notes ? ` (${updated.notes})` : ""}`,
+    entityType: "VendorDocument",
+    entityId: documentId,
+    attachmentUrl: updated.fileUrl,
+    previousValue: { status: doc.status },
+    newValue: { status: rawStatus, notes: updated.notes },
   });
 
   emitRealtimeEvent({

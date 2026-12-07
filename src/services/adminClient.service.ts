@@ -22,30 +22,32 @@ const PENDING_TX_STATUSES = new Set([
 const REJECTED_TX_STATUSES = new Set(["REJECTED", "FAILED", "CANCELLED"]);
 
 export const getAdminClientStats = async () => {
-  const [
-    totalClients,
-    activeClients,
-    inactiveClients,
-    blockedClients,
-    verifiedClients,
-    unverifiedClients,
-  ] = await Promise.all([
-    prisma.clientAccount.count(),
-    prisma.clientAccount.count({
-      where: { status: "active", isActive: true, isBlocked: false },
-    }),
-    prisma.clientAccount.count({
-      where: {
-        isBlocked: false,
-        OR: [{ status: "inactive" }, { isActive: false }],
-      },
-    }),
-    prisma.clientAccount.count({
-      where: { OR: [{ status: "blocked" }, { isBlocked: true }] },
-    }),
-    prisma.clientAccount.count({ where: { isVerified: true } }),
-    prisma.clientAccount.count({ where: { isVerified: false } }),
-  ]);
+  const grouped = await prisma.clientAccount.groupBy({
+    by: ["status", "isActive", "isBlocked", "isVerified"],
+    _count: { _all: true },
+  });
+
+  let totalClients = 0;
+  let activeClients = 0;
+  let inactiveClients = 0;
+  let blockedClients = 0;
+  let verifiedClients = 0;
+  let unverifiedClients = 0;
+
+  for (const row of grouped) {
+    const cnt = row._count._all;
+    totalClients += cnt;
+    if (row.isVerified) verifiedClients += cnt;
+    else unverifiedClients += cnt;
+
+    if (row.status === "blocked" || row.isBlocked) {
+      blockedClients += cnt;
+    } else if (row.status === "active" && row.isActive && !row.isBlocked) {
+      activeClients += cnt;
+    } else if (row.status === "inactive" || !row.isActive) {
+      inactiveClients += cnt;
+    }
+  }
 
   return {
     totalClients,
@@ -157,7 +159,7 @@ export const getAdminClientById = async (clientId: string) => {
     throw new AppError("Invalid client ID format", 400);
   }
 
-  const [client, allTx] = await Promise.all([
+  const [client, txGrouped, allTx] = await Promise.all([
     prisma.clientAccount.findUnique({
       where: { id: clientId },
       include: {
@@ -165,9 +167,22 @@ export const getAdminClientById = async (clientId: string) => {
         wallets: { orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }] },
       },
     }),
+    prisma.clientTransaction.groupBy({
+      by: ["status"],
+      where: { clientId },
+      _count: { _all: true },
+      _sum: {
+        requestedAmount: true,
+        allocatedAmount: true,
+        submittedAmount: true,
+        approvedAmount: true,
+        commissionAmount: true,
+      },
+    }),
     prisma.clientTransaction.findMany({
       where: { clientId },
       orderBy: { createdAt: "desc" },
+      take: 25,
       include: {
         vendor: {
           select: {
@@ -197,27 +212,30 @@ export const getAdminClientById = async (clientId: string) => {
   let totalRejectedCount = 0;
   let totalRequestedAmount = 0;
   let totalCommissionGenerated = 0;
+  let totalTransactionsCount = 0;
 
-  for (const tx of allTx) {
-    const reqAmt = Number(tx.requestedAmount || tx.allocatedAmount || 0);
+  for (const grp of txGrouped) {
+    const cnt = grp._count._all;
+    totalTransactionsCount += cnt;
+    const reqAmt = Number(grp._sum.requestedAmount || grp._sum.allocatedAmount || 0);
     const appAmt = Number(
-      tx.approvedAmount || tx.submittedAmount || tx.allocatedAmount || reqAmt
+      grp._sum.approvedAmount || grp._sum.submittedAmount || grp._sum.allocatedAmount || reqAmt
     );
-    const subAmt = Number(tx.submittedAmount || tx.allocatedAmount || reqAmt);
-    const commAmt = Number(tx.commissionAmount || 0);
+    const subAmt = Number(grp._sum.submittedAmount || grp._sum.allocatedAmount || reqAmt);
+    const commAmt = Number(grp._sum.commissionAmount || 0);
 
     totalRequestedAmount += reqAmt;
     totalCommissionGenerated += commAmt;
 
-    if (APPROVED_TX_STATUSES.has(tx.status)) {
+    if (APPROVED_TX_STATUSES.has(grp.status)) {
       totalApprovedAmount += appAmt;
-      totalApprovedCount += 1;
-    } else if (PENDING_TX_STATUSES.has(tx.status)) {
+      totalApprovedCount += cnt;
+    } else if (PENDING_TX_STATUSES.has(grp.status)) {
       totalPendingAmount += subAmt;
-      totalPendingCount += 1;
-    } else if (REJECTED_TX_STATUSES.has(tx.status)) {
+      totalPendingCount += cnt;
+    } else if (REJECTED_TX_STATUSES.has(grp.status)) {
       totalRejectedAmount += reqAmt;
-      totalRejectedCount += 1;
+      totalRejectedCount += cnt;
     }
   }
 
@@ -280,7 +298,7 @@ export const getAdminClientById = async (clientId: string) => {
       currentBalance,
       withdrawableBalance: currentBalance,
       totalRequestedAmount: Number(totalRequestedAmount.toFixed(2)),
-      totalTransactionsCount: allTx.length,
+      totalTransactionsCount,
       totalApprovedAmount: Number(totalApprovedAmount.toFixed(2)),
       totalApprovedCount,
       totalPendingAmount: Number(totalPendingAmount.toFixed(2)),
@@ -516,7 +534,7 @@ export const getAllClientTransactionsAdmin = async (
       : {}),
   };
 
-  const [transactions, total, matchingRows] = await Promise.all([
+  const [transactions, total, groupedRows] = await Promise.all([
     prisma.clientTransaction.findMany({
       where,
       orderBy: { [safeSortField]: sortOrder },
@@ -549,10 +567,11 @@ export const getAllClientTransactionsAdmin = async (
       },
     }),
     prisma.clientTransaction.count({ where }),
-    prisma.clientTransaction.findMany({
+    prisma.clientTransaction.groupBy({
+      by: ["status"],
       where,
-      select: {
-        status: true,
+      _count: { _all: true },
+      _sum: {
         requestedAmount: true,
         approvedAmount: true,
         commissionAmount: true,
@@ -567,13 +586,14 @@ export const getAllClientTransactionsAdmin = async (
   let pendingCount = 0;
   let rejectedCount = 0;
 
-  for (const row of matchingRows) {
-    totalRequestedVolume += Number(row.requestedAmount ?? 0);
-    totalApprovedVolume += Number(row.approvedAmount ?? 0);
-    totalCommissionDistributed += Number(row.commissionAmount ?? 0);
-    if (APPROVED_TX_STATUSES.has(row.status)) approvedCount += 1;
-    else if (PENDING_TX_STATUSES.has(row.status)) pendingCount += 1;
-    else if (REJECTED_TX_STATUSES.has(row.status)) rejectedCount += 1;
+  for (const row of groupedRows) {
+    const cnt = row._count._all;
+    totalRequestedVolume += Number(row._sum.requestedAmount ?? 0);
+    totalApprovedVolume += Number(row._sum.approvedAmount ?? 0);
+    totalCommissionDistributed += Number(row._sum.commissionAmount ?? 0);
+    if (APPROVED_TX_STATUSES.has(row.status)) approvedCount += cnt;
+    else if (PENDING_TX_STATUSES.has(row.status)) pendingCount += cnt;
+    else if (REJECTED_TX_STATUSES.has(row.status)) rejectedCount += cnt;
   }
 
   return {

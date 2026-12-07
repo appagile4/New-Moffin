@@ -83,12 +83,86 @@ export const extractCloudinaryPublicId = (
   }
 };
 
+export interface PrivateCloudinaryUploadResult extends CloudinaryUploadResult {
+  resource_type: "image" | "video" | "raw";
+  delivery_type: "authenticated";
+}
+
+export const uploadPrivateSupportAsset = (
+  fileBuffer: Buffer,
+  folder: string,
+  mimetype?: string | null,
+  extension?: string | null
+): Promise<PrivateCloudinaryUploadResult> => {
+  const mime = (mimetype || "").toLowerCase();
+  const ext = (extension || "").toLowerCase();
+  const isPdf = mime.includes("pdf") || ext === "pdf";
+  const isVideo = mime.startsWith("video/") || ext === "mp4";
+
+  const resourceType: "image" | "video" | "raw" = isPdf
+    ? "raw"
+    : isVideo
+      ? "video"
+      : "image";
+
+  return new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      resourceType === "image"
+        ? {
+            folder,
+            resource_type: "image",
+            type: "authenticated",
+            transformation: [{ quality: "auto" }],
+          }
+        : {
+            folder,
+            resource_type: resourceType,
+            type: "authenticated",
+          },
+      (error, result) => {
+        if (error || !result?.public_id || !result.secure_url) {
+          return reject(
+            error || new Error("Private Cloudinary upload returned empty result")
+          );
+        }
+        resolve({
+          secure_url: result.secure_url,
+          public_id: result.public_id,
+          resource_type: resourceType,
+          delivery_type: "authenticated",
+        });
+      }
+    );
+    stream.end(fileBuffer);
+  });
+};
+
+export const getSignedAuthenticatedCloudinaryUrl = (
+  publicId: string,
+  resourceType: "image" | "video" | "raw" = "image",
+  ttlSeconds = 180,
+  attachmentFilename?: string
+): string => {
+  const expiresAt = Math.floor(Date.now() / 1000) + Math.max(30, ttlSeconds);
+  return cloudinary.url(publicId, {
+    resource_type: resourceType,
+    type: "authenticated",
+    sign_url: true,
+    secure: true,
+    expires_at: expiresAt,
+    ...(attachmentFilename
+      ? { flags: `attachment:${attachmentFilename.replace(/[^a-zA-Z0-9._-]/g, "_")}` }
+      : {}),
+  });
+};
+
 export const destroyCloudinaryAsset = async (
-  publicId?: string | null
+  publicId?: string | null,
+  resourceType: "image" | "video" | "raw" = "image"
 ): Promise<void> => {
   if (!publicId) return;
   try {
-    await cloudinary.uploader.destroy(publicId, { resource_type: "image" });
+    await cloudinary.uploader.destroy(publicId, { resource_type: resourceType });
   } catch {
     // Best-effort cleanup for replaced/rolled-back uploaded assets.
   }

@@ -174,3 +174,70 @@ export const uploadAppBuildChunk: RequestHandler = createAppBuildSingleMiddlewar
   "chunk",
   "App build chunk exceeds the 10 MB per-chunk upload limit."
 );
+
+export const SUPPORT_ATTACHMENT_MAX_BYTES = 15 * 1024 * 1024;
+
+const ALLOWED_SUPPORT_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/pjpeg",
+  "image/png",
+  "image/webp",
+  "application/pdf",
+  "video/mp4",
+]);
+
+const ALLOWED_SUPPORT_EXTENSION_REGEX = /\.(jpe?g|png|webp|pdf|mp4)$/i;
+
+export const sanitizeUploadFilename = (rawName: string): string => {
+  const base = rawName.split(/[\\/]/).pop() || "attachment";
+  const cleaned = base.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/_{2,}/g, "_");
+  return cleaned.slice(0, 120) || "attachment";
+};
+
+const isSupportedSupportAttachment = (file: Express.Multer.File): boolean => {
+  const mime = (file.mimetype || "").split(";")[0].trim().toLowerCase();
+  const hasValidExt = ALLOWED_SUPPORT_EXTENSION_REGEX.test(file.originalname || "");
+  if (!hasValidExt) return false;
+  if (ALLOWED_SUPPORT_MIME_TYPES.has(mime)) return true;
+  if (mime === "application/octet-stream") return true;
+  return false;
+};
+
+const supportAttachmentsUploader = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: SUPPORT_ATTACHMENT_MAX_BYTES,
+    files: 5,
+  },
+  fileFilter: (_req, file, cb) => {
+    if (isSupportedSupportAttachment(file)) {
+      cb(null, true);
+      return;
+    }
+    cb(
+      new AppError(
+        "Unsupported attachment type or extension. Allowed: JPG, JPEG, PNG, WEBP, PDF, and MP4 (max 15 MB each).",
+        400
+      )
+    );
+  },
+});
+
+export const uploadSupportAttachments: RequestHandler = (req, res, next) => {
+  supportAttachmentsUploader.array("attachments", 5)(req, res, (err) => {
+    if (err instanceof multer.MulterError) {
+      if (err.code === "LIMIT_FILE_SIZE") {
+        return next(new AppError("Attachment exceeds the 15 MB per-file size limit.", 400));
+      }
+      if (err.code === "LIMIT_FILE_COUNT") {
+        return next(new AppError("Maximum 5 attachments can be uploaded at once.", 400));
+      }
+      return next(new AppError(err.message, 400));
+    }
+    if (err) {
+      return next(err);
+    }
+    next();
+  });
+};

@@ -6,6 +6,7 @@ import { runTransaction } from "../utils/dbTransaction.js";
 import { parsePaginationParams } from "../utils/vendorSanitizer.js";
 import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
+import { recordFinancialAudit, recordVendorActivity } from "./financialAudit.service.js";
 import {
   enqueueOutboxNotifications,
   flushNotificationOutboxByKeys,
@@ -293,6 +294,37 @@ export const createClientPaymentRequest = async (payload: {
             paymentMethod,
             priorityPosition: entry.priorityPosition,
           },
+          ipAddress: payload.ipAddress || null,
+          db: tx,
+        });
+
+        await recordVendorActivity({
+          vendorId: vendor.id,
+          actorId: "system",
+          actorRole: "system",
+          eventType: "FCFS_ORDER_ALLOCATED",
+          summary: `Allocated customer order ${clientTx.transactionId} for ₹${numAmount.toLocaleString("en-IN")} (${paymentMethod})`,
+          entityType: "CLIENT_TRANSACTION",
+          entityId: clientTx.id,
+          newValue: { status: clientTx.status, requestedAmount: numAmount, paymentMethod },
+          ipAddress: payload.ipAddress || null,
+          db: tx,
+        });
+
+        await recordFinancialAudit({
+          entityType: "CLIENT_TRANSACTION",
+          entityId: clientTx.id,
+          referenceCode: clientTx.transactionId,
+          vendorId: vendor.id,
+          clientId: payload.clientId,
+          orderId: clientTx.transactionId,
+          eventType: "CLIENT_PAYMENT_REQUEST_ALLOCATED",
+          financialStatus: "REQUESTED",
+          requestedAmount: numAmount,
+          paymentMethod,
+          actorId: "system",
+          actorRole: "system",
+          newState: { status: clientTx.status, vendorId: vendor.id },
           ipAddress: payload.ipAddress || null,
           db: tx,
         });

@@ -15,6 +15,7 @@ import { parsePaginationParams } from "../utils/vendorSanitizer.js";
 import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
 import { moveVendorToEndOfQueue } from "./fcfs.service.js";
+import { recordFinancialAudit, recordVendorActivity } from "./financialAudit.service.js";
 import {
   enqueueOutboxNotifications,
   flushNotificationOutboxByKeys,
@@ -399,6 +400,32 @@ export const createTopUpRequest = async (
     },
   });
 
+  await Promise.all([
+    recordVendorActivity({
+      vendorId,
+      actorId: vendorId,
+      actorRole: "vendor",
+      eventType: "TOPUP_REQUESTED",
+      summary: `Top-up request ${created.topUpId} submitted for ₹${requestedAmount.toLocaleString("en-IN")}`,
+      entityType: "TOP_UP",
+      entityId: created.id,
+      newValue: { status: created.status, requestedAmount, preferredPaymentMethod },
+    }),
+    recordFinancialAudit({
+      entityType: "TOP_UP",
+      entityId: created.id,
+      referenceCode: created.topUpId,
+      vendorId,
+      eventType: "TOPUP_REQUEST_CREATED",
+      financialStatus: "REQUESTED",
+      requestedAmount,
+      paymentMethod: preferredPaymentMethod,
+      actorId: vendorId,
+      actorRole: "vendor",
+      newState: { status: created.status, requestedAmount },
+    }),
+  ]);
+
   emitRealtimeEvent({
     event: "topup:updated",
     vendorId,
@@ -553,8 +580,6 @@ export const getAllTopUpsAdmin = async (
             countryName: true,
             countryIso: true,
             countryCode: true,
-            bankAccounts: { where: { isActive: true } },
-            wallets: { where: { isActive: true } },
           },
         },
         confirmations: {
@@ -750,6 +775,34 @@ export const adminRespondTopUp = async (
       ),
     },
   });
+
+  await Promise.all([
+    recordVendorActivity({
+      vendorId: updated.vendorId,
+      actorId: adminId,
+      actorRole: "super_admin",
+      eventType: "TOPUP_ADMIN_RESPONDED",
+      summary: `Admin responded to top-up ${updated.topUpId} (approved ₹${approvedAmount.toLocaleString("en-IN")})`,
+      entityType: "TOP_UP",
+      entityId: updated.id,
+      newValue: { status: updated.status, approvedAmount, selectedDestinations: destIds },
+    }),
+    recordFinancialAudit({
+      entityType: "TOP_UP",
+      entityId: updated.id,
+      referenceCode: updated.topUpId,
+      vendorId: updated.vendorId,
+      eventType: "TOPUP_ADMIN_RESPONDED",
+      financialStatus: "APPROVED",
+      requestedAmount: updated.requestedAmount,
+      approvedAmount,
+      reason: adminMessage,
+      actorId: adminId,
+      actorRole: "super_admin",
+      previousState: { status: topUp.status },
+      newState: { status: updated.status, approvedAmount },
+    }),
+  ]);
 
   emitRealtimeEvent({
     event: "topup:updated",
@@ -1025,6 +1078,37 @@ export const submitPaymentConfirmation = async (
       db: tx,
     });
 
+    await recordVendorActivity({
+      vendorId,
+      actorId: vendorId,
+      actorRole: "vendor",
+      eventType: "TOPUP_PROOF_SUBMITTED",
+      summary: `Submitted top-up proof ${confirmation.confirmationId} (₹${amountPaid.toLocaleString("en-IN")}, UTR: ${transactionId})`,
+      entityType: "PAYMENT_CONFIRMATION",
+      entityId: confirmation.id,
+      attachmentUrl: confirmation.paymentProof,
+      newValue: { amountPaid, transactionId, status: confirmation.status },
+      db: tx,
+    });
+
+    await recordFinancialAudit({
+      entityType: "TOP_UP",
+      entityId: topUp.id,
+      referenceCode: topUp.topUpId,
+      vendorId,
+      eventType: "PAYMENT_CONFIRMATION_SUBMITTED",
+      financialStatus: "PROOF_SUBMITTED",
+      requestedAmount: topUp.requestedAmount,
+      executedAmount: amountPaid,
+      paymentMethod: confirmation.paymentMethod,
+      transactionReference: transactionId,
+      proofUrl: confirmation.paymentProof,
+      actorId: vendorId,
+      actorRole: "vendor",
+      newState: { confirmationId: confirmation.confirmationId, topUpStatus: nextTopUpStatus },
+      db: tx,
+    });
+
     return {
       confirmation,
       topUpRequestId: topUp.id,
@@ -1182,8 +1266,6 @@ export const getAllConfirmationsAdmin = async (
             countryName: true,
             countryIso: true,
             countryCode: true,
-            bankAccounts: { where: { isActive: true } },
-            wallets: { where: { isActive: true } },
           },
         },
         topUpRequest: true,
@@ -1343,6 +1425,43 @@ export const adminApprovePayment = async (
       db: tx,
     });
 
+    await recordVendorActivity({
+      vendorId: confirmation.vendorId,
+      actorId: adminId,
+      actorRole: "super_admin",
+      eventType: "TOPUP_APPROVED_CREDITED",
+      summary: `Top-up payment ${updatedConfirmation.confirmationId} approved & wallet credited ₹${confirmation.amountPaid.toLocaleString("en-IN")}`,
+      entityType: "PAYMENT_CONFIRMATION",
+      entityId: confirmation.id,
+      attachmentUrl: confirmation.paymentProof,
+      newValue: { status: updatedConfirmation.status, walletBalance: wallet.balance },
+      db: tx,
+    });
+
+    await recordFinancialAudit({
+      entityType: "TOP_UP",
+      entityId: topUp.id,
+      referenceCode: topUp.topUpId,
+      vendorId: confirmation.vendorId,
+      eventType: "PAYMENT_APPROVED_AND_CREDITED",
+      financialStatus:
+        nextTopUpStatus === "COMPLETED" ? "RECONCILIATION_COMPLETE" : "PAYMENT_PROCESSING",
+      requestedAmount: topUp.requestedAmount,
+      approvedAmount: confirmation.amountPaid,
+      executedAmount: confirmation.amountPaid,
+      paymentMethod: confirmation.paymentMethod,
+      transactionReference: confirmation.transactionId,
+      proofUrl: confirmation.paymentProof,
+      actorId: adminId,
+      actorRole: "super_admin",
+      newState: {
+        confirmationId: updatedConfirmation.confirmationId,
+        topUpStatus: nextTopUpStatus,
+        walletBalance: wallet.balance,
+      },
+      db: tx,
+    });
+
     return {
       status: updatedConfirmation.status,
       creditedAmount: confirmation.amountPaid,
@@ -1477,6 +1596,37 @@ export const adminRejectPayment = async (
         confirmationId: updated.confirmationId,
         rejectionReason: reason,
       },
+      db: tx,
+    });
+
+    await recordVendorActivity({
+      vendorId: confirmation.vendorId,
+      actorId: adminId,
+      actorRole: "super_admin",
+      eventType: "TOPUP_PAYMENT_REJECTED",
+      summary: `Top-up proof ${updated.confirmationId} rejected: ${reason}`,
+      entityType: "PAYMENT_CONFIRMATION",
+      entityId: confirmation.id,
+      attachmentUrl: confirmation.paymentProof,
+      newValue: { status: updated.status, rejectionReason: reason },
+      db: tx,
+    });
+
+    await recordFinancialAudit({
+      entityType: "TOP_UP",
+      entityId: topUp.id,
+      referenceCode: topUp.topUpId,
+      vendorId: confirmation.vendorId,
+      eventType: "PAYMENT_REJECTED",
+      financialStatus: "REJECTED",
+      requestedAmount: topUp.requestedAmount,
+      executedAmount: confirmation.amountPaid,
+      transactionReference: confirmation.transactionId,
+      proofUrl: confirmation.paymentProof,
+      reason,
+      actorId: adminId,
+      actorRole: "super_admin",
+      newState: { confirmationId: updated.confirmationId, topUpStatus: nextTopUpStatus, reason },
       db: tx,
     });
 

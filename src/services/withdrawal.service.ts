@@ -11,6 +11,7 @@ import { runTransaction } from "../utils/dbTransaction.js";
 import { parsePaginationParams } from "../utils/vendorSanitizer.js";
 import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
+import { recordFinancialAudit, recordVendorActivity } from "./financialAudit.service.js";
 import {
   enqueueOutboxNotifications,
   flushNotificationOutboxByKeys,
@@ -352,6 +353,34 @@ export const createWithdrawalRequest = async ({
     },
     ipAddress,
   });
+
+  await Promise.all([
+    recordVendorActivity({
+      vendorId,
+      actorId: vendorId,
+      actorRole: "vendor",
+      eventType: "WITHDRAWAL_REQUESTED",
+      summary: `Commission withdrawal ${withdrawal.withdrawalId} requested for ₹${numAmount.toLocaleString("en-IN")}`,
+      entityType: "VENDOR_WITHDRAWAL",
+      entityId: withdrawal.id,
+      newValue: { status: withdrawal.status, amount: numAmount, destinationType: destType },
+      ipAddress,
+    }),
+    recordFinancialAudit({
+      entityType: "VENDOR_WITHDRAWAL",
+      entityId: withdrawal.id,
+      referenceCode: withdrawal.withdrawalId,
+      vendorId,
+      eventType: "VENDOR_WITHDRAWAL_REQUESTED",
+      financialStatus: "REQUESTED",
+      requestedAmount: numAmount,
+      paymentMethod: destType,
+      actorId: vendorId,
+      actorRole: "vendor",
+      newState: { status: withdrawal.status, amount: numAmount },
+      ipAddress,
+    }),
+  ]);
 
   emitRealtimeEvent({
     event: "withdrawal:updated",
@@ -814,6 +843,35 @@ export const adminRejectWithdrawal = async ({
     ipAddress,
   });
 
+  await Promise.all([
+    recordVendorActivity({
+      vendorId: updated.vendorId,
+      actorId: adminId,
+      actorRole: "super_admin",
+      eventType: "WITHDRAWAL_ADMIN_REJECTED",
+      summary: `Withdrawal ${updated.withdrawalId} rejected by Admin: ${reason}`,
+      entityType: "VENDOR_WITHDRAWAL",
+      entityId: updated.id,
+      newValue: { status: updated.status, rejectionReason: reason },
+      ipAddress,
+    }),
+    recordFinancialAudit({
+      entityType: "VENDOR_WITHDRAWAL",
+      entityId: updated.id,
+      referenceCode: updated.withdrawalId,
+      vendorId: updated.vendorId,
+      eventType: "ADMIN_WITHDRAWAL_REJECTED",
+      financialStatus: "REJECTED",
+      requestedAmount: updated.amount,
+      reason,
+      actorId: adminId,
+      actorRole: "super_admin",
+      previousState: { status: existing.status },
+      newState: { status: updated.status, reason },
+      ipAddress,
+    }),
+  ]);
+
   emitRealtimeEvent({
     event: "withdrawal:updated",
     vendorId: updated.vendorId,
@@ -936,6 +994,42 @@ export const adminSendWithdrawalPayment = async ({
         amount: upd.amount,
         transactionId: cleanTxId,
       },
+      ipAddress,
+      db: trx,
+    });
+
+    await recordVendorActivity({
+      vendorId: upd.vendorId,
+      actorId: adminId,
+      actorRole: "super_admin",
+      eventType: "WITHDRAWAL_PAYMENT_SENT",
+      summary: `Withdrawal ${upd.withdrawalId} payout sent (₹${upd.amount.toLocaleString("en-IN")}, UTR: ${cleanTxId})`,
+      entityType: "VENDOR_WITHDRAWAL",
+      entityId: upd.id,
+      attachmentUrl: paymentProof ?? null,
+      newValue: { status: upd.status, transactionId: cleanTxId, paidAmount: existing.amount },
+      ipAddress,
+      db: trx,
+    });
+
+    await recordFinancialAudit({
+      entityType: "VENDOR_WITHDRAWAL",
+      entityId: upd.id,
+      referenceCode: upd.withdrawalId,
+      vendorId: upd.vendorId,
+      eventType: "ADMIN_WITHDRAWAL_PAYMENT_SENT",
+      financialStatus: "AWAITING_VENDOR_CONFIRMATION",
+      requestedAmount: upd.amount,
+      approvedAmount: upd.amount,
+      executedAmount: existing.amount,
+      paymentMethod: upd.destinationType,
+      transactionReference: cleanTxId,
+      proofUrl: paymentProof ?? (previousAdminDetails.paymentProof as string | null) ?? null,
+      reason: adminNotes ? String(adminNotes).trim() : null,
+      actorId: adminId,
+      actorRole: "super_admin",
+      previousState: { status: existing.status },
+      newState: { status: upd.status, transactionId: cleanTxId },
       ipAddress,
       db: trx,
     });
@@ -1136,6 +1230,42 @@ export const vendorApproveWithdrawal = async (
       db: trx,
     });
 
+    await recordVendorActivity({
+      vendorId,
+      actorId: vendorId,
+      actorRole: "vendor",
+      eventType: "WITHDRAWAL_CONFIRMED_SETTLED",
+      summary: `Confirmed receipt & settled withdrawal ${withdrawal.withdrawalId} (₹${amount.toLocaleString("en-IN")})`,
+      entityType: "VENDOR_WITHDRAWAL",
+      entityId: withdrawal.id,
+      newValue: {
+        status: "COMPLETED",
+        commissionBalanceAfter: updatedWallet.commissionBalance,
+      },
+      ipAddress,
+      db: trx,
+    });
+
+    await recordFinancialAudit({
+      entityType: "VENDOR_WITHDRAWAL",
+      entityId: withdrawal.id,
+      referenceCode: withdrawal.withdrawalId,
+      vendorId,
+      eventType: "VENDOR_CONFIRMED_WITHDRAWAL_RECEIPT",
+      financialStatus: "RECONCILIATION_COMPLETE",
+      requestedAmount: amount,
+      executedAmount: amount,
+      transactionReference:
+        typeof adminDetails.transactionId === "string"
+          ? adminDetails.transactionId
+          : null,
+      actorId: vendorId,
+      actorRole: "vendor",
+      newState: { status: "COMPLETED", settledAt: settledAt.toISOString() },
+      ipAddress,
+      db: trx,
+    });
+
     const outboxKeys = await enqueueOutboxNotifications(trx, [
       {
         ownerRole: "vendor",
@@ -1288,6 +1418,35 @@ export const vendorRejectWithdrawal = async (
     },
     ipAddress,
   });
+
+  await Promise.all([
+    recordVendorActivity({
+      vendorId,
+      actorId: vendorId,
+      actorRole: "vendor",
+      eventType: "WITHDRAWAL_RECEIPT_DISPUTED",
+      summary: `Vendor disputed/rejected withdrawal ${updated.withdrawalId}: ${reason}`,
+      entityType: "VENDOR_WITHDRAWAL",
+      entityId: updated.id,
+      newValue: { status: updated.status, rejectionReason: reason },
+      ipAddress,
+    }),
+    recordFinancialAudit({
+      entityType: "VENDOR_WITHDRAWAL",
+      entityId: updated.id,
+      referenceCode: updated.withdrawalId,
+      vendorId,
+      eventType: "VENDOR_WITHDRAWAL_DISPUTED",
+      financialStatus: "CONFIRMATION_DISPUTED",
+      requestedAmount: updated.amount,
+      reason,
+      actorId: vendorId,
+      actorRole: "vendor",
+      previousState: { status: existing.status },
+      newState: { status: updated.status, rejectionReason: reason },
+      ipAddress,
+    }),
+  ]);
 
   emitRealtimeEvent({
     event: "withdrawal:updated",

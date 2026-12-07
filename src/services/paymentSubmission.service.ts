@@ -9,6 +9,7 @@ import { runTransaction } from "../utils/dbTransaction.js";
 import { parsePaginationParams } from "../utils/vendorSanitizer.js";
 import { emitRealtimeEvent } from "../realtime/socketServer.js";
 import { logAction } from "./audit.service.js";
+import { recordFinancialAudit, recordVendorActivity } from "./financialAudit.service.js";
 import {
   enqueueOutboxNotifications,
   flushNotificationOutboxByKeys,
@@ -250,6 +251,39 @@ export const submitClientPayment = async ({
       paymentMethod: normalizedMethod,
       vendorId: updated.vendorId,
     },
+    ipAddress,
+  });
+
+  if (updated.vendorId) {
+    await recordVendorActivity({
+      vendorId: updated.vendorId,
+      actorId: clientId,
+      actorRole: "client",
+      eventType: "CLIENT_PAYMENT_SUBMITTED",
+      summary: `Customer submitted payment proof for ${updated.transactionId} (₹${numAmount.toLocaleString("en-IN")}, UTR: ${updated.externalTransactionId})`,
+      entityType: "CLIENT_TRANSACTION",
+      entityId: updated.id,
+      newValue: { status: updated.status, submittedAmount: numAmount },
+      ipAddress,
+    });
+  }
+
+  await recordFinancialAudit({
+    entityType: "CLIENT_TRANSACTION",
+    entityId: updated.id,
+    referenceCode: updated.transactionId,
+    vendorId: updated.vendorId,
+    clientId,
+    orderId: updated.transactionId,
+    eventType: "CLIENT_PAYMENT_DETAILS_SUBMITTED",
+    financialStatus: "PROOF_SUBMITTED",
+    requestedAmount: updated.requestedAmount,
+    executedAmount: numAmount,
+    paymentMethod: normalizedMethod,
+    transactionReference: updated.externalTransactionId,
+    actorId: clientId,
+    actorRole: "client",
+    newState: { status: updated.status, submittedAmount: numAmount },
     ipAddress,
   });
 
@@ -553,6 +587,48 @@ export const vendorApprovePayment = async (
       db: trx,
     });
 
+    await recordVendorActivity({
+      vendorId,
+      actorId: vendorId,
+      actorRole: "vendor",
+      eventType: "ORDER_PAYMENT_APPROVED",
+      summary: `Approved customer payment ${tx.transactionId} (₹${approvedAmount.toLocaleString("en-IN")}, earned ₹${commissionAmount.toLocaleString("en-IN")} commission)`,
+      entityType: "CLIENT_TRANSACTION",
+      entityId: tx.id,
+      newValue: {
+        status: "APPROVED",
+        approvedAmount,
+        commissionAmount,
+        vendorCommissionAfter: updatedWallet.commissionBalance,
+      },
+      ipAddress,
+      db: trx,
+    });
+
+    await recordFinancialAudit({
+      entityType: "CLIENT_TRANSACTION",
+      entityId: tx.id,
+      referenceCode: tx.transactionId,
+      vendorId,
+      clientId: client.id,
+      orderId: tx.transactionId,
+      eventType: "VENDOR_PAYMENT_APPROVED_AND_SETTLED",
+      financialStatus: "RECONCILIATION_COMPLETE",
+      requestedAmount: tx.requestedAmount,
+      approvedAmount,
+      executedAmount: approvedAmount,
+      transactionReference: tx.externalTransactionId,
+      actorId: vendorId,
+      actorRole: "vendor",
+      newState: {
+        status: "APPROVED",
+        commissionAmount,
+        clientBalanceAfter: updatedClient.balance,
+      },
+      ipAddress,
+      db: trx,
+    });
+
     const outboxKeys = await enqueueOutboxNotifications(trx, [
       {
         ownerRole: "vendor",
@@ -742,6 +818,39 @@ export const vendorRejectPayment = async (
         rejectedAmount: refundAmount,
         reason,
       },
+      ipAddress,
+      db: trx,
+    });
+
+    await recordVendorActivity({
+      vendorId,
+      actorId: vendorId,
+      actorRole: "vendor",
+      eventType: "ORDER_PAYMENT_REJECTED",
+      summary: `Rejected customer payment ${tx.transactionId}: ${reason}`,
+      entityType: "CLIENT_TRANSACTION",
+      entityId: tx.id,
+      newValue: { status: "REJECTED", refundAmount, reason },
+      ipAddress,
+      db: trx,
+    });
+
+    await recordFinancialAudit({
+      entityType: "CLIENT_TRANSACTION",
+      entityId: tx.id,
+      referenceCode: tx.transactionId,
+      vendorId,
+      clientId: tx.clientId,
+      orderId: tx.transactionId,
+      eventType: "VENDOR_PAYMENT_REJECTED",
+      financialStatus: "REJECTED",
+      requestedAmount: tx.requestedAmount,
+      executedAmount: refundAmount,
+      transactionReference: tx.externalTransactionId,
+      reason,
+      actorId: vendorId,
+      actorRole: "vendor",
+      newState: { status: "REJECTED", refundAmount },
       ipAddress,
       db: trx,
     });

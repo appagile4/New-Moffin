@@ -110,3 +110,38 @@ export const sendVendorOtpEmail = async (
     html,
   });
 };
+
+export const sendSupportMfaOtpEmail = async (params: {
+  toEmail: string;
+  staffName: string;
+  otp: string;
+  expiresInMinutes: number;
+}): Promise<void> => {
+  if (testOtpEmailSender) {
+    await testOtpEmailSender({
+      toEmail: params.toEmail,
+      firstName: params.staffName,
+      otp: params.otp,
+      expiresInMinutes: params.expiresInMinutes,
+      purpose: "login",
+    });
+    return;
+  }
+
+  const subject = `${params.otp} is your Moffin Support Desk verification code`;
+  const text = `Hi ${params.staffName || "Support Specialist"},\n\nYour Moffin Support Portal MFA OTP is: ${params.otp}\nThis code expires in ${params.expiresInMinutes} minutes.\n\nIf you did not try to sign in, alert your SuperAdmin immediately.`;
+  const html = buildOtpEmailHtml({
+    firstName: params.staffName,
+    otp: params.otp,
+    expiresInMinutes: params.expiresInMinutes,
+    purpose: "login",
+  });
+
+  await smtpTransporter.sendMail({
+    from: env.smtpFrom,
+    to: params.toEmail,
+    subject,
+    text,
+    html,
+  });
+};
