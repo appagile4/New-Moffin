@@ -162,6 +162,8 @@ export const getDestinationsForVendor = async (
     countryCode?: unknown;
     includeAllCountries?: unknown;
     search?: unknown;
+    page?: unknown;
+    limit?: unknown;
   } = {}
 ) => {
   const resolvedCountry =
@@ -214,9 +216,47 @@ export const getDestinationsForVendor = async (
     where.AND = andClauses;
   }
 
+  const shouldPaginate =
+    includeAll || query.page !== undefined || query.limit !== undefined;
+
+  if (shouldPaginate) {
+    const { page, limit, skip } = parsePaginationParams(
+      query.page,
+      query.limit,
+      15,
+      100
+    );
+
+    const [rows, total] = await Promise.all([
+      prisma.paymentDestination.findMany({
+        where,
+        orderBy: [{ createdAt: "desc" }, { name: "asc" }, { id: "asc" }],
+        skip,
+        take: limit,
+      }),
+      prisma.paymentDestination.count({ where }),
+    ]);
+
+    const destinations = rows.map(formatDestination);
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    return {
+      vendorCountry: resolvedCountry,
+      destinations,
+      banks: destinations.filter((d) => d.type === "bank"),
+      wallets: destinations.filter((d) => d.type === "wallet"),
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages,
+        hasMore: page < totalPages,
+      },
+    };
+  }
+
   const rows = await prisma.paymentDestination.findMany({
     where,
-    orderBy: [{ createdAt: "desc" }],
+    orderBy: [{ createdAt: "desc" }, { name: "asc" }, { id: "asc" }],
   });
 
   const destinations = rows.map(formatDestination);
@@ -225,6 +265,13 @@ export const getDestinationsForVendor = async (
     destinations,
     banks: destinations.filter((d) => d.type === "bank"),
     wallets: destinations.filter((d) => d.type === "wallet"),
+    pagination: {
+      total: destinations.length,
+      page: 1,
+      limit: Math.max(15, destinations.length),
+      totalPages: 1,
+      hasMore: false,
+    },
   };
 };
 
