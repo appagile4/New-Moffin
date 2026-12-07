@@ -24,7 +24,7 @@ export const AuthBrandHeader: React.FC<AuthBrandHeaderProps> = ({
             source={LOGO_SOURCE}
             style={styles.logo}
             contentFit="contain"
-            accessibilityLabel="Moffin logo"
+            accessibilityLabel="Mofinn logo"
           />
         </View>
         {topRight ? <View style={styles.topRight}>{topRight}</View> : null}

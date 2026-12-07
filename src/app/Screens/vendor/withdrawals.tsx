@@ -27,6 +27,7 @@ import {
   fetchWithdrawalsBundleThunk,
   rejectWithdrawalThunk,
 } from "@/store/slices/vendorPortalSlice";
+import { formatAmountForCurrency } from "@/store/slices/vendorWalletSlice";
 import { getBottomSafePadding } from "@/utils/layout";
 import { confirmPlatformAction, showPlatformAlert } from "@/utils/platformAlert";
 import { formatDateTimeLabel } from "@/utils/walletMetrics";
@@ -44,6 +45,7 @@ export default function VendorWithdrawalsScreen() {
   const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.vendorAuth.token);
   const vendorProfile = useAppSelector((state) => state.vendorAuth.vendor);
+  const currency = useAppSelector((state) => state.vendorWallet.currency);
   const {
     withdrawals,
     withdrawalEligibility,
@@ -146,17 +148,23 @@ export default function VendorWithdrawalsScreen() {
       hasVerifiedBank &&
       availableWithdrawable >= minWithdrawalAmount);
 
+  const minWithdrawalLabel = formatAmountForCurrency(
+    minWithdrawalAmount,
+    currency,
+    { maximumFractionDigits: 0 }
+  );
+
   const eligibilityMessage = !isAccountActive
     ? "Your vendor account must be active and authorized to request withdrawals."
     : !isWithdrawalUnlocked
       ? silverVCount === 1
         ? "Complete one more Silver V Tier achievement to unlock withdrawals."
-        : "Achieve Silver V Tier at least 2 times in your lifetime to unlock withdrawals (minimum ₹25,000)."
+        : `Achieve Silver V Tier at least 2 times in your lifetime to unlock withdrawals (minimum ${minWithdrawalLabel}).`
       : availableWithdrawable < minWithdrawalAmount
-        ? "Your withdrawal eligibility is unlocked. Minimum withdrawal amount is ₹25,000, subject to available wallet balance."
+        ? `Your withdrawal eligibility is unlocked. Minimum withdrawal amount is ${minWithdrawalLabel}, subject to available wallet balance.`
         : !hasVerifiedBank
           ? "Your withdrawal eligibility is unlocked. Verify your KYC and add valid bank account details before submitting a request."
-          : "Your withdrawal eligibility is unlocked. Minimum withdrawal amount is ₹25,000, subject to available wallet balance.";
+          : `Your withdrawal eligibility is unlocked. Minimum withdrawal amount is ${minWithdrawalLabel}, subject to available wallet balance.`;
 
   const openModal = () => {
     if (!isWithdrawalUnlocked) {
@@ -178,7 +186,7 @@ export default function VendorWithdrawalsScreen() {
     if (availableWithdrawable < minWithdrawalAmount) {
       showPlatformAlert(
         "Minimum Balance Required",
-        "Your withdrawal eligibility is unlocked. Minimum withdrawal amount is ₹25,000, subject to available wallet balance."
+        `Your withdrawal eligibility is unlocked. Minimum withdrawal amount is ${minWithdrawalLabel}, subject to available wallet balance.`
       );
       return;
     }
@@ -208,12 +216,14 @@ export default function VendorWithdrawalsScreen() {
 
     const amount = Number.parseFloat(amountInput.replace(/,/g, "").trim());
     if (!Number.isFinite(amount) || amount < minWithdrawalAmount) {
-      setFormError("Minimum withdrawal amount is ₹25,000.");
+      setFormError(
+        `Minimum withdrawal amount is ₹${minWithdrawalAmount.toLocaleString("en-IN")} (${minWithdrawalLabel}).`
+      );
       return;
     }
     if (amount > availableWithdrawable) {
       setFormError(
-        `Insufficient available wallet balance. Available: ₹${availableWithdrawable.toLocaleString("en-IN")}`
+        `Insufficient available wallet balance. Available: ${formatAmountForCurrency(availableWithdrawable, currency)} (₹${availableWithdrawable.toLocaleString("en-IN")})`
       );
       return;
     }
@@ -334,7 +344,7 @@ export default function VendorWithdrawalsScreen() {
       >
         <VendorSubScreenHeader
           title="Commission Withdrawals"
-          subtitle="Min payout ₹25,000 • 2 lifetime Silver V tiers required"
+          subtitle={`Min payout ${minWithdrawalLabel} • 2 lifetime Silver V tiers required`}
           rightSlot={
             <Pressable
               style={[
@@ -359,14 +369,14 @@ export default function VendorWithdrawalsScreen() {
           <View style={styles.summaryItem}>
             <Text style={styles.summaryLabel}>Available Balance</Text>
             <Text style={styles.summaryVal}>
-              ₹ {availableWithdrawable.toLocaleString("en-IN")}
+              {formatAmountForCurrency(availableWithdrawable, currency)}
             </Text>
           </View>
           <View style={styles.summaryDivider} />
           <View style={styles.summaryItem}>
             <Text style={styles.summaryLabel}>Total Withdrawn</Text>
             <Text style={styles.summaryVal}>
-              ₹ {(wallet?.totalWithdrawn ?? 0).toLocaleString("en-IN")}
+              {formatAmountForCurrency(wallet?.totalWithdrawn ?? 0, currency)}
             </Text>
           </View>
         </View>
@@ -440,13 +450,13 @@ export default function VendorWithdrawalsScreen() {
             <View style={styles.eligibilityStatBox}>
               <Text style={styles.eligibilityStatLabel}>Min Withdrawal</Text>
               <Text style={styles.eligibilityStatVal}>
-                ₹ {minWithdrawalAmount.toLocaleString("en-IN")}
+                {minWithdrawalLabel}
               </Text>
             </View>
             <View style={styles.eligibilityStatBox}>
               <Text style={styles.eligibilityStatLabel}>Available Balance</Text>
               <Text style={styles.eligibilityStatVal}>
-                ₹ {availableWithdrawable.toLocaleString("en-IN")}
+                {formatAmountForCurrency(availableWithdrawable, currency)}
               </Text>
             </View>
             <View style={styles.eligibilityStatBox}>
@@ -459,7 +469,7 @@ export default function VendorWithdrawalsScreen() {
                     : { color: "#6B7280" },
                 ]}
               >
-                ₹ {eligibleWithdrawalAmount.toLocaleString("en-IN")}
+                {formatAmountForCurrency(eligibleWithdrawalAmount, currency)}
               </Text>
             </View>
           </View>
@@ -532,8 +542,10 @@ export default function VendorWithdrawalsScreen() {
                   <View key={ach.id} style={styles.achievementPill}>
                     <Ionicons name="trophy" size={12} color="#B45309" />
                     <Text style={styles.achievementPillText}>
-                      {ach.monthLabel || `${ach.month}/${ach.year}`} • ₹
-                      {ach.totalMonthlyTopUp.toLocaleString("en-IN")}
+                      {ach.monthLabel || `${ach.month}/${ach.year}`} •{" "}
+                      {formatAmountForCurrency(ach.totalMonthlyTopUp, currency, {
+                        maximumFractionDigits: 0,
+                      })}
                     </Text>
                   </View>
                 ))}
@@ -569,7 +581,7 @@ export default function VendorWithdrawalsScreen() {
                   ? `Withdrawals Locked (${displayedSilverCount}/2 Silver V)`
                   : !hasVerifiedBank
                     ? "Verify KYC & Bank Account First"
-                    : "Min ₹25,000 Available Balance Required"}
+                    : `Min ${minWithdrawalLabel} Available Balance Required`}
             </Text>
           </Pressable>
         </View>
@@ -628,7 +640,7 @@ export default function VendorWithdrawalsScreen() {
                     <View>
                       <Text style={styles.wthCode}>{item.withdrawalId}</Text>
                       <Text style={styles.amountText}>
-                        ₹ {item.amount.toLocaleString("en-IN")}
+                        {formatAmountForCurrency(item.amount, currency)}
                       </Text>
                     </View>
                     <View
@@ -734,7 +746,7 @@ export default function VendorWithdrawalsScreen() {
 
             <TextInput
               style={styles.input}
-              placeholder="Amount (Min ₹25,000)"
+              placeholder={`Amount in INR (Min ₹${minWithdrawalAmount.toLocaleString("en-IN")})`}
               placeholderTextColor="#9CA3AF"
               keyboardType="decimal-pad"
               value={amountInput}

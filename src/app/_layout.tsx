@@ -5,15 +5,27 @@ import { Provider } from "react-redux";
 import { PushNotificationBridge } from "@/components/notifications/PushNotificationBridge";
 import { VendorRealtimeBridge } from "@/components/vendor/VendorRealtimeBridge";
 import { store } from "@/store";
-import { useAppDispatch } from "@/store/hooks";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { hydrateNotificationsPrefThunk } from "@/store/slices/notificationsSlice";
 import { hydrateVendorSession } from "@/store/slices/vendorAuthSlice";
+import { hydratePortalCacheThunk } from "@/store/slices/vendorPortalSlice";
+import { hydrateCurrencyPreferencesThunk } from "@/store/slices/vendorWalletSlice";
 
 function RootLayoutNav() {
   const dispatch = useAppDispatch();
+  const vendor = useAppSelector((state) => state.vendorAuth.vendor);
 
   useEffect(() => {
     void dispatch(hydrateVendorSession());
+    void dispatch(hydrateNotificationsPrefThunk());
   }, [dispatch]);
+
+  useEffect(() => {
+    void dispatch(hydrateCurrencyPreferencesThunk(vendor ?? null));
+    if (vendor?.id) {
+      void dispatch(hydratePortalCacheThunk(vendor.id));
+    }
+  }, [dispatch, vendor]);
 
   return (
     <>

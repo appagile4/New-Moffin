@@ -1,22 +1,11 @@
-import { findCountryByIso } from "@/constants/countryCodes";
 import { ProfileSkeletonView } from "@/components/vendor/VendorSkeletons";
-import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import {
-  refreshVendorProfileThunk,
-  signOutVendorThunk,
-  updateVendorProfilePhotoThunk,
-} from "@/store/slices/vendorAuthSlice";
-import {
-  fetchDashboardBundleThunk,
-  updateVendorProfileThunk,
-} from "@/store/slices/vendorPortalSlice";
-import { pickProfilePhotoAsset } from "@/utils/imagePickerHelper";
+import { useVendorProfileTab } from "@/hooks/useVendorTabs";
+import { formatAmountForCurrency } from "@/store/slices/vendorWalletSlice";
 import { getBottomSafePadding } from "@/utils/layout";
-import { confirmPlatformAction } from "@/utils/platformAlert";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useMemo } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -51,7 +40,7 @@ const TREASURY_LINKS = [
   },
   {
     title: "Commission Withdrawals",
-    subtitle: "Request payouts (Minimum ₹25,000)",
+    subtitle: "Request payouts",
     route: "/Screens/vendor/withdrawals" as const,
     icon: "cash-outline" as const,
   },
@@ -88,107 +77,65 @@ const COMPLIANCE_LINKS = [
 
 export default function VendorProfileScreen() {
   const insets = useSafeAreaInsets();
-  const dispatch = useAppDispatch();
   const {
     vendor,
-    token,
-    isRefreshing: refreshing,
+    refreshing,
     isUploadingPhoto,
-    error: statusError,
-  } = useAppSelector((state) => state.vendorAuth);
-  const { fcfsStatus, tierProgress, isSaving, isLoadingDashboard } =
-    useAppSelector((state) => state.vendorPortal);
+    statusError,
+    fcfsStatus,
+    tierProgress,
+    isSaving,
+    isLoadingDashboard,
+    currency,
+    currencyInfo,
+    notificationsEnabled,
+    country,
+    initials,
+    memberCode,
+    verificationMeta,
+    editOpen,
+    firstNameInput,
+    setFirstNameInput,
+    lastNameInput,
+    setLastNameInput,
+    mobileInput,
+    setMobileInput,
+    whatsappInput,
+    setWhatsappInput,
+    telegramInput,
+    setTelegramInput,
+    focusedField,
+    setFocusedField,
+    editError,
+    handleRefresh,
+    handlePickAndUploadPhoto,
+    openEditModal,
+    closeEditModal,
+    handleSaveProfile,
+    handleSignOut,
+  } = useVendorProfileTab();
 
-  const [editOpen, setEditOpen] = useState(false);
-  const [firstNameInput, setFirstNameInput] = useState("");
-  const [lastNameInput, setLastNameInput] = useState("");
-  const [mobileInput, setMobileInput] = useState("");
-  const [whatsappInput, setWhatsappInput] = useState("");
-  const [telegramInput, setTelegramInput] = useState("");
-  const [focusedField, setFocusedField] = useState<string | null>(null);
-  const [editError, setEditError] = useState<string | null>(null);
+  const scrollContentStyle = useMemo(
+    () => [styles.scrollContent, { paddingBottom: getBottomSafePadding(insets) }],
+    [insets]
+  );
 
-  useEffect(() => {
-    if (token && !fcfsStatus) {
-      void dispatch(fetchDashboardBundleThunk());
-    }
-  }, [dispatch, token, fcfsStatus]);
+  const handleOpenSettings = useCallback(() => {
+    router.push("/Screens/vendor/settings");
+  }, []);
 
-  const handleRefresh = () => {
-    void dispatch(refreshVendorProfileThunk());
-    if (token) void dispatch(fetchDashboardBundleThunk());
-  };
+  const handleOpenTiers = useCallback(() => {
+    router.push("/Screens/vendor/tiers");
+  }, []);
 
-  const handlePickAndUploadPhoto = async () => {
-    if (isUploadingPhoto) return;
-    const asset = await pickProfilePhotoAsset();
-    if (asset) {
-      await dispatch(updateVendorProfilePhotoThunk(asset));
-    }
-  };
-
-  const openEditModal = () => {
-    if (!vendor) return;
-    setFirstNameInput(vendor.firstName || "");
-    setLastNameInput(vendor.lastName || "");
-    setMobileInput(vendor.localMobileNumber || vendor.mobileNumber || "");
-    setWhatsappInput(
-      vendor.localWhatsappNumber || vendor.whatsappNumber || ""
-    );
-    setTelegramInput(vendor.telegramId || "");
-    setFocusedField(null);
-    setEditError(null);
-    setEditOpen(true);
-  };
-
-  const handleSaveProfile = async () => {
-    if (!firstNameInput.trim() || !lastNameInput.trim()) {
-      setEditError("First and last name cannot be empty.");
-      return;
-    }
-
-    try {
-      await dispatch(
-        updateVendorProfileThunk({
-          payload: {
-            firstName: firstNameInput.trim(),
-            lastName: lastNameInput.trim(),
-            mobileNumber: mobileInput.trim() || undefined,
-            whatsappNumber: whatsappInput.trim(),
-            telegramId: telegramInput.trim(),
-          },
-        })
-      ).unwrap();
-      setEditOpen(false);
-    } catch (err) {
-      setEditError(
-        typeof err === "string" ? err : "Could not update profile."
-      );
-    }
-  };
-
-  const handleSignOut = () => {
-    confirmPlatformAction({
-      title: "Sign Out",
-      message: "Sign out of your Mofinn vendor account on this device?",
-      confirmLabel: "Sign Out",
-      destructive: true,
-      onConfirm: async () => {
-        await dispatch(signOutVendorThunk());
-        router.replace("/(auth)/login_Register/vendorlogin");
-      },
-    });
-  };
+  const handleGoLogin = useCallback(() => {
+    router.replace("/(auth)/login_Register/vendorlogin");
+  }, []);
 
   if (!vendor && isLoadingDashboard) {
     return (
       <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
-        <ScrollView
-          contentContainerStyle={[
-            styles.scrollContent,
-            { paddingBottom: getBottomSafePadding(insets) },
-          ]}
-        >
+        <ScrollView contentContainerStyle={scrollContentStyle}>
           <ProfileSkeletonView />
         </ScrollView>
       </SafeAreaView>
@@ -204,14 +151,14 @@ export default function VendorProfileScreen() {
           </View>
           <Text style={styles.emptyTitle}>Session Not Active</Text>
           <Text style={styles.emptySubtitle}>
-            Sign in to view your Moffin partner credentials and payouts.
+            Sign in to view your Mofinn partner credentials and payouts.
           </Text>
           <Pressable
             style={({ pressed }) => [
               styles.loginBackBtn,
               pressed ? styles.pressedFade : null,
             ]}
-            onPress={() => router.replace("/(auth)/login_Register/vendorlogin")}
+            onPress={handleGoLogin}
           >
             <Text style={styles.loginBackText}>Sign In</Text>
           </Pressable>
@@ -219,39 +166,6 @@ export default function VendorProfileScreen() {
       </SafeAreaView>
     );
   }
-
-  const country = findCountryByIso(vendor.countryIso);
-  const initials =
-    `${vendor.firstName?.[0] || ""}${vendor.lastName?.[0] || ""}`.toUpperCase() ||
-    "V";
-  const memberCode = vendor.id
-    ? `#${vendor.id.replace(/-/g, "").slice(0, 6).toUpperCase()}`
-    : "#—";
-
-  const verificationMeta =
-    vendor.verificationStatus === "approved"
-      ? {
-          label: "Verified Partner",
-          shortLabel: "Verified",
-          dot: "#34D399",
-          pillBg: "#ECFDF5",
-          pillText: "#047857",
-        }
-      : vendor.verificationStatus === "rejected"
-        ? {
-            label: "Action Required",
-            shortLabel: "Rejected",
-            dot: "#F87171",
-            pillBg: "#FEF2F2",
-            pillText: "#B91C1C",
-          }
-        : {
-            label: "Verification Pending",
-            shortLabel: "Pending",
-            dot: "#FBBF24",
-            pillBg: "#FFFBEB",
-            pillText: "#B45309",
-          };
 
   const tierName =
     tierProgress?.currentTierName || vendor.currentTier || "Bronze V";
@@ -261,10 +175,7 @@ export default function VendorProfileScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
       <ScrollView
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingBottom: getBottomSafePadding(insets) },
-        ]}
+        contentContainerStyle={scrollContentStyle}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
         }
@@ -399,7 +310,7 @@ export default function VendorProfileScreen() {
             <View style={styles.telemetryStrip}>
               <Pressable
                 style={styles.telemetryCell}
-                onPress={() => router.push("/Screens/vendor/tiers")}
+                onPress={handleOpenTiers}
                 hitSlop={6}
               >
                 <Text style={styles.telemetryLabel}>PARTNER TIER</Text>
@@ -477,7 +388,7 @@ export default function VendorProfileScreen() {
 
                 <View style={styles.statCol}>
                   <Text style={styles.statValue} numberOfLines={1}>
-                    ₹{fcfsStatus.totalAllocatedVolume.toLocaleString("en-IN")}
+                    {formatAmountForCurrency(fcfsStatus.totalAllocatedVolume, currency)}
                   </Text>
                   <Text style={styles.statCaption}>Volume</Text>
                 </View>
@@ -490,29 +401,35 @@ export default function VendorProfileScreen() {
         <View style={styles.sectionBlock}>
           <Text style={styles.sectionLabel}>TREASURY & PAYOUTS</Text>
           <View style={styles.groupedListCard}>
-            {TREASURY_LINKS.map((link, index) => (
-              <View key={link.route}>
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.listRow,
-                    pressed ? styles.listRowPressed : null,
-                  ]}
-                  onPress={() => router.push(link.route)}
-                >
-                  <View style={styles.monochromeIconWell}>
-                    <Ionicons name={link.icon} size={18} color="#1E293B" />
-                  </View>
-                  <View style={styles.rowTextWrap}>
-                    <Text style={styles.rowTitle}>{link.title}</Text>
-                    <Text style={styles.rowSubtitle}>{link.subtitle}</Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
-                </Pressable>
-                {index < TREASURY_LINKS.length - 1 ? (
-                  <View style={styles.insetSeparator} />
-                ) : null}
-              </View>
-            ))}
+            {TREASURY_LINKS.map((link, index) => {
+              const displaySubtitle =
+                link.route === "/Screens/vendor/withdrawals"
+                  ? `Request payouts (Min ${formatAmountForCurrency(25000, currency, { maximumFractionDigits: 0 })})`
+                  : link.subtitle;
+              return (
+                <View key={link.route}>
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.listRow,
+                      pressed ? styles.listRowPressed : null,
+                    ]}
+                    onPress={() => router.push(link.route)}
+                  >
+                    <View style={styles.monochromeIconWell}>
+                      <Ionicons name={link.icon} size={18} color="#1E293B" />
+                    </View>
+                    <View style={styles.rowTextWrap}>
+                      <Text style={styles.rowTitle}>{link.title}</Text>
+                      <Text style={styles.rowSubtitle}>{displaySubtitle}</Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+                  </Pressable>
+                  {index < TREASURY_LINKS.length - 1 ? (
+                    <View style={styles.insetSeparator} />
+                  ) : null}
+                </View>
+              );
+            })}
           </View>
         </View>
 
@@ -571,6 +488,35 @@ export default function VendorProfileScreen() {
                 </View>
               );
             })}
+          </View>
+        </View>
+
+        {/* App Settings */}
+        <View style={styles.sectionBlock}>
+          <Text style={styles.sectionLabel}>APP PREFERENCES</Text>
+          <View style={styles.groupedListCard}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.listRow,
+                pressed ? styles.listRowPressed : null,
+              ]}
+              onPress={handleOpenSettings}
+            >
+              <View style={styles.monochromeIconWell}>
+                <Ionicons name="settings-outline" size={18} color="#1E293B" />
+              </View>
+              <View style={styles.rowTextWrap}>
+                <Text style={styles.rowTitle}>Settings</Text>
+                <Text style={styles.rowSubtitle}>
+                  Notifications, global currency & hero card currencies
+                </Text>
+              </View>
+              <Text style={styles.inlineMetaValue}>
+                {currencyInfo.flag} {currency} ·{" "}
+                {notificationsEnabled ? "Alerts On" : "Muted"}
+              </Text>
+              <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+            </Pressable>
           </View>
         </View>
 
@@ -661,25 +607,26 @@ export default function VendorProfileScreen() {
         </Pressable>
 
         <Text style={styles.footerFootnote}>
-          Moffin Partner Portal · {memberCode}
+          Mofinn Partner Portal · {memberCode}
         </Text>
       </ScrollView>
 
       {/* Native Bottom-Sheet Style Edit Modal */}
-      <Modal
-        visible={editOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setEditOpen(false)}
-      >
-        <KeyboardAvoidingView
-          style={styles.backdrop}
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
+      {editOpen ? (
+        <Modal
+          visible
+          transparent
+          animationType="slide"
+          onRequestClose={closeEditModal}
         >
-          <Pressable
-            style={styles.backdropTapDismiss}
-            onPress={() => setEditOpen(false)}
-          />
+          <KeyboardAvoidingView
+            style={styles.backdrop}
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+          >
+            <Pressable
+              style={styles.backdropTapDismiss}
+              onPress={closeEditModal}
+            />
           <View
             style={[
               styles.sheetCard,
@@ -700,7 +647,7 @@ export default function VendorProfileScreen() {
               </View>
               <Pressable
                 style={styles.modalCloseBtn}
-                onPress={() => setEditOpen(false)}
+                onPress={closeEditModal}
                 accessibilityRole="button"
                 accessibilityLabel="Close edit sheet"
               >
@@ -808,7 +755,7 @@ export default function VendorProfileScreen() {
                     styles.cancelBtn,
                     pressed ? styles.pressedFade : null,
                   ]}
-                  onPress={() => setEditOpen(false)}
+                  onPress={closeEditModal}
                   disabled={isSaving}
                 >
                   <Text style={styles.cancelBtnText}>Cancel</Text>
@@ -832,6 +779,7 @@ export default function VendorProfileScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+      ) : null}
     </SafeAreaView>
   );
 }

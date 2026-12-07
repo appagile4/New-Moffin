@@ -11,6 +11,9 @@ import {
   markNotificationReadApi,
 } from "@/services/notificationsApi";
 import {
+  disableNotificationsForDeviceAsync,
+  enableNotificationsForDeviceAsync,
+  getNotificationEnabledPrefAsync,
   getNotificationPermissionStateAsync,
   syncDevicePushTokenWithBackendAsync,
 } from "@/services/pushNotifications";
@@ -35,6 +38,8 @@ export interface NotificationsState {
   canAskAgain: boolean;
   expoPushToken: string | null;
   statusNote: string | null;
+  notificationsEnabled: boolean;
+  isTogglingNotifications: boolean;
   isLoadingInbox: boolean;
   isLoadingMoreInbox: boolean;
   isRegistering: boolean;
@@ -51,6 +56,8 @@ const initialState: NotificationsState = {
   canAskAgain: true,
   expoPushToken: null,
   statusNote: null,
+  notificationsEnabled: true,
+  isTogglingNotifications: false,
   isLoadingInbox: false,
   isLoadingMoreInbox: false,
   isRegistering: false,
@@ -97,6 +104,55 @@ export const syncPushRegistrationThunk = createAsyncThunk<
 export const refreshPermissionStateThunk = createAsyncThunk<PushPermissionState>(
   "notifications/refreshPermission",
   async () => getNotificationPermissionStateAsync()
+);
+
+export const hydrateNotificationsPrefThunk = createAsyncThunk<{
+  notificationsEnabled: boolean;
+  permissionState: PushPermissionState;
+}>("notifications/hydratePref", async () => {
+  const [notificationsEnabled, permissionState] = await Promise.all([
+    getNotificationEnabledPrefAsync(),
+    getNotificationPermissionStateAsync(),
+  ]);
+  return { notificationsEnabled, permissionState };
+});
+
+export const setNotificationsEnabledThunk = createAsyncThunk<
+  {
+    notificationsEnabled: boolean;
+    permissionState: PushPermissionState;
+    token: string | null;
+    canAskAgain: boolean;
+    reason?: string;
+  },
+  {
+    enabled: boolean;
+    authToken: string | null;
+    userId: string | null;
+  }
+>(
+  "notifications/setEnabled",
+  async ({ enabled, authToken, userId }) => {
+    if (!enabled) {
+      const res = await disableNotificationsForDeviceAsync(authToken);
+      return {
+        notificationsEnabled: false,
+        permissionState: res.permissionState,
+        token: null,
+        canAskAgain: true,
+        reason: "Notifications are turned off in App Settings.",
+      };
+    }
+
+    const res = await enableNotificationsForDeviceAsync({ authToken, userId });
+    return {
+      notificationsEnabled: true,
+      permissionState: res.permissionState,
+      token: res.syncResult?.token ?? null,
+      canAskAgain: res.syncResult?.canAskAgain ?? true,
+      reason: res.syncResult?.reason,
+    };
+  }
 );
 
 export const fetchNotificationsInboxThunk = createAsyncThunk(
@@ -236,6 +292,29 @@ const notificationsSlice = createSlice({
       })
       .addCase(refreshPermissionStateThunk.fulfilled, (state, action) => {
         state.permissionState = action.payload;
+      })
+      .addCase(hydrateNotificationsPrefThunk.fulfilled, (state, action) => {
+        state.notificationsEnabled = action.payload.notificationsEnabled;
+        state.permissionState = action.payload.permissionState;
+        if (!action.payload.notificationsEnabled) {
+          state.expoPushToken = null;
+          state.statusNote = "Notifications are turned off in App Settings.";
+        }
+      })
+      .addCase(setNotificationsEnabledThunk.pending, (state, action) => {
+        state.isTogglingNotifications = true;
+        state.notificationsEnabled = action.meta.arg.enabled;
+      })
+      .addCase(setNotificationsEnabledThunk.fulfilled, (state, action) => {
+        state.isTogglingNotifications = false;
+        state.notificationsEnabled = action.payload.notificationsEnabled;
+        state.permissionState = action.payload.permissionState;
+        state.canAskAgain = action.payload.canAskAgain;
+        state.expoPushToken = action.payload.token;
+        state.statusNote = action.payload.reason ?? null;
+      })
+      .addCase(setNotificationsEnabledThunk.rejected, (state) => {
+        state.isTogglingNotifications = false;
       })
       .addCase(fetchNotificationsInboxThunk.pending, (state, action) => {
         if (action.meta.arg.append) {

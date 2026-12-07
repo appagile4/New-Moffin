@@ -1,5 +1,5 @@
 import { Feather, Ionicons } from "@expo/vector-icons";
-import React, { useMemo, useState } from "react";
+import React, { memo, useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -11,6 +11,7 @@ import {
 import { CardListSkeleton } from "@/components/vendor/VendorSkeletons";
 import { TransactionRowCard } from "@/components/vendor/TransactionRowCard";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { selectUnifiedVendorTransactions } from "@/store/selectors/vendorSelectors";
 import {
   approveIncomingPaymentThunk,
   approveWithdrawalThunk,
@@ -25,7 +26,6 @@ import type {
   VendorTransaction,
 } from "@/store/slices/vendorWalletSlice";
 import { confirmPlatformAction, showPlatformAlert } from "@/utils/platformAlert";
-import { buildUnifiedVendorTransactions } from "@/utils/walletMetrics";
 
 export type LedgerTabCategory = "topup" | "deposit" | "withdraw";
 type StatusFilter = "all" | TransactionStatus;
@@ -76,53 +76,66 @@ const STATUS_FILTER_ORDER: StatusFilter[] = [
 
 export const VendorTransactionsExplorer: React.FC<
   VendorTransactionsExplorerProps
-> = ({ initialCategory = "deposit", allowApprovalOnPending = true }) => {
+> = memo(({ initialCategory = "deposit", allowApprovalOnPending = true }) => {
   const dispatch = useAppDispatch();
-  const {
-    topUps,
-    topUpsPagination,
-    isLoadingTopUps,
-    isLoadingMoreTopUps,
-    incomingPayments,
-    incomingPagination,
-    isLoadingIncoming,
-    isLoadingMoreIncoming,
-    withdrawals,
-    withdrawalsPagination,
-    isLoadingWithdrawals,
-    isLoadingMoreWithdrawals,
-    isLoadingDashboard,
-    actionPendingId,
-  } = useAppSelector((state) => state.vendorPortal);
+  const unifiedTransactions = useAppSelector(selectUnifiedVendorTransactions);
+  const topUpsPagination = useAppSelector(
+    (state) => state.vendorPortal.topUpsPagination
+  );
+  const isLoadingTopUps = useAppSelector(
+    (state) => state.vendorPortal.isLoadingTopUps
+  );
+  const isLoadingMoreTopUps = useAppSelector(
+    (state) => state.vendorPortal.isLoadingMoreTopUps
+  );
+  const incomingPagination = useAppSelector(
+    (state) => state.vendorPortal.incomingPagination
+  );
+  const isLoadingIncoming = useAppSelector(
+    (state) => state.vendorPortal.isLoadingIncoming
+  );
+  const isLoadingMoreIncoming = useAppSelector(
+    (state) => state.vendorPortal.isLoadingMoreIncoming
+  );
+  const withdrawalsPagination = useAppSelector(
+    (state) => state.vendorPortal.withdrawalsPagination
+  );
+  const isLoadingWithdrawals = useAppSelector(
+    (state) => state.vendorPortal.isLoadingWithdrawals
+  );
+  const isLoadingMoreWithdrawals = useAppSelector(
+    (state) => state.vendorPortal.isLoadingMoreWithdrawals
+  );
+  const isLoadingDashboard = useAppSelector(
+    (state) => state.vendorPortal.isLoadingDashboard
+  );
+  const actionPendingId = useAppSelector(
+    (state) => state.vendorPortal.actionPendingId
+  );
 
   const [selectedCategory, setSelectedCategory] =
     useState<LedgerTabCategory>(initialCategory);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
 
-  const unifiedTransactions = useMemo(
+  const activeTabMeta = useMemo(
     () =>
-      buildUnifiedVendorTransactions({
-        topUps,
-        incomingPayments,
-        withdrawals,
-      }),
-    [topUps, incomingPayments, withdrawals]
+      CATEGORY_TABS.find((t) => t.key === selectedCategory) ?? CATEGORY_TABS[0],
+    [selectedCategory]
   );
 
-  const activeTabMeta =
-    CATEGORY_TABS.find((t) => t.key === selectedCategory) ?? CATEGORY_TABS[0];
-
-  const normalizedSearch = searchQuery.trim().toLowerCase();
-  const filteredTransactions = unifiedTransactions.filter((txn) => {
-    if (txn.type !== selectedCategory) return false;
-    if (statusFilter !== "all" && txn.status !== statusFilter) return false;
-    if (normalizedSearch) {
-      const hay = `${txn.partyName} ${txn.subtitle ?? ""} ${txn.txnCode} ${txn.status}`.toLowerCase();
-      if (!hay.includes(normalizedSearch)) return false;
-    }
-    return true;
-  });
+  const filteredTransactions = useMemo(() => {
+    const normalizedSearch = searchQuery.trim().toLowerCase();
+    return unifiedTransactions.filter((txn) => {
+      if (txn.type !== selectedCategory) return false;
+      if (statusFilter !== "all" && txn.status !== statusFilter) return false;
+      if (normalizedSearch) {
+        const hay = `${txn.partyName} ${txn.subtitle ?? ""} ${txn.txnCode} ${txn.status}`.toLowerCase();
+        if (!hay.includes(normalizedSearch)) return false;
+      }
+      return true;
+    });
+  }, [unifiedTransactions, selectedCategory, statusFilter, searchQuery]);
 
   const activeCategoryPagination =
     selectedCategory === "deposit"
@@ -144,7 +157,7 @@ export const VendorTransactionsExplorer: React.FC<
         ? isLoadingMoreTopUps
         : isLoadingMoreWithdrawals;
 
-  const handleLoadMoreCategory = () => {
+  const handleLoadMoreCategory = useCallback(() => {
     const nextPage = (activeCategoryPagination.page || 1) + 1;
     const limit = activeCategoryPagination.limit || 20;
     if (selectedCategory === "deposit") {
@@ -160,61 +173,74 @@ export const VendorTransactionsExplorer: React.FC<
         fetchWithdrawalsBundleThunk({ page: nextPage, limit, append: true })
       );
     }
-  };
+  }, [
+    dispatch,
+    selectedCategory,
+    activeCategoryPagination.page,
+    activeCategoryPagination.limit,
+  ]);
 
-  const handleCycleStatusFilter = () => {
-    const idx = STATUS_FILTER_ORDER.indexOf(statusFilter);
-    setStatusFilter(STATUS_FILTER_ORDER[(idx + 1) % STATUS_FILTER_ORDER.length]);
-  };
-
-  const handleApprove = (txn: VendorTransaction) => {
-    confirmPlatformAction({
-      title: "Confirm Approval",
-      message: `Confirm and settle ${txn.txnCode}? This updates wallet balances immediately.`,
-      confirmLabel: "Approve",
-      onConfirm: async () => {
-        try {
-          if (txn.sourceKind === "client_payment") {
-            await dispatch(approveIncomingPaymentThunk(txn.txnCode)).unwrap();
-          } else if (txn.sourceKind === "withdrawal") {
-            await dispatch(approveWithdrawalThunk(txn.txnCode)).unwrap();
-          }
-        } catch (err) {
-          showPlatformAlert(
-            "Action Failed",
-            typeof err === "string" ? err : "Could not approve transaction."
-          );
-        }
-      },
+  const handleCycleStatusFilter = useCallback(() => {
+    setStatusFilter((prev) => {
+      const idx = STATUS_FILTER_ORDER.indexOf(prev);
+      return STATUS_FILTER_ORDER[(idx + 1) % STATUS_FILTER_ORDER.length];
     });
-  };
+  }, []);
 
-  const handleReject = (txn: VendorTransaction) => {
-    confirmPlatformAction({
-      title: "Reject Transaction",
-      message: `Are you sure you want to reject ${txn.txnCode}?`,
-      confirmLabel: "Reject",
-      destructive: true,
-      onConfirm: async () => {
-        try {
-          if (txn.sourceKind === "client_payment") {
-            await dispatch(
-              rejectIncomingPaymentThunk({ paymentId: txn.txnCode })
-            ).unwrap();
-          } else if (txn.sourceKind === "withdrawal") {
-            await dispatch(
-              rejectWithdrawalThunk({ withdrawalId: txn.txnCode })
-            ).unwrap();
+  const handleApprove = useCallback(
+    (txn: VendorTransaction) => {
+      confirmPlatformAction({
+        title: "Confirm Approval",
+        message: `Confirm and settle ${txn.txnCode}? This updates wallet balances immediately.`,
+        confirmLabel: "Approve",
+        onConfirm: async () => {
+          try {
+            if (txn.sourceKind === "client_payment") {
+              await dispatch(approveIncomingPaymentThunk(txn.txnCode)).unwrap();
+            } else if (txn.sourceKind === "withdrawal") {
+              await dispatch(approveWithdrawalThunk(txn.txnCode)).unwrap();
+            }
+          } catch (err) {
+            showPlatformAlert(
+              "Action Failed",
+              typeof err === "string" ? err : "Could not approve transaction."
+            );
           }
-        } catch (err) {
-          showPlatformAlert(
-            "Action Failed",
-            typeof err === "string" ? err : "Could not reject transaction."
-          );
-        }
-      },
-    });
-  };
+        },
+      });
+    },
+    [dispatch]
+  );
+
+  const handleReject = useCallback(
+    (txn: VendorTransaction) => {
+      confirmPlatformAction({
+        title: "Reject Transaction",
+        message: `Are you sure you want to reject ${txn.txnCode}?`,
+        confirmLabel: "Reject",
+        destructive: true,
+        onConfirm: async () => {
+          try {
+            if (txn.sourceKind === "client_payment") {
+              await dispatch(
+                rejectIncomingPaymentThunk({ paymentId: txn.txnCode })
+              ).unwrap();
+            } else if (txn.sourceKind === "withdrawal") {
+              await dispatch(
+                rejectWithdrawalThunk({ withdrawalId: txn.txnCode })
+              ).unwrap();
+            }
+          } catch (err) {
+            showPlatformAlert(
+              "Action Failed",
+              typeof err === "string" ? err : "Could not reject transaction."
+            );
+          }
+        },
+      });
+    },
+    [dispatch]
+  );
 
   const showApprovalButtons =
     allowApprovalOnPending &&
@@ -385,8 +411,10 @@ export const VendorTransactionsExplorer: React.FC<
         </>
       )}
     </View>
-  );
-};
+    );
+  }
+);
+VendorTransactionsExplorer.displayName = "VendorTransactionsExplorer";
 
 const styles = StyleSheet.create({
   categoryRow: {

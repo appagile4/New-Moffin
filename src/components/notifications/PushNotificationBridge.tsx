@@ -57,7 +57,7 @@ export function PushNotificationBridge() {
 
   const token = useAppSelector((state) => state.vendorAuth.token);
   const vendor = useAppSelector((state) => state.vendorAuth.vendor);
-  const { unreadCount, pendingRoute } = useAppSelector(
+  const { unreadCount, pendingRoute, notificationsEnabled } = useAppSelector(
     (state) => state.notifications
   );
 
@@ -68,10 +68,12 @@ export function PushNotificationBridge() {
 
   const tokenRef = useRef(token);
   const vendorIdRef = useRef(vendor?.id ?? null);
+  const notificationsEnabledRef = useRef(notificationsEnabled);
   useEffect(() => {
     tokenRef.current = token;
     vendorIdRef.current = vendor?.id ?? null;
-  }, [token, vendor?.id]);
+    notificationsEnabledRef.current = notificationsEnabled;
+  }, [token, vendor?.id, notificationsEnabled]);
 
   // Ensure Android channels and update app badge count cleanly
   useEffect(() => {
@@ -80,10 +82,11 @@ export function PushNotificationBridge() {
 
   useEffect(() => {
     if (Platform.OS === "web") return;
-    void Notifications.setBadgeCountAsync(Math.min(99, unreadCount)).catch(
+    const targetBadge = notificationsEnabled ? Math.min(99, unreadCount) : 0;
+    void Notifications.setBadgeCountAsync(targetBadge).catch(
       () => undefined
     );
-  }, [unreadCount]);
+  }, [unreadCount, notificationsEnabled]);
 
   // Trigger push token registration + fetch inbox once vendor is authenticated
   useEffect(() => {
@@ -91,15 +94,17 @@ export function PushNotificationBridge() {
       return;
     }
 
-    void dispatch(
-      syncPushRegistrationThunk({
-        authToken: token,
-        userId: vendor.id,
-        allowPrompt: true,
-      })
-    );
+    if (notificationsEnabled) {
+      void dispatch(
+        syncPushRegistrationThunk({
+          authToken: token,
+          userId: vendor.id,
+          allowPrompt: true,
+        })
+      );
+    }
     void dispatch(fetchNotificationsInboxThunk({ token }));
-  }, [dispatch, token, vendor?.id]);
+  }, [dispatch, token, vendor?.id, notificationsEnabled]);
 
   // Keep permission state & registration synced whenever user returns from Settings / background
   useEffect(() => {
@@ -110,13 +115,15 @@ export function PushNotificationBridge() {
         const currentToken = tokenRef.current;
         const currentVendorId = vendorIdRef.current;
         if (currentToken && currentVendorId) {
-          void dispatch(
-            syncPushRegistrationThunk({
-              authToken: currentToken,
-              userId: currentVendorId,
-              allowPrompt: false,
-            })
-          );
+          if (notificationsEnabledRef.current) {
+            void dispatch(
+              syncPushRegistrationThunk({
+                authToken: currentToken,
+                userId: currentVendorId,
+                allowPrompt: false,
+              })
+            );
+          }
           void dispatch(fetchNotificationsInboxThunk({ token: currentToken }));
         }
       }
@@ -203,7 +210,7 @@ export function PushNotificationBridge() {
         pushTokenSub = Notifications.addPushTokenListener((deviceToken) => {
           const currentToken = tokenRef.current;
           const currentVendorId = vendorIdRef.current;
-          if (!currentToken || !currentVendorId) return;
+          if (!currentToken || !currentVendorId || !notificationsEnabledRef.current) return;
 
           const serialized =
             typeof deviceToken.data === "string"

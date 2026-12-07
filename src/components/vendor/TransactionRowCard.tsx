@@ -1,5 +1,5 @@
 import { Feather, Ionicons } from "@expo/vector-icons";
-import React from "react";
+import React, { memo, useMemo } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAppSelector } from "@/store/hooks";
 import {
@@ -53,125 +53,128 @@ const TYPE_ICON_STYLES: Record<
   },
 };
 
-export const TransactionRowCard: React.FC<TransactionRowCardProps> = ({
-  transaction,
-  showApprovalActions = false,
-  isBusy = false,
-  onApprove,
-  onReject,
-}) => {
-  const currency = useAppSelector((state) => state.vendorWallet.currency);
-  const typeVisual = TYPE_ICON_STYLES[transaction.type];
-  const isInflow =
-    transaction.type === "topup" || transaction.type === "deposit";
-  const isApproved = transaction.status === "approved";
-  const showPendingButtons =
-    showApprovalActions &&
-    transaction.status === "pending" &&
-    transaction.canVendorAct;
+export const TransactionRowCard: React.FC<TransactionRowCardProps> = memo(
+  ({
+    transaction,
+    showApprovalActions = false,
+    isBusy = false,
+    onApprove,
+    onReject,
+  }) => {
+    const currency = useAppSelector((state) => state.vendorWallet.currency);
+    const typeVisual = TYPE_ICON_STYLES[transaction.type];
+    const isInflow =
+      transaction.type === "topup" || transaction.type === "deposit";
+    const isApproved = transaction.status === "approved";
+    const showPendingButtons =
+      showApprovalActions &&
+      transaction.status === "pending" &&
+      transaction.canVendorAct;
 
-  const formattedAmount = formatAmountForCurrency(
-    transaction.amountInr,
-    currency
-  );
-  const amountPrefix = isInflow
-    ? isApproved
-      ? "+ "
-      : ""
-    : isApproved
-      ? "- "
-      : "";
-  const amountToneStyle =
-    transaction.status === "pending"
-      ? styles.pendingText
-      : transaction.status === "rejected"
-        ? styles.outflowText
-        : isInflow
-          ? styles.inflowText
-          : styles.outflowText;
+    const formattedAmount = useMemo(
+      () => formatAmountForCurrency(transaction.amountInr, currency),
+      [transaction.amountInr, currency]
+    );
+    const amountPrefix = isInflow
+      ? isApproved
+        ? "+ "
+        : ""
+      : isApproved
+        ? "- "
+        : "";
+    const amountToneStyle =
+      transaction.status === "pending"
+        ? styles.pendingText
+        : transaction.status === "rejected"
+          ? styles.outflowText
+          : isInflow
+            ? styles.inflowText
+            : styles.outflowText;
 
-  return (
-    <View style={styles.card}>
-      <View
-        style={[
-          styles.statusBar,
-          { backgroundColor: STATUS_BAR_COLORS[transaction.status] },
-        ]}
-      />
-
-      <View style={styles.cardBody}>
+    return (
+      <View style={styles.card}>
         <View
-          style={[styles.typeCircle, { backgroundColor: typeVisual.bg }]}
-        >
-          {typeVisual.iconLib === "ionicons" ? (
-            <Ionicons
-              name={typeVisual.iconName as "swap-horizontal"}
-              size={18}
-              color={typeVisual.color}
-            />
-          ) : (
-            <Feather
-              name={typeVisual.iconName as "arrow-up"}
-              size={18}
-              color={typeVisual.color}
-            />
-          )}
-        </View>
+          style={[
+            styles.statusBar,
+            { backgroundColor: STATUS_BAR_COLORS[transaction.status] },
+          ]}
+        />
 
-        <View style={styles.middleMeta}>
-          <Text style={styles.partyName} numberOfLines={1}>
-            {transaction.partyName}
-          </Text>
-          <Text style={styles.txnCode} numberOfLines={1}>
-            {transaction.txnCode}
-            {transaction.subtitle ? ` • ${transaction.subtitle}` : ""}
-          </Text>
-        </View>
+        <View style={styles.cardBody}>
+          <View
+            style={[styles.typeCircle, { backgroundColor: typeVisual.bg }]}
+          >
+            {typeVisual.iconLib === "ionicons" ? (
+              <Ionicons
+                name={typeVisual.iconName as "swap-horizontal"}
+                size={18}
+                color={typeVisual.color}
+              />
+            ) : (
+              <Feather
+                name={typeVisual.iconName as "arrow-up"}
+                size={18}
+                color={typeVisual.color}
+              />
+            )}
+          </View>
 
-        <View style={styles.rightSection}>
-          <View style={styles.amountDateCol}>
-            <Text style={[styles.amountText, amountToneStyle]}>
-              {`${amountPrefix}${formattedAmount}`}
+          <View style={styles.middleMeta}>
+            <Text style={styles.partyName} numberOfLines={1}>
+              {transaction.partyName}
             </Text>
-            <Text style={styles.dateText} numberOfLines={1}>
-              {transaction.createdAtLabel}
+            <Text style={styles.txnCode} numberOfLines={1}>
+              {transaction.txnCode}
+              {transaction.subtitle ? ` • ${transaction.subtitle}` : ""}
             </Text>
           </View>
 
-          {showPendingButtons ? (
-            <View style={styles.actionButtonsRow}>
-              <Pressable
-                style={[styles.actionBtn, styles.approveBtn]}
-                disabled={isBusy}
-                onPress={() => onApprove?.(transaction)}
-                hitSlop={4}
-                accessibilityRole="button"
-                accessibilityLabel={`Approve ${transaction.txnCode}`}
-              >
-                {isBusy ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <Ionicons name="checkmark" size={16} color="#FFFFFF" />
-                )}
-              </Pressable>
-
-              <Pressable
-                style={[styles.actionBtn, styles.rejectBtn]}
-                disabled={isBusy}
-                onPress={() => onReject?.(transaction)}
-                hitSlop={4}
-                accessibilityRole="button"
-                accessibilityLabel={`Reject ${transaction.txnCode}`}
-              >
-                <Ionicons name="close" size={16} color="#FFFFFF" />
-              </Pressable>
+          <View style={styles.rightSection}>
+            <View style={styles.amountDateCol}>
+              <Text style={[styles.amountText, amountToneStyle]}>
+                {`${amountPrefix}${formattedAmount}`}
+              </Text>
+              <Text style={styles.dateText} numberOfLines={1}>
+                {transaction.createdAtLabel}
+              </Text>
             </View>
-          ) : null}
+
+            {showPendingButtons ? (
+              <View style={styles.actionButtonsRow}>
+                <Pressable
+                  style={[styles.actionBtn, styles.approveBtn]}
+                  disabled={isBusy}
+                  onPress={() => onApprove?.(transaction)}
+                  hitSlop={4}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Approve ${transaction.txnCode}`}
+                >
+                  {isBusy ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Ionicons name="checkmark" size={16} color="#FFFFFF" />
+                  )}
+                </Pressable>
+
+                <Pressable
+                  style={[styles.actionBtn, styles.rejectBtn]}
+                  disabled={isBusy}
+                  onPress={() => onReject?.(transaction)}
+                  hitSlop={4}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Reject ${transaction.txnCode}`}
+                >
+                  <Ionicons name="close" size={16} color="#FFFFFF" />
+                </Pressable>
+              </View>
+            ) : null}
+          </View>
         </View>
       </View>
-    </View>
-  );
-};
+    );
+  }
+);
+TransactionRowCard.displayName = "TransactionRowCard";
 
 const styles = StyleSheet.create({
   card: {

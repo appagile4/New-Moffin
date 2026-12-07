@@ -1,4 +1,5 @@
 import { VendorSubScreenHeader } from "@/components/vendor/VendorSubScreenHeader";
+import { resolveVendorCountry } from "@/constants/currencies";
 import { setTopUpsIncludeAllCountriesPref } from "@/services/socketClient";
 import type { ProfilePhotoAsset } from "@/services/vendorAuthApi";
 import {
@@ -11,17 +12,20 @@ import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   createTopUpThunk,
   fetchDashboardBundleThunk,
+  fetchPaymentDestinationsThunk,
   fetchTopUpsBundleThunk,
   submitPaymentConfirmationThunk,
 } from "@/store/slices/vendorPortalSlice";
+import { formatAmountForCurrency } from "@/store/slices/vendorWalletSlice";
 import { pickProfilePhotoAsset } from "@/utils/imagePickerHelper";
 import { getBottomSafePadding } from "@/utils/layout";
 import { formatDateTimeLabel } from "@/utils/walletMetrics";
 import { CardListSkeleton } from "@/components/vendor/VendorSkeletons";
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  FlatList,
   Image,
   KeyboardAvoidingView,
   LayoutAnimation,
@@ -50,8 +54,15 @@ const TOPUP_STATUS_CHIPS = [
   { key: "REJECTED", label: "Rejected" },
 ];
 
+const isNewArchitecture =
+  Boolean((globalThis as { RN$Bridgeless?: boolean }).RN$Bridgeless) ||
+  Boolean(
+    (globalThis as { nativeFabricUIManager?: unknown }).nativeFabricUIManager
+  );
+
 if (
   Platform.OS === "android" &&
+  !isNewArchitecture &&
   UIManager.setLayoutAnimationEnabledExperimental
 ) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -291,8 +302,17 @@ export default function VendorTopUpsScreen() {
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.vendorAuth.token);
+  const vendor = useAppSelector((state) => state.vendorAuth.vendor);
+  const currency = useAppSelector((state) => state.vendorWallet.currency);
+  const vendorCountry = resolveVendorCountry(vendor);
+  const myCountryLabel =
+    vendorCountry?.name || vendor?.countryName || vendor?.countryIso || "My Country";
+  const myCountryFlag = vendorCountry?.flag ?? "📍";
   const {
     destinations,
+    destinationsPagination,
+    isLoadingDestinations,
+    isLoadingMoreDestinations,
     topUps,
     topUpsPagination,
     isLoadingTopUps,
@@ -304,7 +324,10 @@ export default function VendorTopUpsScreen() {
   const [includeAllCountries, setIncludeAllCountries] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
   const [destSearch, setDestSearch] = useState("");
+  const [debouncedDestSearch, setDebouncedDestSearch] = useState("");
+  const [clientVisibleCount, setClientVisibleCount] = useState(15);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const destSearchTouchedRef = useRef(false);
 
   // Create Request Modal
   const [createOpen, setCreateOpen] = useState(false);
@@ -340,15 +363,59 @@ export default function VendorTopUpsScreen() {
   }, [includeAllCountries]);
 
   useEffect(() => {
-    if (token) {
+    if (!token || createOpen) return;
+    void dispatch(
+      fetchTopUpsBundleThunk({
+        includeAllCountries,
+        status: statusFilter,
+      }),
+    );
+  }, [dispatch, token, includeAllCountries, statusFilter, createOpen]);
+
+  useEffect(() => {
+    if (!createOpen) return;
+    const timer = setTimeout(() => {
+      setDebouncedDestSearch(destSearch.trim());
+      setClientVisibleCount(15);
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [createOpen, destSearch]);
+
+  useEffect(() => {
+    if (!token || !createOpen) return;
+    destSearchTouchedRef.current = true;
+    const promise = dispatch(
+      fetchPaymentDestinationsThunk({
+        includeAllCountries,
+        type: method === "both" ? undefined : method,
+        search: debouncedDestSearch || undefined,
+        page: 1,
+        limit: includeAllCountries ? 15 : 50,
+        append: false,
+      }),
+    );
+    return () => {
+      promise.abort();
+    };
+  }, [dispatch, token, createOpen, includeAllCountries, method, debouncedDestSearch]);
+
+  const closeCreateModal = useCallback(() => {
+    setCreateOpen(false);
+    setDestSearch("");
+    setDebouncedDestSearch("");
+    setClientVisibleCount(15);
+    if (token && destSearchTouchedRef.current) {
+      destSearchTouchedRef.current = false;
       void dispatch(
-        fetchTopUpsBundleThunk({
+        fetchPaymentDestinationsThunk({
           includeAllCountries,
-          status: statusFilter,
+          page: 1,
+          limit: includeAllCountries ? 15 : 50,
+          append: false,
         }),
       );
     }
-  }, [dispatch, token, includeAllCountries, statusFilter]);
+  }, [dispatch, includeAllCountries, token]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -388,7 +455,7 @@ export default function VendorTopUpsScreen() {
           notes: notes.trim() || undefined,
         }),
       ).unwrap();
-      setCreateOpen(false);
+      closeCreateModal();
       setAmountInput("");
       setSelectedDestIds([]);
       setNotes("");
@@ -696,9 +763,79 @@ export default function VendorTopUpsScreen() {
     );
   };
 
-  const filteredModalDests = destinations.filter((d) =>
-    method === "both" ? true : d.type === method,
-  );
+  const destTotal = destinationsPagination.total;
+  const destPage = destinationsPagination.page;
+  const destTotalPages = destinationsPagination.totalPages;
+  const destHasMore = destinationsPagination.hasMore;
+
+  const modalMatchingDests = useMemo(() => {
+    const q = destSearch.trim().toLowerCase();
+    return destinations.filter((d) => {
+      if (method !== "both" && d.type !== method) return false;
+      if (!q) return true;
+      return (
+        d.name.toLowerCase().includes(q) ||
+        d.type.toLowerCase().includes(q) ||
+        (d.bankName ?? "").toLowerCase().includes(q) ||
+        (d.walletName ?? "").toLowerCase().includes(q) ||
+        (d.countryName ?? "").toLowerCase().includes(q) ||
+        (d.countryIso ?? "").toLowerCase().includes(q) ||
+        (d.accountNumber ?? "").toLowerCase().includes(q) ||
+        (d.walletId ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [destinations, method, destSearch]);
+
+  const serverPaginatedDests = Boolean(destHasMore || destTotalPages > 1);
+
+  const visibleModalDests = useMemo(() => {
+    if (!serverPaginatedDests && includeAllCountries) {
+      return modalMatchingDests.slice(0, clientVisibleCount);
+    }
+    return modalMatchingDests;
+  }, [serverPaginatedDests, includeAllCountries, modalMatchingDests, clientVisibleCount]);
+
+  const hasMoreClientDests =
+    !serverPaginatedDests &&
+    includeAllCountries &&
+    modalMatchingDests.length > visibleModalDests.length;
+
+  const hasMoreModalDests = Boolean(destHasMore || hasMoreClientDests);
+
+  const totalModalDestCount = serverPaginatedDests
+    ? destTotal
+    : modalMatchingDests.length;
+
+  const handleLoadMoreDestinations = useCallback(() => {
+    if (isLoadingDestinations || isLoadingMoreDestinations) return;
+    if (destHasMore && token) {
+      void dispatch(
+        fetchPaymentDestinationsThunk({
+          includeAllCountries,
+          type: method === "both" ? undefined : method,
+          search: debouncedDestSearch || undefined,
+          page: destPage + 1,
+          limit: includeAllCountries ? 15 : 50,
+          append: true,
+        }),
+      );
+      return;
+    }
+    if (hasMoreClientDests) {
+      setClientVisibleCount((prev) => prev + 15);
+    }
+  }, [
+    debouncedDestSearch,
+    destHasMore,
+    destPage,
+    dispatch,
+    hasMoreClientDests,
+    includeAllCountries,
+    isLoadingDestinations,
+    isLoadingMoreDestinations,
+    method,
+    token,
+  ]);
 
   const modalAssignedOptions = proofTarget
     ? getTopUpAssignedOptions(proofTarget, destinations)
@@ -751,6 +888,7 @@ export default function VendorTopUpsScreen() {
               style={styles.newRequestBtn}
               onPress={() => {
                 setCreateError(null);
+                setClientVisibleCount(15);
                 setCreateOpen(true);
               }}
             >
@@ -769,15 +907,18 @@ export default function VendorTopUpsScreen() {
           </Text>
           <Pressable
             style={styles.scopeChip}
-            onPress={() => setIncludeAllCountries((prev) => !prev)}
+            onPress={() => {
+              setIncludeAllCountries((prev) => !prev);
+              setClientVisibleCount(15);
+            }}
           >
-            <Ionicons
-              name={includeAllCountries ? "globe-outline" : "location-outline"}
-              size={13}
-              color="#374151"
-            />
-            <Text style={styles.scopeChipText}>
-              {includeAllCountries ? "All Countries" : "My Country"}
+            {includeAllCountries ? (
+              <Ionicons name="globe-outline" size={13} color="#374151" />
+            ) : (
+              <Text style={styles.scopeChipFlag}>{myCountryFlag}</Text>
+            )}
+            <Text style={styles.scopeChipText} numberOfLines={1}>
+              {includeAllCountries ? "All Countries" : myCountryLabel}
             </Text>
           </Pressable>
         </View>
@@ -865,7 +1006,7 @@ export default function VendorTopUpsScreen() {
                   >
                     <View style={styles.cardHeaderLeft}>
                       <Text style={styles.cardAmount}>
-                        ₹ {displayAmount.toLocaleString("en-IN")}
+                        {formatAmountForCurrency(displayAmount, currency)}
                       </Text>
                       <Text style={styles.cardMetaLine} numberOfLines={1}>
                         {item.topUpId} • {formatDateTimeLabel(item.createdAt)}
@@ -908,16 +1049,16 @@ export default function VendorTopUpsScreen() {
                         <View style={styles.kvRow}>
                           <Text style={styles.kvLabel}>Requested</Text>
                           <Text style={styles.kvValue}>
-                            ₹ {item.requestedAmount.toLocaleString("en-IN")}
+                            {formatAmountForCurrency(item.requestedAmount, currency)}
                           </Text>
                         </View>
                         {item.adminResponse?.approvedAmount ? (
                           <View style={styles.kvRow}>
                             <Text style={styles.kvLabel}>Approved</Text>
                             <Text style={styles.kvValue}>
-                              ₹{" "}
-                              {item.adminResponse.approvedAmount.toLocaleString(
-                                "en-IN",
+                              {formatAmountForCurrency(
+                                item.adminResponse.approvedAmount,
+                                currency,
                               )}
                             </Text>
                           </View>
@@ -986,9 +1127,9 @@ export default function VendorTopUpsScreen() {
 
                                   {opt.assignedAmount != null ? (
                                     <Text style={styles.accountAmount}>
-                                      ₹{" "}
-                                      {opt.assignedAmount.toLocaleString(
-                                        "en-IN",
+                                      {formatAmountForCurrency(
+                                        opt.assignedAmount,
+                                        currency,
                                       )}
                                     </Text>
                                   ) : null}
@@ -1008,10 +1149,10 @@ export default function VendorTopUpsScreen() {
                                     ]}
                                   >
                                     {legConf.status === "APPROVED"
-                                      ? `Approved • ₹${legConf.amountPaid.toLocaleString("en-IN")} • UTR ${legConf.transactionId}`
+                                      ? `Approved • ${formatAmountForCurrency(legConf.amountPaid, currency)} • UTR ${legConf.transactionId}`
                                       : legConf.status === "REJECTED"
                                         ? `Rejected: ${legConf.rejectionReason || "Re-upload required"}`
-                                        : `Proof submitted • ₹${legConf.amountPaid.toLocaleString("en-IN")} • UTR ${legConf.transactionId}`}
+                                        : `Proof submitted • ${formatAmountForCurrency(legConf.amountPaid, currency)} • UTR ${legConf.transactionId}`}
                                   </Text>
                                 ) : null}
 
@@ -1055,8 +1196,8 @@ export default function VendorTopUpsScreen() {
                                 {conf.status.replace(/_/g, " ")}
                               </Text>
                               <Text style={styles.kvValue}>
-                                ₹{conf.amountPaid.toLocaleString("en-IN")} • UTR{" "}
-                                {conf.transactionId}
+                                {formatAmountForCurrency(conf.amountPaid, currency)}{" "}
+                                • UTR {conf.transactionId}
                               </Text>
                             </View>
                           ))}
@@ -1123,7 +1264,7 @@ export default function VendorTopUpsScreen() {
         visible={createOpen}
         transparent
         animationType="slide"
-        onRequestClose={() => setCreateOpen(false)}
+        onRequestClose={closeCreateModal}
       >
         <KeyboardAvoidingView
           style={styles.sheetBackdrop}
@@ -1134,7 +1275,7 @@ export default function VendorTopUpsScreen() {
             <View style={styles.sheetHeader}>
               <Text style={styles.sheetTitle}>New Top-Up Request</Text>
               <Pressable
-                onPress={() => setCreateOpen(false)}
+                onPress={closeCreateModal}
                 hitSlop={8}
                 style={styles.closeIconBtn}
               >
@@ -1173,7 +1314,10 @@ export default function VendorTopUpsScreen() {
                       styles.segmentBtn,
                       active ? styles.segmentBtnActive : null,
                     ]}
-                    onPress={() => setMethod(opt.key)}
+                    onPress={() => {
+                      setMethod(opt.key);
+                      setClientVisibleCount(15);
+                    }}
                   >
                     <Text
                       style={[
@@ -1188,56 +1332,139 @@ export default function VendorTopUpsScreen() {
               })}
             </View>
 
-            {filteredModalDests.length > 0 ? (
-              <>
-                <Text style={styles.fieldLabel}>
-                  Preferred Company Account ({filteredModalDests.length} Available)
+            <View style={styles.destLabelRow}>
+              <Text style={styles.destLabelText}>
+                Preferred Company Account (
+                {isLoadingDestinations && visibleModalDests.length === 0
+                  ? "Loading..."
+                  : `${visibleModalDests.length}${
+                      totalModalDestCount > visibleModalDests.length
+                        ? ` of ${totalModalDestCount}`
+                        : ""
+                    } Available`}
+                )
+              </Text>
+              <Pressable
+                style={styles.destScopePill}
+                onPress={() => {
+              setIncludeAllCountries((prev) => !prev);
+              setClientVisibleCount(15);
+            }}
+                hitSlop={6}
+              >
+                {includeAllCountries ? (
+                  <Ionicons name="globe-outline" size={12} color="#2621F3" />
+                ) : (
+                  <Text style={styles.destScopeFlag}>{myCountryFlag}</Text>
+                )}
+                <Text style={styles.destScopeText} numberOfLines={1}>
+                  {includeAllCountries ? "All Countries" : myCountryLabel}
                 </Text>
-                <TextInput
-                  style={styles.destSearchInput}
-                  placeholder="Search bank or wallet destination..."
-                  placeholderTextColor="#9CA3AF"
-                  value={destSearch}
-                  onChangeText={setDestSearch}
-                />
-                <ScrollView style={styles.destSelectList} nestedScrollEnabled>
-                  {filteredModalDests
-                    .filter((dest) => {
-                      const q = destSearch.trim().toLowerCase();
-                      if (!q) return true;
-                      return (
-                        dest.name.toLowerCase().includes(q) ||
-                        dest.type.toLowerCase().includes(q)
-                      );
-                    })
-                    .map((dest) => {
-                    const chosen = selectedDestIds.includes(dest.id);
-                    return (
-                      <Pressable
-                        key={dest.id}
-                        style={[
-                          styles.optionRow,
-                          chosen ? styles.optionRowActive : null,
-                        ]}
-                        onPress={() => toggleDest(dest.id)}
-                      >
-                        <Ionicons
-                          name={chosen ? "checkbox" : "square-outline"}
-                          size={18}
-                          color={chosen ? "#2621F3" : "#9CA3AF"}
-                        />
-                        <Text style={styles.optionRowText} numberOfLines={1}>
-                          {dest.name}
-                        </Text>
-                        <Text style={styles.optionRowType}>
-                          {dest.type === "bank" ? "Bank" : "Wallet"}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              </>
-            ) : null}
+              </Pressable>
+            </View>
+
+            <View style={styles.destSearchWrap}>
+              <Ionicons name="search-outline" size={16} color="#9CA3AF" />
+              <TextInput
+                style={styles.destSearchInputInner}
+                placeholder="Search bank, wallet or country..."
+                placeholderTextColor="#9CA3AF"
+                value={destSearch}
+                onChangeText={setDestSearch}
+                returnKeyType="search"
+                autoCorrect={false}
+              />
+              {destSearch.length > 0 ? (
+                <Pressable onPress={() => setDestSearch("")} hitSlop={8}>
+                  <Ionicons name="close-circle" size={16} color="#9CA3AF" />
+                </Pressable>
+              ) : null}
+            </View>
+
+            {isLoadingDestinations && visibleModalDests.length === 0 ? (
+              <View style={styles.destEmptyBox}>
+                <ActivityIndicator size="small" color="#2621F3" />
+                <Text style={styles.destEmptyText}>
+                  Loading payment destinations...
+                </Text>
+              </View>
+            ) : visibleModalDests.length === 0 ? (
+              <View style={styles.destEmptyBox}>
+                <Text style={styles.destEmptyText}>
+                  {destSearch.trim()
+                    ? `No banks or wallets match "${destSearch.trim()}".`
+                    : "No matching banks or wallets available."}
+                </Text>
+                {destSearch.trim() ? (
+                  <Pressable
+                    style={styles.destResetBtn}
+                    onPress={() => setDestSearch("")}
+                  >
+                    <Text style={styles.destResetBtnText}>Clear search</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : (
+              <FlatList
+                data={visibleModalDests}
+                keyExtractor={(item) => item.id}
+                style={styles.destSelectList}
+                nestedScrollEnabled
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator
+                onEndReached={handleLoadMoreDestinations}
+                onEndReachedThreshold={0.35}
+                renderItem={({ item: dest }) => {
+                  const chosen = selectedDestIds.includes(dest.id);
+                  const countryPrefix =
+                    includeAllCountries && dest.countryIso
+                      ? `${dest.countryIso} · `
+                      : "";
+                  return (
+                    <Pressable
+                      style={[
+                        styles.optionRow,
+                        chosen ? styles.optionRowActive : null,
+                      ]}
+                      onPress={() => toggleDest(dest.id)}
+                    >
+                      <Ionicons
+                        name={chosen ? "checkbox" : "square-outline"}
+                        size={18}
+                        color={chosen ? "#2621F3" : "#9CA3AF"}
+                      />
+                      <Text style={styles.optionRowText} numberOfLines={1}>
+                        {dest.name}
+                      </Text>
+                      <Text style={styles.optionRowType}>
+                        {countryPrefix}
+                        {dest.type === "bank" ? "Bank" : "Wallet"}
+                      </Text>
+                    </Pressable>
+                  );
+                }}
+                ListFooterComponent={
+                  isLoadingMoreDestinations ? (
+                    <View style={styles.destFooterLoading}>
+                      <ActivityIndicator size="small" color="#2621F3" />
+                      <Text style={styles.destFooterText}>
+                        Loading more...
+                      </Text>
+                    </View>
+                  ) : hasMoreModalDests ? (
+                    <Pressable
+                      style={styles.destFooterBtn}
+                      onPress={handleLoadMoreDestinations}
+                    >
+                      <Text style={styles.destFooterBtnText}>
+                        Load more ({visibleModalDests.length} /{" "}
+                        {totalModalDestCount})
+                      </Text>
+                    </Pressable>
+                  ) : undefined
+                }
+              />
+            )}
 
             <TextInput
               style={styles.inputField}
@@ -1338,7 +1565,10 @@ export default function VendorTopUpsScreen() {
                           </Text>
                           {opt.assignedAmount != null ? (
                             <Text style={styles.accountAmount}>
-                              ₹ {opt.assignedAmount.toLocaleString("en-IN")}
+                              {formatAmountForCurrency(
+                                opt.assignedAmount,
+                                currency,
+                              )}
                             </Text>
                           ) : null}
                         </View>
@@ -1356,7 +1586,7 @@ export default function VendorTopUpsScreen() {
                           <>
                             <TextInput
                               style={styles.inputField}
-                              placeholder="Amount Paid (₹)"
+                              placeholder="Amount Paid (INR ₹)"
                               placeholderTextColor="#9CA3AF"
                               keyboardType="decimal-pad"
                               value={draft.amount}
@@ -1558,7 +1788,10 @@ export default function VendorTopUpsScreen() {
                             </Text>
                             <Text style={styles.optionRowType}>
                               {alloc.assignedAmount != null
-                                ? `₹${alloc.assignedAmount.toLocaleString("en-IN")}`
+                                ? formatAmountForCurrency(
+                                    alloc.assignedAmount,
+                                    currency,
+                                  )
                                 : alloc.type}
                             </Text>
                           </Pressable>
@@ -1569,7 +1802,7 @@ export default function VendorTopUpsScreen() {
 
                   <TextInput
                     style={styles.inputField}
-                    placeholder="Amount Paid (₹)"
+                    placeholder="Amount Paid (INR ₹)"
                     placeholderTextColor="#9CA3AF"
                     keyboardType="decimal-pad"
                     value={proofAmount}
@@ -1726,11 +1959,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
+    maxWidth: 195,
+  },
+  scopeChipFlag: {
+    fontSize: 13,
   },
   scopeChipText: {
     fontSize: 11.5,
     fontWeight: "600",
     color: "#374151",
+    flexShrink: 1,
   },
   emptyState: {
     backgroundColor: "#FFFFFF",
@@ -2074,8 +2312,115 @@ const styles = StyleSheet.create({
     color: "#111827",
     fontWeight: "700",
   },
+  destLabelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    marginBottom: 8,
+  },
+  destLabelText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#374151",
+    flex: 1,
+  },
+  destScopePill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: "#EEF2FF",
+    borderWidth: 1,
+    borderColor: "#C7D2FE",
+    maxWidth: 130,
+  },
+  destScopeFlag: {
+    fontSize: 11,
+  },
+  destScopeText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#2621F3",
+    flexShrink: 1,
+  },
+  destSearchWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#F9FAFB",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    borderRadius: 10,
+    paddingHorizontal: 11,
+    marginBottom: 8,
+  },
+  destSearchInputInner: {
+    flex: 1,
+    paddingVertical: 9,
+    fontSize: 13,
+    color: "#111827",
+  },
+  destEmptyBox: {
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 18,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: "#F8FAFC",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    marginBottom: 12,
+  },
+  destEmptyText: {
+    fontSize: 12.5,
+    color: "#6B7280",
+    textAlign: "center",
+  },
+  destResetBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: "#EEF2FF",
+  },
+  destResetBtnText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#2621F3",
+  },
+  destFooterLoading: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 10,
+  },
+  destFooterText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#4B5563",
+  },
+  destFooterBtn: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: "#F5F7FF",
+    borderWidth: 1,
+    borderColor: "#C7D2FE",
+    marginTop: 2,
+    marginBottom: 4,
+  },
+  destFooterBtnText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#2621F3",
+  },
   destSelectList: {
-    maxHeight: 150,
+    maxHeight: 215,
     marginBottom: 12,
   },
   optionRow: {
@@ -2227,17 +2572,6 @@ const styles = StyleSheet.create({
   },
   statusChipTextActive: {
     color: "#FFFFFF",
-  },
-  destSearchInput: {
-    backgroundColor: "#F9FAFB",
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 13,
-    color: "#111827",
-    marginBottom: 8,
   },
   loadMoreBtn: {
     marginTop: 6,

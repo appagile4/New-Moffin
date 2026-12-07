@@ -8,8 +8,10 @@ import {
   fetchNotificationsInboxThunk,
   markAllNotificationsReadThunk,
   markNotificationReadThunk,
+  setNotificationsEnabledThunk,
   syncPushRegistrationThunk,
 } from "@/store/slices/notificationsSlice";
+import { formatAmountForCurrency } from "@/store/slices/vendorWalletSlice";
 import type {
   AppNotificationItem,
   NotificationCategory,
@@ -145,9 +147,6 @@ const BROADCAST_CATEGORIES = new Set<NotificationCategory>([
   "system",
 ]);
 
-const formatAmountInr = (value: number): string =>
-  `₹${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-
 export function NotificationCenterModal({
   visible,
   onClose,
@@ -157,6 +156,7 @@ export function NotificationCenterModal({
   const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.vendorAuth.token);
   const vendor = useAppSelector((state) => state.vendorAuth.vendor);
+  const currency = useAppSelector((state) => state.vendorWallet.currency);
   const {
     items,
     unreadCount,
@@ -164,6 +164,7 @@ export function NotificationCenterModal({
     permissionState,
     expoPushToken,
     statusNote,
+    notificationsEnabled,
     isLoadingInbox,
     isLoadingMoreInbox,
     isRegistering,
@@ -211,6 +212,16 @@ export function NotificationCenterModal({
 
   const handleEnablePush = async () => {
     if (!token || !vendor?.id) return;
+    if (!notificationsEnabled) {
+      await dispatch(
+        setNotificationsEnabledThunk({
+          enabled: true,
+          authToken: token,
+          userId: vendor.id,
+        })
+      );
+      return;
+    }
     if (permissionState === "denied") {
       await openAppNotificationSettingsAsync();
       return;
@@ -264,6 +275,7 @@ export function NotificationCenterModal({
   };
 
   const isPushReady =
+    notificationsEnabled &&
     (permissionState === "granted" || permissionState === "provisional") &&
     Boolean(expoPushToken);
 
@@ -429,7 +441,7 @@ export function NotificationCenterModal({
                       <View style={styles.metaRow}>
                         <Text style={styles.metaLabel}>Amount</Text>
                         <Text style={styles.metaValue}>
-                          {formatAmountInr(rawAmount)}
+                          {formatAmountForCurrency(rawAmount, currency)}
                         </Text>
                       </View>
                     ) : null}
@@ -437,7 +449,7 @@ export function NotificationCenterModal({
                       <View style={styles.metaRow}>
                         <Text style={styles.metaLabel}>Available Balance</Text>
                         <Text style={styles.metaValue}>
-                          {formatAmountInr(rawBalance)}
+                          {formatAmountForCurrency(rawBalance, currency)}
                         </Text>
                       </View>
                     ) : null}
@@ -511,9 +523,11 @@ export function NotificationCenterModal({
                   />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.statusTitle}>
-                      {permissionState === "denied"
-                        ? "Push Notifications Disabled"
-                        : "Enable Device Push Notifications"}
+                      {!notificationsEnabled
+                        ? "Notifications Turned Off"
+                        : permissionState === "denied"
+                          ? "Push Notifications Disabled"
+                          : "Enable Device Push Notifications"}
                     </Text>
                     <Text style={styles.statusDesc}>
                       {statusNote ||

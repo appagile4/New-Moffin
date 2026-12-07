@@ -98,7 +98,7 @@ export default function VendorLoginScreen() {
   const handleForgotPassword = () => {
     showPlatformAlert(
       "Password Recovery",
-      "Password reset support is handled through Moffin administrator verification."
+      "Password reset support is handled through Mofinn administrator verification."
     );
   };
 
@@ -227,7 +227,7 @@ export default function VendorLoginScreen() {
             ) : (
               <View style={styles.otpHintBox}>
                 <Text style={styles.otpHintText}>
-                  We will send a 6-digit login OTP to your verified Moffin email address.
+                  We will send a 6-digit login OTP to your verified Mofinn email address.
                 </Text>
               </View>
             )}
@@ -258,7 +258,7 @@ export default function VendorLoginScreen() {
             />
 
             <View style={styles.registerFooter}>
-              <Text style={styles.footerPrompt}>New vendor on Moffin?</Text>
+              <Text style={styles.footerPrompt}>New vendor on Mofinn?</Text>
               <Pressable
                 onPress={() => {
                   clearErrors();

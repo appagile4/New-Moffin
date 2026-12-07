@@ -1,7 +1,7 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import React, { useState } from "react";
+import React, { memo, useCallback, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { NotificationCenterModal } from "@/components/notifications/NotificationCenterModal";
 import { useAppSelector } from "@/store/hooks";
@@ -10,103 +10,119 @@ interface VendorHeaderBarProps {
   pendingCount?: number;
 }
 
-export const VendorHeaderBar: React.FC<VendorHeaderBarProps> = ({
-  pendingCount = 0,
-}) => {
-  const { vendor } = useAppSelector((state) => state.vendorAuth);
-  const { tierProgress } = useAppSelector((state) => state.vendorPortal);
-  const { unreadCount } = useAppSelector((state) => state.notifications);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
+export const VendorHeaderBar: React.FC<VendorHeaderBarProps> = memo(
+  ({ pendingCount = 0 }) => {
+    const vendor = useAppSelector((state) => state.vendorAuth.vendor);
+    const tierProgressName = useAppSelector(
+      (state) => state.vendorPortal.tierProgress?.currentTierName
+    );
+    const unreadCount = useAppSelector(
+      (state) => state.notifications.unreadCount
+    );
+    const [notificationsOpen, setNotificationsOpen] = useState(false);
 
-  const displayName = vendor
-    ? `${vendor.firstName}${vendor.lastName ? ` ${vendor.lastName}` : ""}`.trim()
-    : "Vendor";
-  const shortCode = vendor?.id
-    ? `#${vendor.id.replace(/-/g, "").slice(0, 6).toUpperCase()}`
-    : "#—";
-  const tierLabel =
-    tierProgress?.currentTierName || vendor?.currentTier || "Bronze V";
-  const initials = vendor
-    ? `${vendor.firstName?.[0] || ""}${vendor.lastName?.[0] || ""}`.toUpperCase() ||
-      "V"
-    : "V";
+    const { displayName, shortCode, initials } = useMemo(() => {
+      const name = vendor
+        ? `${vendor.firstName}${vendor.lastName ? ` ${vendor.lastName}` : ""}`.trim()
+        : "Vendor";
+      const code = vendor?.id
+        ? `#${vendor.id.replace(/-/g, "").slice(0, 6).toUpperCase()}`
+        : "#—";
+      const init = vendor
+        ? `${vendor.firstName?.[0] || ""}${vendor.lastName?.[0] || ""}`.toUpperCase() ||
+          "V"
+        : "V";
+      return { displayName: name, shortCode: code, initials: init };
+    }, [vendor]);
 
-  const handleOpenNotifications = () => {
-    setNotificationsOpen(true);
-  };
+    const tierLabel = tierProgressName || vendor?.currentTier || "Bronze V";
 
-  const hasUnreadAlerts = unreadCount > 0 || pendingCount > 0;
+    const handleOpenNotifications = useCallback(() => {
+      setNotificationsOpen(true);
+    }, []);
 
-  return (
-    <View style={styles.headerRow}>
-      <Pressable
-        style={styles.userLeft}
-        onPress={() => router.navigate("/(vendor)/profile")}
-      >
-        {vendor?.profilePhoto ? (
-          <Image
-            source={{ uri: vendor.profilePhoto }}
-            style={styles.avatarImage}
-            contentFit="cover"
-          />
-        ) : (
-          <View style={styles.avatarFallback}>
-            <Text style={styles.avatarInitials}>{initials}</Text>
-          </View>
-        )}
+    const handleCloseNotifications = useCallback(() => {
+      setNotificationsOpen(false);
+    }, []);
 
-        <View style={styles.userMeta}>
-          <Text style={styles.userName} numberOfLines={1}>
-            {displayName}
-          </Text>
-          <Text style={styles.userCode}>{shortCode}</Text>
-        </View>
-      </Pressable>
+    const handleNavigateProfile = useCallback(() => {
+      router.navigate("/(vendor)/profile");
+    }, []);
 
-      <View style={styles.rightActions}>
-        <Pressable
-          style={styles.tierPill}
-          onPress={() => router.push("/Screens/vendor/tiers")}
-        >
-          <View style={styles.tierCoin}>
-            <MaterialCommunityIcons
-              name="star-four-points"
-              size={11}
-              color="#FFFFFF"
+    const handleNavigateTiers = useCallback(() => {
+      router.push("/Screens/vendor/tiers");
+    }, []);
+
+    const hasUnreadAlerts = unreadCount > 0 || pendingCount > 0;
+
+    return (
+      <View style={styles.headerRow}>
+        <Pressable style={styles.userLeft} onPress={handleNavigateProfile}>
+          {vendor?.profilePhoto ? (
+            <Image
+              source={{ uri: vendor.profilePhoto }}
+              style={styles.avatarImage}
+              contentFit="cover"
             />
-          </View>
-          <Text style={styles.tierLabel} numberOfLines={1}>
-            {tierLabel}
-          </Text>
-        </Pressable>
-
-        <Pressable
-          style={styles.bellButton}
-          onPress={handleOpenNotifications}
-          accessibilityRole="button"
-          accessibilityLabel="Notifications"
-        >
-          <Ionicons name="notifications-outline" size={20} color="#111827" />
-          {unreadCount > 0 ? (
-            <View style={styles.unreadBadge}>
-              <Text style={styles.unreadBadgeText}>
-                {unreadCount > 99 ? "99+" : unreadCount}
-              </Text>
+          ) : (
+            <View style={styles.avatarFallback}>
+              <Text style={styles.avatarInitials}>{initials}</Text>
             </View>
-          ) : hasUnreadAlerts ? (
-            <View style={styles.bellDot} />
-          ) : null}
-        </Pressable>
-      </View>
+          )}
 
-      <NotificationCenterModal
-        visible={notificationsOpen}
-        onClose={() => setNotificationsOpen(false)}
-        pendingTransactionsCount={pendingCount}
-      />
-    </View>
-  );
-};
+          <View style={styles.userMeta}>
+            <Text style={styles.userName} numberOfLines={1}>
+              {displayName}
+            </Text>
+            <Text style={styles.userCode}>{shortCode}</Text>
+          </View>
+        </Pressable>
+
+        <View style={styles.rightActions}>
+          <Pressable style={styles.tierPill} onPress={handleNavigateTiers}>
+            <View style={styles.tierCoin}>
+              <MaterialCommunityIcons
+                name="star-four-points"
+                size={11}
+                color="#FFFFFF"
+              />
+            </View>
+            <Text style={styles.tierLabel} numberOfLines={1}>
+              {tierLabel}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            style={styles.bellButton}
+            onPress={handleOpenNotifications}
+            accessibilityRole="button"
+            accessibilityLabel="Notifications"
+          >
+            <Ionicons name="notifications-outline" size={20} color="#111827" />
+            {unreadCount > 0 ? (
+              <View style={styles.unreadBadge}>
+                <Text style={styles.unreadBadgeText}>
+                  {unreadCount > 99 ? "99+" : unreadCount}
+                </Text>
+              </View>
+            ) : hasUnreadAlerts ? (
+              <View style={styles.bellDot} />
+            ) : null}
+          </Pressable>
+        </View>
+
+        {notificationsOpen ? (
+          <NotificationCenterModal
+            visible
+            onClose={handleCloseNotifications}
+            pendingTransactionsCount={pendingCount}
+          />
+        ) : null}
+      </View>
+    );
+  }
+);
+VendorHeaderBar.displayName = "VendorHeaderBar";
 
 const styles = StyleSheet.create({
   headerRow: {

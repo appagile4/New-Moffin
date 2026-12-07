@@ -1,33 +1,24 @@
 import { VendorHeaderBar } from "@/components/vendor/VendorHeaderBar";
 import { MetricsAndListSkeleton } from "@/components/vendor/VendorSkeletons";
-import { getBottomSafePadding } from "@/utils/layout";
+import {
+  COMMISSION_MONTH_OPTIONS,
+  useVendorCommissionTab,
+} from "@/hooks/useVendorTabs";
 import type {
   CommissionFilterType,
   CommissionTimeframe,
   CommissionTransactionItem,
 } from "@/services/vendorPortalApi";
-import {
-  subscribeVendorRealtime,
-} from "@/services/socketClient";
-import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import {
-  fetchCommissionTransactionsThunk,
-  fetchDashboardBundleThunk,
-} from "@/store/slices/vendorPortalSlice";
 import { formatAmountForCurrency } from "@/store/slices/vendorWalletSlice";
-import {
-  buildUnifiedVendorTransactions,
-  computeWalletSummaryFromBackend,
-  formatDateTimeLabel,
-} from "@/utils/walletMetrics";
+import { getBottomSafePadding } from "@/utils/layout";
+import { formatDateTimeLabel } from "@/utils/walletMetrics";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { memo, useCallback, useMemo } from "react";
 import {
   ActivityIndicator,
+  FlatList,
   Modal,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -39,8 +30,6 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
-
-const PAGE_SIZE = 10;
 
 const PERIOD_CHIPS: { key: CommissionTimeframe; label: string }[] = [
   { key: "all", label: "All Time" },
@@ -56,330 +45,142 @@ const TYPE_TABS: { key: CommissionFilterType; label: string }[] = [
   { key: "withdrawn", label: "Withdrawn" },
 ];
 
-const MONTH_OPTIONS: { value: number | null; label: string }[] = [
-  { value: null, label: "All Months" },
-  { value: 1, label: "Jan" },
-  { value: 2, label: "Feb" },
-  { value: 3, label: "Mar" },
-  { value: 4, label: "Apr" },
-  { value: 5, label: "May" },
-  { value: 6, label: "Jun" },
-  { value: 7, label: "Jul" },
-  { value: 8, label: "Aug" },
-  { value: 9, label: "Sep" },
-  { value: 10, label: "Oct" },
-  { value: 11, label: "Nov" },
-  { value: 12, label: "Dec" },
-];
+const CommissionRowCard = memo<{
+  item: CommissionTransactionItem;
+  currency: string;
+}>(({ item, currency }) => {
+  const isEarned = item.kind === "earned";
+  const title = isEarned
+    ? item.clientName || `Order ${item.referenceId}`
+    : item.withdrawalDestination || "Commission Payout";
+  const metaParts = [
+    item.referenceId || item.transactionNumber,
+    isEarned && item.commissionPercentage != null
+      ? `${item.commissionPercentage}%${item.tierName ? ` (${item.tierName})` : ""}`
+      : null,
+    item.externalUtr ? `UTR: ${item.externalUtr}` : null,
+  ].filter(Boolean);
+
+  return (
+    <View style={styles.txnCard}>
+      <View
+        style={[
+          styles.txnStripe,
+          { backgroundColor: isEarned ? "#16A34A" : "#7E22CE" },
+        ]}
+      />
+      <View style={styles.txnBody}>
+        <View
+          style={[
+            styles.txnIconCircle,
+            { backgroundColor: isEarned ? "#ECFDF5" : "#F3E8FF" },
+          ]}
+        >
+          <Ionicons
+            name={isEarned ? "trending-up" : "cash-outline"}
+            size={18}
+            color={isEarned ? "#15803D" : "#7E22CE"}
+          />
+        </View>
+
+        <View style={styles.txnMetaCol}>
+          <Text style={styles.txnTitle} numberOfLines={1}>
+            {title}
+          </Text>
+          <Text style={styles.txnSub} numberOfLines={1}>
+            {metaParts.join(" • ")}
+          </Text>
+          {isEarned && item.orderAmount != null ? (
+            <Text style={styles.txnOrderLine} numberOfLines={1}>
+              Order: {formatAmountForCurrency(item.orderAmount, currency)}
+            </Text>
+          ) : item.description ? (
+            <Text style={styles.txnOrderLine} numberOfLines={1}>
+              {item.description}
+            </Text>
+          ) : null}
+        </View>
+
+        <View style={styles.txnAmountCol}>
+          <Text
+            style={[
+              styles.txnAmount,
+              { color: isEarned ? "#15803D" : "#7E22CE" },
+            ]}
+          >
+            {isEarned ? "+ " : "- "}
+            {formatAmountForCurrency(item.amount, currency)}
+          </Text>
+          <Text style={styles.txnDate} numberOfLines={1}>
+            {formatDateTimeLabel(item.createdAt)}
+          </Text>
+          <Text style={styles.txnBalText} numberOfLines={1}>
+            Bal: {formatAmountForCurrency(item.balanceAfter, currency)}
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
+});
+CommissionRowCard.displayName = "CommissionRowCard";
 
 export default function VendorCommissionScreen() {
-  const dispatch = useAppDispatch();
-  const token = useAppSelector((state) => state.vendorAuth.token);
-  const currency = useAppSelector((state) => state.vendorWallet.currency);
+  const insets = useSafeAreaInsets();
   const {
-    wallet,
-    overviewStats,
-    topUps,
-    incomingPayments,
-    withdrawals,
-    isLoadingDashboard,
+    currency,
+    pendingCount,
     commissionTransactions,
     commissionSummary,
     commissionPagination,
     isLoadingCommission,
     isLoadingMoreCommission,
+    isRefreshing,
     commissionError,
-  } = useAppSelector((state) => state.vendorPortal);
+    typeFilter,
+    setTypeFilter,
+    timeframe,
+    customYear,
+    customChipLabel,
+    yearOptions,
+    pickerOpen,
+    draftYear,
+    setDraftYear,
+    draftMonth,
+    setDraftMonth,
+    selectPeriodChip,
+    openCustomPicker,
+    applyCustomPicker,
+    clearCustomPicker,
+    closeCustomPicker,
+    handleRefresh,
+    handleLoadMore,
+  } = useVendorCommissionTab();
 
-  const currentYear = new Date().getFullYear();
-  const yearOptions = useMemo(
-    () => [currentYear, currentYear - 1, currentYear - 2, currentYear - 3],
-    [currentYear],
+  const contentContainerStyle = useMemo(
+    () => [styles.scrollContent, { paddingBottom: getBottomSafePadding(insets) }],
+    [insets]
   );
 
-  const [typeFilter, setTypeFilter] = useState<CommissionFilterType>("all");
-  const [timeframe, setTimeframe] = useState<CommissionTimeframe>("all");
-  const [customMonth, setCustomMonth] = useState<number | null>(null);
-  const [customYear, setCustomYear] = useState<number | null>(null);
+  const handleGoWithdrawals = useCallback(() => {
+    router.push("/Screens/vendor/withdrawals");
+  }, []);
 
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [draftYear, setDraftYear] = useState<number>(currentYear);
-  const [draftMonth, setDraftMonth] = useState<number | null>(null);
-
-  const buildFilterQuery = useCallback(
-    (page: number, append = false) => ({
-      page,
-      limit: PAGE_SIZE,
-      type: typeFilter,
-      ...(customYear
-        ? { year: customYear, month: customMonth }
-        : { timeframe }),
-      append,
-    }),
-    [typeFilter, customYear, customMonth, timeframe],
+  const renderItem = useCallback(
+    ({ item }: { item: CommissionTransactionItem }) => (
+      <CommissionRowCard item={item} currency={currency} />
+    ),
+    [currency]
   );
 
-  useEffect(() => {
-    if (token) {
-      void dispatch(
-        fetchCommissionTransactionsThunk(buildFilterQuery(1, false)),
-      );
-    }
-  }, [dispatch, token, buildFilterQuery]);
+  const keyExtractor = useCallback(
+    (item: CommissionTransactionItem) => item.id,
+    []
+  );
 
-  const loadedCountRef = useRef(commissionTransactions.length);
-  useEffect(() => {
-    loadedCountRef.current = commissionTransactions.length;
-  }, [commissionTransactions.length]);
-
-  useEffect(() => {
-    if (!token) return;
-    let timerId: ReturnType<typeof setTimeout> | null = null;
-    const unsubscribe = subscribeVendorRealtime(
-      [
-        "wallet:updated",
-        "client_payment:updated",
-        "withdrawal:updated",
-        "tier:updated",
-      ],
-      () => {
-        if (timerId) clearTimeout(timerId);
-        timerId = setTimeout(() => {
-          timerId = null;
-          void dispatch(
-            fetchCommissionTransactionsThunk({
-              ...buildFilterQuery(1, false),
-              limit: Math.max(PAGE_SIZE, loadedCountRef.current),
-              silent: true,
-            }),
-          );
-        }, 240);
-      },
-    );
-    return () => {
-      if (timerId) clearTimeout(timerId);
-      unsubscribe();
-    };
-  }, [dispatch, token, buildFilterQuery]);
-
-  const handleRefresh = () => {
-    if (!token) return;
-    void dispatch(fetchDashboardBundleThunk());
-    void dispatch(fetchCommissionTransactionsThunk(buildFilterQuery(1, false)));
-  };
-
-  const handleLoadMore = useCallback(() => {
-    if (
-      !token ||
-      isLoadingCommission ||
-      isLoadingMoreCommission ||
-      !commissionPagination.hasMore
-    ) {
-      return;
-    }
-    const nextPage = (commissionPagination.page || 1) + 1;
-    void dispatch(
-      fetchCommissionTransactionsThunk(buildFilterQuery(nextPage, true)),
-    );
-  }, [
-    token,
-    isLoadingCommission,
-    isLoadingMoreCommission,
-    commissionPagination.hasMore,
-    commissionPagination.page,
-    dispatch,
-    buildFilterQuery,
-  ]);
-
-  const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent;
-    const nearBottom =
-      layoutMeasurement.height + contentOffset.y >= contentSize.height - 64;
-    if (nearBottom) {
-      handleLoadMore();
-    }
-  };
-
-  const openCustomPicker = () => {
-    setDraftYear(customYear ?? currentYear);
-    setDraftMonth(customMonth);
-    setPickerOpen(true);
-  };
-
-  const applyCustomPicker = () => {
-    setCustomYear(draftYear);
-    setCustomMonth(draftMonth);
-    setPickerOpen(false);
-  };
-
-  const clearCustomPicker = () => {
-    setCustomYear(null);
-    setCustomMonth(null);
-    setTimeframe("all");
-    setPickerOpen(false);
-  };
-
-  const customChipLabel = customYear
-    ? customMonth
-      ? `${MONTH_OPTIONS.find((m) => m.value === customMonth)?.label ?? customMonth} ${customYear}`
-      : `Year ${customYear}`
-    : "Month / Year";
-
-  const summary = useMemo(() => {
-    const unified = buildUnifiedVendorTransactions({
-      topUps,
-      incomingPayments,
-      withdrawals,
-    });
-    return computeWalletSummaryFromBackend({
-      wallet,
-      overviewStats,
-      unifiedTransactions: unified,
-    });
-  }, [wallet, overviewStats, topUps, incomingPayments, withdrawals]);
-
-  const insets = useSafeAreaInsets();
-
-  const renderCommissionRow = (item: CommissionTransactionItem) => {
-    const isEarned = item.kind === "earned";
-    const title = isEarned
-      ? item.clientName || `Order ${item.referenceId}`
-      : item.withdrawalDestination || "Commission Payout";
-    const metaParts = [
-      item.referenceId || item.transactionNumber,
-      isEarned && item.commissionPercentage != null
-        ? `${item.commissionPercentage}%${item.tierName ? ` (${item.tierName})` : ""}`
-        : null,
-      item.externalUtr ? `UTR: ${item.externalUtr}` : null,
-    ].filter(Boolean);
-
-    return (
-      <View key={item.id} style={styles.txnCard}>
-        <View
-          style={[
-            styles.txnStripe,
-            { backgroundColor: isEarned ? "#16A34A" : "#7E22CE" },
-          ]}
-        />
-        <View style={styles.txnBody}>
-          <View
-            style={[
-              styles.txnIconCircle,
-              { backgroundColor: isEarned ? "#ECFDF5" : "#F3E8FF" },
-            ]}
-          >
-            <Ionicons
-              name={isEarned ? "trending-up" : "cash-outline"}
-              size={18}
-              color={isEarned ? "#15803D" : "#7E22CE"}
-            />
-          </View>
-
-          <View style={styles.txnMetaCol}>
-            <Text style={styles.txnTitle} numberOfLines={1}>
-              {title}
-            </Text>
-            <Text style={styles.txnSub} numberOfLines={1}>
-              {metaParts.join(" • ")}
-            </Text>
-            {isEarned && item.orderAmount != null ? (
-              <Text style={styles.txnOrderLine} numberOfLines={1}>
-                Order: {formatAmountForCurrency(item.orderAmount, currency)}
-              </Text>
-            ) : item.description ? (
-              <Text style={styles.txnOrderLine} numberOfLines={1}>
-                {item.description}
-              </Text>
-            ) : null}
-          </View>
-
-          <View style={styles.txnAmountCol}>
-            <Text
-              style={[
-                styles.txnAmount,
-                { color: isEarned ? "#15803D" : "#7E22CE" },
-              ]}
-            >
-              {isEarned ? "+ " : "- "}
-              {formatAmountForCurrency(item.amount, currency)}
-            </Text>
-            <Text style={styles.txnDate} numberOfLines={1}>
-              {formatDateTimeLabel(item.createdAt)}
-            </Text>
-            <Text style={styles.txnBalText} numberOfLines={1}>
-              Bal: {formatAmountForCurrency(item.balanceAfter, currency)}
-            </Text>
-          </View>
-        </View>
-      </View>
-    );
-  };
-
-  return (
-    <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
-      <ScrollView
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingBottom: getBottomSafePadding(insets) },
-        ]}
-        showsVerticalScrollIndicator={false}
-        onScroll={handleScroll}
-        scrollEventThrottle={160}
-        refreshControl={
-          <RefreshControl
-            refreshing={
-              isLoadingDashboard ||
-              (isLoadingCommission && !isLoadingMoreCommission)
-            }
-            onRefresh={handleRefresh}
-          />
-        }
-      >
-        <VendorHeaderBar pendingCount={summary.pendingCount} />
-
-        {/* <Pressable
-          style={styles.tierSummaryCard}
-          onPress={() => router.push("/Screens/vendor/tiers")}
-        >
-          <View style={styles.tierTopRow}>
-            <View>
-              <Text style={styles.tierOverline}>
-                {tierProgress?.monthLabel || "Current Month"} •{" "}
-                {tierProgress?.commissionMode === "MANUAL"
-                  ? "Manual Override"
-                  : "Auto Tier"}
-              </Text>
-              <Text style={styles.tierTitle}>
-                {tierProgress?.currentTierName || "Bronze V"} (
-                {tierProgress?.effectiveCommissionRate ?? 1}%)
-              </Text>
-            </View>
-            <View style={styles.tierActionChip}>
-              <Text style={styles.tierActionText}>All 31 Tiers</Text>
-              <Ionicons name="chevron-forward" size={13} color="#2621F3" />
-            </View>
-          </View>
-
-          <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: `${progressPct}%` }]} />
-          </View>
-
-          <View style={styles.tierBottomRow}>
-            <Text style={styles.tierMeta}>
-              Commission Bal:{" "}
-              {formatAmountForCurrency(
-                commissionSummary?.commissionBalance ??
-                  summary.commissionBalanceInr,
-                currency,
-              )}
-            </Text>
-            <Text style={styles.tierMeta}>
-              {tierProgress?.nextTierName
-                ? `${progressPct.toFixed(0)}% to ${tierProgress.nextTierName}`
-                : "Top Tier Unlocked"}
-            </Text>
-          </View>
-        </Pressable> */}
+  const listHeader = useMemo(
+    () => (
+      <>
+        <VendorHeaderBar pendingCount={pendingCount} />
 
         {/* Commission Transactions Header + Filters */}
         <View style={styles.sectionHeader}>
@@ -392,7 +193,7 @@ export default function VendorCommissionScreen() {
           </View>
           <Pressable
             style={styles.withdrawLinkChip}
-            onPress={() => router.push("/Screens/vendor/withdrawals")}
+            onPress={handleGoWithdrawals}
           >
             <Text style={styles.withdrawLinkText}>Withdraw</Text>
             <Ionicons
@@ -411,7 +212,7 @@ export default function VendorCommissionScreen() {
               +{" "}
               {formatAmountForCurrency(
                 commissionSummary?.periodEarned ?? 0,
-                currency,
+                currency
               )}
             </Text>
           </View>
@@ -422,7 +223,7 @@ export default function VendorCommissionScreen() {
               -{" "}
               {formatAmountForCurrency(
                 commissionSummary?.periodWithdrawn ?? 0,
-                currency,
+                currency
               )}
             </Text>
           </View>
@@ -443,11 +244,7 @@ export default function VendorCommissionScreen() {
                   styles.periodChip,
                   active ? styles.periodChipActive : null,
                 ]}
-                onPress={() => {
-                  setCustomYear(null);
-                  setCustomMonth(null);
-                  setTimeframe(chip.key);
-                }}
+                onPress={() => selectPeriodChip(chip.key)}
               >
                 <Text
                   style={[
@@ -513,140 +310,194 @@ export default function VendorCommissionScreen() {
             <Text style={styles.errorText}>{commissionError}</Text>
           </View>
         ) : null}
+      </>
+    ),
+    [
+      pendingCount,
+      commissionPagination.total,
+      handleGoWithdrawals,
+      commissionSummary?.periodEarned,
+      commissionSummary?.periodWithdrawn,
+      currency,
+      customYear,
+      timeframe,
+      selectPeriodChip,
+      openCustomPicker,
+      customChipLabel,
+      typeFilter,
+      setTypeFilter,
+      commissionError,
+    ]
+  );
 
-        {isLoadingCommission && commissionTransactions.length === 0 ? (
-          <MetricsAndListSkeleton count={4} />
-        ) : commissionTransactions.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <Ionicons name="receipt-outline" size={26} color="#94A3B8" />
-            <Text style={styles.emptyTitle}>No commission transactions</Text>
-            <Text style={styles.emptySub}>
-              No commission credits or payouts match the selected period.
-            </Text>
+  const listEmpty = useMemo(() => {
+    if (isLoadingCommission && commissionTransactions.length === 0) {
+      return <MetricsAndListSkeleton count={4} />;
+    }
+    return (
+      <View style={styles.emptyBox}>
+        <Ionicons name="receipt-outline" size={26} color="#94A3B8" />
+        <Text style={styles.emptyTitle}>No commission transactions</Text>
+        <Text style={styles.emptySub}>
+          No commission credits or payouts match the selected period.
+        </Text>
+      </View>
+    );
+  }, [isLoadingCommission, commissionTransactions.length]);
+
+  const listFooter = useMemo(() => {
+    if (commissionTransactions.length === 0) return undefined;
+    return (
+      <View style={styles.paginationFooter}>
+        <Text style={styles.paginationMeta}>
+          Showing {commissionTransactions.length} of{" "}
+          {commissionPagination.total}
+        </Text>
+
+        {isLoadingMoreCommission ? (
+          <View style={styles.loadingMoreRow}>
+            <ActivityIndicator size="small" color="#2621F3" />
+            <Text style={styles.loadingMoreText}>Loading next 10...</Text>
           </View>
+        ) : commissionPagination.hasMore ? (
+          <Pressable style={styles.loadMoreBtn} onPress={handleLoadMore}>
+            <Text style={styles.loadMoreBtnText}>Load More 10</Text>
+            <Ionicons name="chevron-down" size={14} color="#2621F3" />
+          </Pressable>
         ) : (
-          <>
-            {commissionTransactions.map(renderCommissionRow)}
-
-            {/* Bottom Pagination Footer with ActivityIndicator */}
-            <View style={styles.paginationFooter}>
-              <Text style={styles.paginationMeta}>
-                Showing {commissionTransactions.length} of{" "}
-                {commissionPagination.total}
-              </Text>
-
-              {isLoadingMoreCommission ? (
-                <View style={styles.loadingMoreRow}>
-                  <ActivityIndicator size="small" color="#2621F3" />
-                  <Text style={styles.loadingMoreText}>Loading next 10...</Text>
-                </View>
-              ) : commissionPagination.hasMore ? (
-                <Pressable style={styles.loadMoreBtn} onPress={handleLoadMore}>
-                  <Text style={styles.loadMoreBtnText}>Load More 10</Text>
-                  <Ionicons name="chevron-down" size={14} color="#2621F3" />
-                </Pressable>
-              ) : (
-                <Text style={styles.endOfListText}>
-                  All transactions loaded
-                </Text>
-              )}
-            </View>
-          </>
+          <Text style={styles.endOfListText}>All transactions loaded</Text>
         )}
-      </ScrollView>
+      </View>
+    );
+  }, [
+    commissionTransactions.length,
+    commissionPagination.total,
+    commissionPagination.hasMore,
+    isLoadingMoreCommission,
+    handleLoadMore,
+  ]);
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
+      <FlatList
+        data={commissionTransactions}
+        keyExtractor={keyExtractor}
+        renderItem={renderItem}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={listEmpty}
+        ListFooterComponent={listFooter}
+        contentContainerStyle={contentContainerStyle}
+        showsVerticalScrollIndicator={false}
+        onEndReached={handleLoadMore}
+        onEndReachedThreshold={0.35}
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        removeClippedSubviews
+        refreshControl={
+          <RefreshControl
+            refreshing={
+              isRefreshing || (isLoadingCommission && !isLoadingMoreCommission)
+            }
+            onRefresh={handleRefresh}
+          />
+        }
+      />
 
       {/* Specific Month / Year Filter Modal */}
-      <Modal
-        visible={pickerOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setPickerOpen(false)}
-      >
-        <View style={styles.sheetBackdrop}>
-          <View
-            style={[
-              styles.sheetCard,
-              { paddingBottom: getBottomSafePadding(insets, 48) },
-            ]}
-          >
-            <View style={styles.sheetHandle} />
-            <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle}>Filter by Month & Year</Text>
-              <Pressable
-                onPress={() => setPickerOpen(false)}
-                style={styles.closeBtn}
-                hitSlop={8}
-              >
-                <Ionicons name="close" size={19} color="#4B5563" />
-              </Pressable>
-            </View>
+      {pickerOpen ? (
+        <Modal
+          visible
+          transparent
+          animationType="slide"
+          onRequestClose={closeCustomPicker}
+        >
+          <View style={styles.sheetBackdrop}>
+            <View
+              style={[
+                styles.sheetCard,
+                { paddingBottom: getBottomSafePadding(insets, 48) },
+              ]}
+            >
+              <View style={styles.sheetHandle} />
+              <View style={styles.sheetHeader}>
+                <Text style={styles.sheetTitle}>Filter by Month & Year</Text>
+                <Pressable
+                  onPress={closeCustomPicker}
+                  style={styles.closeBtn}
+                  hitSlop={8}
+                >
+                  <Ionicons name="close" size={19} color="#4B5563" />
+                </Pressable>
+              </View>
 
-            <Text style={styles.pickerLabel}>Select Year</Text>
-            <View style={styles.yearGrid}>
-              {yearOptions.map((y) => {
-                const active = draftYear === y;
-                return (
-                  <Pressable
-                    key={y}
-                    style={[
-                      styles.gridChip,
-                      active ? styles.gridChipActive : null,
-                    ]}
-                    onPress={() => setDraftYear(y)}
-                  >
-                    <Text
+              <Text style={styles.pickerLabel}>Select Year</Text>
+              <View style={styles.yearGrid}>
+                {yearOptions.map((y) => {
+                  const active = draftYear === y;
+                  return (
+                    <Pressable
+                      key={y}
                       style={[
-                        styles.gridChipText,
-                        active ? styles.gridChipTextActive : null,
+                        styles.gridChip,
+                        active ? styles.gridChipActive : null,
                       ]}
+                      onPress={() => setDraftYear(y)}
                     >
-                      {y}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+                      <Text
+                        style={[
+                          styles.gridChipText,
+                          active ? styles.gridChipTextActive : null,
+                        ]}
+                      >
+                        {y}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
 
-            <Text style={styles.pickerLabel}>
-              Select Month (or All Months for Full Year)
-            </Text>
-            <View style={styles.monthGrid}>
-              {MONTH_OPTIONS.map((m) => {
-                const active = draftMonth === m.value;
-                return (
-                  <Pressable
-                    key={String(m.value ?? "all")}
-                    style={[
-                      styles.monthChip,
-                      m.value === null ? { width: "100%" } : null,
-                      active ? styles.gridChipActive : null,
-                    ]}
-                    onPress={() => setDraftMonth(m.value)}
-                  >
-                    <Text
+              <Text style={styles.pickerLabel}>
+                Select Month (or All Months for Full Year)
+              </Text>
+              <View style={styles.monthGrid}>
+                {COMMISSION_MONTH_OPTIONS.map((m) => {
+                  const active = draftMonth === m.value;
+                  return (
+                    <Pressable
+                      key={String(m.value ?? "all")}
                       style={[
-                        styles.gridChipText,
-                        active ? styles.gridChipTextActive : null,
+                        styles.monthChip,
+                        m.value === null ? { width: "100%" } : null,
+                        active ? styles.gridChipActive : null,
                       ]}
+                      onPress={() => setDraftMonth(m.value)}
                     >
-                      {m.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+                      <Text
+                        style={[
+                          styles.gridChipText,
+                          active ? styles.gridChipTextActive : null,
+                        ]}
+                      >
+                        {m.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
 
-            <View style={styles.sheetActions}>
-              <Pressable style={styles.resetBtn} onPress={clearCustomPicker}>
-                <Text style={styles.resetBtnText}>Reset</Text>
-              </Pressable>
-              <Pressable style={styles.applyBtn} onPress={applyCustomPicker}>
-                <Text style={styles.applyBtnText}>Apply Filter</Text>
-              </Pressable>
+              <View style={styles.sheetActions}>
+                <Pressable style={styles.resetBtn} onPress={clearCustomPicker}>
+                  <Text style={styles.resetBtnText}>Reset</Text>
+                </Pressable>
+                <Pressable style={styles.applyBtn} onPress={applyCustomPicker}>
+                  <Text style={styles.applyBtnText}>Apply Filter</Text>
+                </Pressable>
+              </View>
             </View>
           </View>
-        </View>
-      </Modal>
+        </Modal>
+      ) : null}
     </SafeAreaView>
   );
 }

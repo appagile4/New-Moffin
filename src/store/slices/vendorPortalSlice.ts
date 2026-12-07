@@ -1,4 +1,5 @@
-import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { createAsyncThunk, createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import type { ProfilePhotoAsset } from "@/services/vendorAuthApi";
 import {
   addBankAccountApi,
@@ -84,6 +85,9 @@ export interface VendorPortalState {
   documents: VendorDocumentItem[];
   isLoadingDocuments: boolean;
   destinations: CompanyPaymentDestination[];
+  destinationsPagination: PaginationMeta;
+  isLoadingDestinations: boolean;
+  isLoadingMoreDestinations: boolean;
   topUps: TopUpRequestItem[];
   topUpsPagination: PaginationMeta;
   isLoadingTopUps: boolean;
@@ -145,6 +149,9 @@ const initialState: VendorPortalState = {
   documents: [],
   isLoadingDocuments: false,
   destinations: [],
+  destinationsPagination: DEFAULT_PAGINATION(15),
+  isLoadingDestinations: false,
+  isLoadingMoreDestinations: false,
   topUps: [],
   topUpsPagination: DEFAULT_PAGINATION(20),
   isLoadingTopUps: false,
@@ -171,6 +178,69 @@ const initialState: VendorPortalState = {
   error: null,
 };
 
+const PORTAL_CACHE_PREFIX = "@moffin_vendor_portal_cache";
+
+const getPortalCacheKey = (vendorId?: string | null): string =>
+  vendorId ? `${PORTAL_CACHE_PREFIX}:${vendorId}` : PORTAL_CACHE_PREFIX;
+
+interface CachedPortalSnapshot {
+  wallet: VendorWalletSummary | null;
+  overviewStats: VendorOverviewStats | null;
+  topUps: TopUpRequestItem[];
+  topUpsPagination: PaginationMeta;
+  incomingPayments: ClientPaymentRequestItem[];
+  incomingPagination: PaginationMeta;
+  withdrawals: VendorWithdrawalItem[];
+  withdrawalEligibility: VendorWithdrawalEligibilityReport | null;
+  withdrawalsPagination: PaginationMeta;
+  tierProgress: VendorTierProgress | null;
+  fcfsStatus: FcfsQueueStatus | null;
+  savedAt: number;
+}
+
+const savePortalSnapshotCache = async (
+  vendorId: string | null | undefined,
+  snapshot: CachedPortalSnapshot
+): Promise<void> => {
+  if (!vendorId) return;
+  try {
+    await AsyncStorage.setItem(
+      getPortalCacheKey(vendorId),
+      JSON.stringify(snapshot)
+    );
+  } catch {
+    // Non-fatal cache write failure
+  }
+};
+
+export const hydratePortalCacheThunk = createAsyncThunk<
+  CachedPortalSnapshot | null,
+  string | null
+>("vendorPortal/hydrateCache", async (vendorId) => {
+  if (!vendorId) return null;
+  try {
+    const raw = await AsyncStorage.getItem(getPortalCacheKey(vendorId));
+    if (!raw) return null;
+    return JSON.parse(raw) as CachedPortalSnapshot;
+  } catch {
+    return null;
+  }
+});
+
+let dashboardBundleInFlight = false;
+
+interface DashboardCorePayload {
+  wallet: VendorWalletSummary;
+  overviewStats: VendorOverviewStats;
+  topUps: TopUpRequestItem[];
+  topUpsPagination: PaginationMeta;
+  incomingPayments: ClientPaymentRequestItem[];
+  incomingPagination: PaginationMeta;
+  withdrawals: VendorWithdrawalItem[];
+  withdrawalEligibility: VendorWithdrawalEligibilityReport | null;
+  withdrawalsPagination: PaginationMeta;
+}
+
 const extractToken = (getState: () => unknown): string => {
   const token = (getState() as { vendorAuth?: { token?: string | null } })
     ?.vendorAuth?.token;
@@ -179,6 +249,10 @@ const extractToken = (getState: () => unknown): string => {
   }
   return token;
 };
+
+const extractVendorId = (getState: () => unknown): string | null =>
+  (getState() as { vendorAuth?: { vendor?: { id?: string } | null } })
+    ?.vendorAuth?.vendor?.id ?? null;
 
 const toErrorMessage = (err: unknown, fallback: string): string =>
   err instanceof Error ? err.message : fallback;
@@ -200,60 +274,120 @@ export const fetchDashboardBundleThunk = createAsyncThunk<
     tierProgress: VendorTierProgress;
     fcfsStatus: FcfsQueueStatus;
   },
-  { timeframe?: "today" | "week" | "month" | "year" | "all"; silent?: boolean } | void,
+  {
+    timeframe?: "today" | "week" | "month" | "year" | "all";
+    silent?: boolean;
+    force?: boolean;
+  } | void,
   { rejectValue: string }
->("vendorPortal/fetchDashboardBundle", async (args, { getState, dispatch, rejectWithValue }) => {
-  try {
-    const token = extractToken(getState);
-    const timeframe = args?.timeframe ?? "month";
+>(
+  "vendorPortal/fetchDashboardBundle",
+  async (args, { getState, dispatch, rejectWithValue }) => {
+    dashboardBundleInFlight = true;
+    try {
+      const token = extractToken(getState);
+      const vendorId = extractVendorId(getState);
+      const timeframe = args?.timeframe ?? "month";
 
-    const [
-      profile,
-      wallet,
-      overviewStats,
-      ledgerRes,
-      topUpsRes,
-      incomingRes,
-      withdrawalsRes,
-      tierProgress,
-      fcfsStatus,
-    ] = await Promise.all([
-      getVendorFullProfileApi(token),
-      getVendorWalletApi(token),
-      getVendorOverviewStatsApi(token, timeframe),
-      getVendorWalletTransactionsApi(token, { page: 1, limit: 20 }),
-      getTopUpsApi(token, { page: 1, limit: 20 }),
-      getIncomingPaymentRequestsApi(token, { page: 1, limit: 20 }),
-      getWithdrawalsApi(token, { page: 1, limit: 20 }),
-      getTierProgressApi(token),
-      getFcfsStatusApi(token),
-    ]);
+      // Start all network requests in parallel, but resolve core first-paint data immediately
+      const walletPromise = getVendorWalletApi(token);
+      const overviewPromise = getVendorOverviewStatsApi(token, timeframe);
+      const topUpsPromise = getTopUpsApi(token, { page: 1, limit: 15 });
+      const incomingPromise = getIncomingPaymentRequestsApi(token, {
+        page: 1,
+        limit: 15,
+      });
+      const withdrawalsPromise = getWithdrawalsApi(token, { page: 1, limit: 15 });
 
-    dispatch(syncVendorProfileLocally(profile));
+      const profilePromise = getVendorFullProfileApi(token);
+      const ledgerPromise = getVendorWalletTransactionsApi(token, {
+        page: 1,
+        limit: 20,
+      });
+      const tierPromise = getTierProgressApi(token);
+      const fcfsPromise = getFcfsStatusApi(token);
 
-    return {
-      profile,
-      wallet,
-      overviewStats,
-      ledgerTransactions: ledgerRes.transactions,
-      ledgerPagination: ledgerRes.pagination,
-      topUps: topUpsRes.topUps,
-      topUpsPagination: topUpsRes.pagination,
-      incomingPayments: incomingRes.transactions,
-      incomingPagination: incomingRes.pagination,
-      withdrawals: withdrawalsRes.withdrawals,
-      withdrawalEligibility:
-        withdrawalsRes.eligibility ?? tierProgress.withdrawalEligibility ?? null,
-      withdrawalsPagination: withdrawalsRes.pagination,
-      tierProgress,
-      fcfsStatus,
-    };
-  } catch (err) {
-    return rejectWithValue(
-      toErrorMessage(err, "Failed to load vendor dashboard data.")
-    );
+      const [wallet, overviewStats, topUpsRes, incomingRes, withdrawalsRes] =
+        await Promise.all([
+          walletPromise,
+          overviewPromise,
+          topUpsPromise,
+          incomingPromise,
+          withdrawalsPromise,
+        ]);
+
+      dispatch(
+        applyDashboardCoreSnapshot({
+          wallet,
+          overviewStats,
+          topUps: topUpsRes.topUps,
+          topUpsPagination: topUpsRes.pagination,
+          incomingPayments: incomingRes.transactions,
+          incomingPagination: incomingRes.pagination,
+          withdrawals: withdrawalsRes.withdrawals,
+          withdrawalEligibility: withdrawalsRes.eligibility ?? null,
+          withdrawalsPagination: withdrawalsRes.pagination,
+        })
+      );
+
+      const [profile, ledgerRes, tierProgress, fcfsStatus] = await Promise.all([
+        profilePromise,
+        ledgerPromise,
+        tierPromise,
+        fcfsPromise,
+      ]);
+
+      dispatch(syncVendorProfileLocally(profile));
+
+      const finalEligibility =
+        withdrawalsRes.eligibility ?? tierProgress.withdrawalEligibility ?? null;
+
+      void savePortalSnapshotCache(vendorId, {
+        wallet,
+        overviewStats,
+        topUps: topUpsRes.topUps,
+        topUpsPagination: topUpsRes.pagination,
+        incomingPayments: incomingRes.transactions,
+        incomingPagination: incomingRes.pagination,
+        withdrawals: withdrawalsRes.withdrawals,
+        withdrawalEligibility: finalEligibility,
+        withdrawalsPagination: withdrawalsRes.pagination,
+        tierProgress,
+        fcfsStatus,
+        savedAt: Date.now(),
+      });
+
+      return {
+        profile,
+        wallet,
+        overviewStats,
+        ledgerTransactions: ledgerRes.transactions,
+        ledgerPagination: ledgerRes.pagination,
+        topUps: topUpsRes.topUps,
+        topUpsPagination: topUpsRes.pagination,
+        incomingPayments: incomingRes.transactions,
+        incomingPagination: incomingRes.pagination,
+        withdrawals: withdrawalsRes.withdrawals,
+        withdrawalEligibility: finalEligibility,
+        withdrawalsPagination: withdrawalsRes.pagination,
+        tierProgress,
+        fcfsStatus,
+      };
+    } catch (err) {
+      return rejectWithValue(
+        toErrorMessage(err, "Failed to load vendor dashboard data.")
+      );
+    } finally {
+      dashboardBundleInFlight = false;
+    }
+  },
+  {
+    condition: (args) => {
+      if (args?.force || args?.silent) return true;
+      return !dashboardBundleInFlight;
+    },
   }
-});
+);
 
 export const fetchLedgerTransactionsThunk = createAsyncThunk<
   {
@@ -659,9 +793,84 @@ export const deleteDocumentThunk = createAsyncThunk<
 // DESTINATIONS, TOP-UPS & PROOFS THUNKS
 // =============================================================================
 
+const normalizeDestinationsPagination = (
+  pagination: PaginationMeta | undefined,
+  count: number,
+  page: number,
+  limit: number
+): PaginationMeta => {
+  if (!pagination) {
+    return {
+      total: count,
+      page: 1,
+      limit: Math.max(limit, count),
+      totalPages: 1,
+      hasMore: false,
+    };
+  }
+  const resolvedPage = pagination.page ?? page;
+  const resolvedTotalPages = Math.max(1, pagination.totalPages ?? 1);
+  return {
+    total: pagination.total ?? count,
+    page: resolvedPage,
+    limit: pagination.limit ?? limit,
+    totalPages: resolvedTotalPages,
+    hasMore: pagination.hasMore ?? resolvedPage < resolvedTotalPages,
+  };
+};
+
+export const fetchPaymentDestinationsThunk = createAsyncThunk<
+  {
+    destinations: CompanyPaymentDestination[];
+    pagination: PaginationMeta;
+    append: boolean;
+  },
+  {
+    includeAllCountries?: boolean;
+    type?: "bank" | "wallet";
+    search?: string;
+    page?: number;
+    limit?: number;
+    append?: boolean;
+  } | void,
+  { rejectValue: string }
+>(
+  "vendorPortal/fetchPaymentDestinations",
+  async (args, { getState, rejectWithValue }) => {
+    try {
+      const token = extractToken(getState);
+      const append = Boolean(args?.append);
+      const page = args?.page ?? 1;
+      const limit = args?.limit ?? (args?.includeAllCountries ? 15 : 50);
+      const res = await getPaymentDestinationsApi(token, {
+        includeAllCountries: args?.includeAllCountries,
+        type: args?.type,
+        search: args?.search,
+        page,
+        limit,
+      });
+      return {
+        destinations: res.destinations,
+        pagination: normalizeDestinationsPagination(
+          res.pagination,
+          res.destinations.length,
+          page,
+          limit
+        ),
+        append,
+      };
+    } catch (err) {
+      return rejectWithValue(
+        toErrorMessage(err, "Failed to load payment destinations.")
+      );
+    }
+  }
+);
+
 export const fetchTopUpsBundleThunk = createAsyncThunk<
   {
     destinations: CompanyPaymentDestination[];
+    destinationsPagination?: PaginationMeta;
     topUps: TopUpRequestItem[];
     pagination: PaginationMeta;
     bankAccounts: VendorBankAccount[];
@@ -675,6 +884,8 @@ export const fetchTopUpsBundleThunk = createAsyncThunk<
     limit?: number;
     append?: boolean;
     silent?: boolean;
+    destinationType?: "bank" | "wallet";
+    destinationSearch?: string;
   } | void,
   { rejectValue: string }
 >("vendorPortal/fetchTopUpsBundle", async (args, { getState, rejectWithValue }) => {
@@ -700,9 +911,14 @@ export const fetchTopUpsBundleThunk = createAsyncThunk<
       };
     }
 
+    const destLimit = args?.includeAllCountries ? 15 : 50;
     const [destRes, topUpsRes, bankAccounts, wallets] = await Promise.all([
       getPaymentDestinationsApi(token, {
         includeAllCountries: args?.includeAllCountries,
+        type: args?.destinationType,
+        search: args?.destinationSearch,
+        page: 1,
+        limit: destLimit,
       }),
       getTopUpsApi(token, {
         page,
@@ -714,6 +930,12 @@ export const fetchTopUpsBundleThunk = createAsyncThunk<
     ]);
     return {
       destinations: destRes.destinations,
+      destinationsPagination: normalizeDestinationsPagination(
+        destRes.pagination,
+        destRes.destinations.length,
+        1,
+        destLimit
+      ),
       topUps: topUpsRes.topUps,
       pagination: topUpsRes.pagination,
       bankAccounts,
@@ -1004,9 +1226,45 @@ const vendorPortalSlice = createSlice({
     clearPortalError: (state) => {
       state.error = null;
     },
+    applyDashboardCoreSnapshot: (
+      state,
+      action: PayloadAction<DashboardCorePayload>
+    ) => {
+      state.wallet = action.payload.wallet;
+      state.overviewStats = action.payload.overviewStats;
+      state.topUps = action.payload.topUps;
+      state.topUpsPagination = action.payload.topUpsPagination;
+      state.incomingPayments = action.payload.incomingPayments;
+      state.incomingPagination = action.payload.incomingPagination;
+      state.withdrawals = action.payload.withdrawals;
+      if (action.payload.withdrawalEligibility !== null) {
+        state.withdrawalEligibility = action.payload.withdrawalEligibility;
+      }
+      state.withdrawalsPagination = action.payload.withdrawalsPagination;
+      state.isLoadingDashboard = false;
+      state.lastLoadedAt = Date.now();
+      state.error = null;
+    },
   },
   extraReducers: (builder) => {
     builder
+      .addCase(hydratePortalCacheThunk.fulfilled, (state, action) => {
+        const cached = action.payload;
+        if (!cached || state.wallet !== null) return;
+        state.wallet = cached.wallet;
+        state.overviewStats = cached.overviewStats;
+        state.topUps = cached.topUps ?? [];
+        state.topUpsPagination = cached.topUpsPagination ?? state.topUpsPagination;
+        state.incomingPayments = cached.incomingPayments ?? [];
+        state.incomingPagination =
+          cached.incomingPagination ?? state.incomingPagination;
+        state.withdrawals = cached.withdrawals ?? [];
+        state.withdrawalEligibility = cached.withdrawalEligibility ?? null;
+        state.withdrawalsPagination =
+          cached.withdrawalsPagination ?? state.withdrawalsPagination;
+        state.tierProgress = cached.tierProgress ?? null;
+        state.fcfsStatus = cached.fcfsStatus ?? null;
+      })
       .addCase(fetchDashboardBundleThunk.pending, (state, action) => {
         if (!action.meta.arg?.silent) {
           state.isLoadingDashboard = true;
@@ -1166,6 +1424,33 @@ const vendorPortalSlice = createSlice({
       .addCase(deleteDocumentThunk.fulfilled, (state, action) => {
         state.documents = state.documents.filter((d) => d.id !== action.payload);
       })
+      .addCase(fetchPaymentDestinationsThunk.pending, (state, action) => {
+        const isAppend = Boolean(action.meta.arg && action.meta.arg.append);
+        if (isAppend) {
+          state.isLoadingMoreDestinations = true;
+        } else {
+          state.isLoadingDestinations = true;
+        }
+      })
+      .addCase(fetchPaymentDestinationsThunk.fulfilled, (state, action) => {
+        state.isLoadingDestinations = false;
+        state.isLoadingMoreDestinations = false;
+        state.destinationsPagination = action.payload.pagination;
+        if (action.payload.append) {
+          const seen = new Set(state.destinations.map((d) => d.id));
+          const fresh = action.payload.destinations.filter((d) => !seen.has(d.id));
+          state.destinations = [...state.destinations, ...fresh];
+        } else {
+          state.destinations = action.payload.destinations;
+        }
+      })
+      .addCase(fetchPaymentDestinationsThunk.rejected, (state, action) => {
+        state.isLoadingDestinations = false;
+        state.isLoadingMoreDestinations = false;
+        if (!action.meta.aborted) {
+          state.error = action.payload ?? null;
+        }
+      })
       .addCase(fetchTopUpsBundleThunk.pending, (state, action) => {
         const isAppend = Boolean(action.meta.arg && action.meta.arg.append);
         const isSilent = Boolean(action.meta.arg && action.meta.arg.silent);
@@ -1184,6 +1469,9 @@ const vendorPortalSlice = createSlice({
           state.topUps = [...state.topUps, ...fresh];
         } else {
           state.destinations = action.payload.destinations;
+          if (action.payload.destinationsPagination) {
+            state.destinationsPagination = action.payload.destinationsPagination;
+          }
           state.topUps = action.payload.topUps;
           state.bankAccounts = action.payload.bankAccounts;
           state.wallets = action.payload.wallets;
@@ -1425,5 +1713,6 @@ const vendorPortalSlice = createSlice({
   },
 });
 
-export const { clearPortalError } = vendorPortalSlice.actions;
+export const { clearPortalError, applyDashboardCoreSnapshot } =
+  vendorPortalSlice.actions;
 export default vendorPortalSlice.reducer;

@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import React from "react";
+import React, { useRef } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 interface VendorSubScreenHeaderProps {
@@ -14,11 +14,25 @@ export const VendorSubScreenHeader: React.FC<VendorSubScreenHeaderProps> = ({
   subtitle,
   rightSlot,
 }) => {
+  const lastBackTapRef = useRef(0);
+
+  const handleBack = () => {
+    const now = Date.now();
+    if (now - lastBackTapRef.current < 350) return;
+    lastBackTapRef.current = now;
+
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/(vendor)/dashboard");
+    }
+  };
+
   return (
     <View style={styles.row}>
       <Pressable
         style={styles.backBtn}
-        onPress={() => router.back()}
+        onPress={handleBack}
         hitSlop={8}
         accessibilityRole="button"
         accessibilityLabel="Go back"

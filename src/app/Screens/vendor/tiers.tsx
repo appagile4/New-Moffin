@@ -15,6 +15,7 @@ import { MetricsAndListSkeleton } from "@/components/vendor/VendorSkeletons";
 import { VendorSubScreenHeader } from "@/components/vendor/VendorSubScreenHeader";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { fetchTiersBundleThunk } from "@/store/slices/vendorPortalSlice";
+import { formatAmountForCurrency } from "@/store/slices/vendorWalletSlice";
 import { getBottomSafePadding } from "@/utils/layout";
 import { formatDateTimeLabel } from "@/utils/walletMetrics";
 
@@ -22,6 +23,7 @@ export default function VendorTiersScreen() {
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.vendorAuth.token);
+  const currency = useAppSelector((state) => state.vendorWallet.currency);
   const { tiers, tierProgress, monthlyHistory, tierMovements, isLoadingTiers } =
     useAppSelector((state) => state.vendorPortal);
 
@@ -91,12 +93,20 @@ export default function VendorTiersScreen() {
 
           <View style={styles.heroFooter}>
             <Text style={styles.heroMeta}>
-              Monthly Top-up: ₹{" "}
-              {(tierProgress?.totalMonthlyTopUp ?? 0).toLocaleString("en-IN")}
+              Monthly Top-up:{" "}
+              {formatAmountForCurrency(
+                tierProgress?.totalMonthlyTopUp ?? 0,
+                currency,
+                { maximumFractionDigits: 0 }
+              )}
             </Text>
             <Text style={styles.heroMeta}>
               {tierProgress?.nextTierName
-                ? `₹ ${(tierProgress.amountToNextTier ?? 0).toLocaleString("en-IN")} to ${tierProgress.nextTierName}`
+                ? `${formatAmountForCurrency(
+                    tierProgress.amountToNextTier ?? 0,
+                    currency,
+                    { maximumFractionDigits: 0 }
+                  )} to ${tierProgress.nextTierName}`
                 : "Max Tier Reached"}
             </Text>
           </View>
@@ -121,10 +131,10 @@ export default function VendorTiersScreen() {
           </View>
           <Text style={styles.itemMeta}>
             {tierProgress?.isWithdrawalEligible
-              ? "Your withdrawal eligibility is unlocked. Minimum withdrawal amount is ₹25,000, subject to available wallet balance."
+              ? `Your withdrawal eligibility is unlocked. Minimum withdrawal amount is ${formatAmountForCurrency(25000, currency, { maximumFractionDigits: 0 })}, subject to available wallet balance.`
               : (tierProgress?.silverVAchievementCount ?? 0) === 1
                 ? "Complete one more Silver V Tier achievement to unlock withdrawals."
-                : "Achieve Silver V Tier at least 2 times in any month/year to permanently unlock withdrawals (min ₹25,000)."}
+                : `Achieve Silver V Tier at least 2 times in any month/year to permanently unlock withdrawals (min ${formatAmountForCurrency(25000, currency, { maximumFractionDigits: 0 })}).`}
           </Text>
         </View>
 
@@ -173,9 +183,14 @@ export default function VendorTiersScreen() {
                     <Text style={styles.rateText}>{tier.commissionRate}%</Text>
                   </View>
                   <Text style={styles.itemMeta}>
-                    {tier.divisionGroup} • Range: ₹
-                    {tier.minTopUp.toLocaleString("en-IN")} – ₹
-                    {tier.maxTopUp.toLocaleString("en-IN")}
+                    {tier.divisionGroup} • Range:{" "}
+                    {formatAmountForCurrency(tier.minTopUp, currency, {
+                      maximumFractionDigits: 0,
+                    })}{" "}
+                    –{" "}
+                    {formatAmountForCurrency(tier.maxTopUp, currency, {
+                      maximumFractionDigits: 0,
+                    })}
                   </Text>
                 </View>
               );
@@ -192,8 +207,11 @@ export default function VendorTiersScreen() {
                     </Text>
                   </View>
                   <Text style={styles.itemMeta}>
-                    Top-Up Volume: ₹{m.totalTopUp.toLocaleString("en-IN")} •{" "}
-                    {m.isClosed ? "Closed Cycle" : "Active Month"}
+                    Top-Up Volume:{" "}
+                    {formatAmountForCurrency(m.totalTopUp, currency, {
+                      maximumFractionDigits: 0,
+                    })}{" "}
+                    • {m.isClosed ? "Closed Cycle" : "Active Month"}
                   </Text>
                 </View>
               ))

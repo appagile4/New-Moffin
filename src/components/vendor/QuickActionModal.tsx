@@ -3,6 +3,8 @@ import { router } from "expo-router";
 import React from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useAppSelector } from "@/store/hooks";
+import { formatAmountForCurrency } from "@/store/slices/vendorWalletSlice";
 import { getBottomSafePadding } from "@/utils/layout";
 
 interface QuickActionModalProps {
@@ -66,6 +68,7 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
   onClose,
 }) => {
   const insets = useSafeAreaInsets();
+  const currency = useAppSelector((state) => state.vendorWallet.currency);
   if (!visible) return null;
 
   return (
@@ -100,7 +103,12 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
               { paddingBottom: getBottomSafePadding(insets, 40) },
             ]}
           >
-            {HUB_ITEMS.map((item) => (
+            {HUB_ITEMS.map((item) => {
+              const subtitle =
+                item.route === "/Screens/vendor/withdrawals"
+                  ? `Request commission payouts (Min ${formatAmountForCurrency(25000, currency, { maximumFractionDigits: 0 })}) & confirm`
+                  : item.subtitle;
+              return (
               <Pressable
                 key={item.route}
                 style={styles.rowCard}
@@ -114,11 +122,12 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
                 </View>
                 <View style={styles.rowTextWrap}>
                   <Text style={styles.rowTitle}>{item.title}</Text>
-                  <Text style={styles.rowSubtitle}>{item.subtitle}</Text>
+                  <Text style={styles.rowSubtitle}>{subtitle}</Text>
                 </View>
                 <Ionicons name="chevron-forward" size={18} color="#9CA3AF" />
               </Pressable>
-            ))}
+            );
+            })}
           </ScrollView>
         </View>
       </View>

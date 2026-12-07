@@ -24,6 +24,35 @@ import type {
 const STORAGE_PUSH_TOKEN_KEY = "@moffin_expo_push_token";
 const STORAGE_REGISTERED_SIG_KEY = "@moffin_expo_push_registered_sig";
 const STORAGE_PROMPTED_KEY = "@moffin_push_permission_prompted";
+const STORAGE_NOTIFICATIONS_ENABLED_KEY = "@moffin_notifications_enabled";
+
+let foregroundNotificationsAllowed = true;
+
+export const getNotificationEnabledPrefAsync = async (): Promise<boolean> => {
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_NOTIFICATIONS_ENABLED_KEY);
+    const enabled = raw !== "false";
+    foregroundNotificationsAllowed = enabled;
+    return enabled;
+  } catch {
+    return true;
+  }
+};
+
+export const setNotificationEnabledPrefAsync = async (
+  enabled: boolean
+): Promise<boolean> => {
+  foregroundNotificationsAllowed = enabled;
+  try {
+    await AsyncStorage.setItem(
+      STORAGE_NOTIFICATIONS_ENABLED_KEY,
+      enabled ? "true" : "false"
+    );
+  } catch {
+    // non-fatal
+  }
+  return enabled;
+};
 
 export const isAndroidExpoGoRuntime = (): boolean => {
   try {
@@ -33,14 +62,14 @@ export const isAndroidExpoGoRuntime = (): boolean => {
   }
 };
 
-// Foreground presentation behavior: show banner, show in tray list, play sound, update badge
+// Foreground presentation behavior respects user's in-app notification toggle
 try {
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: true,
-      shouldSetBadge: true,
+      shouldShowBanner: foregroundNotificationsAllowed,
+      shouldShowList: foregroundNotificationsAllowed,
+      shouldPlaySound: foregroundNotificationsAllowed,
+      shouldSetBadge: foregroundNotificationsAllowed,
     }),
   });
 } catch {
@@ -71,7 +100,6 @@ export const setupAndroidNotificationChannelsAsync = async (): Promise<void> => 
           importance: AndroidImportance.HIGH,
           vibrationPattern: [0, 250, 250, 250],
           lightColor: "#2621F3",
-          sound: "default",
           lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
           showBadge: true,
         }),
@@ -81,7 +109,6 @@ export const setupAndroidNotificationChannelsAsync = async (): Promise<void> => 
           importance: AndroidImportance.MAX,
           vibrationPattern: [0, 300, 150, 300],
           lightColor: "#16A34A",
-          sound: "default",
           enableLights: true,
           enableVibrate: true,
           lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
@@ -93,7 +120,6 @@ export const setupAndroidNotificationChannelsAsync = async (): Promise<void> => 
           importance: AndroidImportance.MAX,
           vibrationPattern: [0, 250, 200, 250],
           lightColor: "#2621F3",
-          sound: "default",
           enableLights: true,
           enableVibrate: true,
           lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
@@ -105,7 +131,6 @@ export const setupAndroidNotificationChannelsAsync = async (): Promise<void> => 
           importance: AndroidImportance.MAX,
           vibrationPattern: [0, 250, 200, 250],
           lightColor: "#7E22CE",
-          sound: "default",
           enableLights: true,
           enableVibrate: true,
           lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
@@ -117,7 +142,6 @@ export const setupAndroidNotificationChannelsAsync = async (): Promise<void> => 
           importance: AndroidImportance.HIGH,
           vibrationPattern: [0, 200, 150, 200],
           lightColor: "#0F766E",
-          sound: "default",
           lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
           showBadge: true,
         }),
@@ -125,7 +149,6 @@ export const setupAndroidNotificationChannelsAsync = async (): Promise<void> => 
           name: "Platform Announcements",
           description: "System announcements and general updates",
           importance: AndroidImportance.DEFAULT,
-          sound: "default",
           lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
           showBadge: true,
         }),
@@ -458,6 +481,48 @@ export const unregisterCachedPushTokenOnSignOutAsync = async (
     );
     await Notifications.setBadgeCountAsync(0).catch(() => undefined);
   }
+};
+
+export const disableNotificationsForDeviceAsync = async (
+  authToken: string | null
+): Promise<{
+  notificationsEnabled: false;
+  permissionState: PushPermissionState;
+}> => {
+  await setNotificationEnabledPrefAsync(false);
+  await unregisterCachedPushTokenOnSignOutAsync(authToken);
+  const permissionState = await getNotificationPermissionStateAsync();
+  return { notificationsEnabled: false, permissionState };
+};
+
+export const enableNotificationsForDeviceAsync = async ({
+  authToken,
+  userId,
+}: {
+  authToken: string | null;
+  userId: string | null;
+}): Promise<{
+  notificationsEnabled: boolean;
+  syncResult: AcquirePushTokenResult | null;
+  permissionState: PushPermissionState;
+}> => {
+  await setNotificationEnabledPrefAsync(true);
+  if (authToken && userId) {
+    const syncResult = await syncDevicePushTokenWithBackendAsync({
+      authToken,
+      userId,
+      allowPrompt: true,
+      forcePrompt: true,
+      forceReRegister: true,
+    });
+    return {
+      notificationsEnabled: true,
+      syncResult,
+      permissionState: syncResult.permissionState,
+    };
+  }
+  const permissionState = await getNotificationPermissionStateAsync();
+  return { notificationsEnabled: true, syncResult: null, permissionState };
 };
 
 export const getCachedExpoPushTokenAsync = async (): Promise<string | null> => {

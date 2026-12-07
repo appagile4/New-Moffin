@@ -1,6 +1,6 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import type { Tabs } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Animated,
   Dimensions,
@@ -89,43 +89,42 @@ interface AndroidTabItemProps {
   renderIcon: (color: string, focused?: boolean) => React.ReactNode;
 }
 
-const AndroidAnimatedTabItem: React.FC<AndroidTabItemProps> = ({
-  label,
-  isFocused,
-  onPress,
-  renderIcon,
-}) => {
-  const [focusAnim] = useState(() => new Animated.Value(isFocused ? 1 : 0));
+const AndroidAnimatedTabItem: React.FC<AndroidTabItemProps> = memo(
+  ({ label, isFocused, onPress, renderIcon }) => {
+    const [focusAnim] = useState(() => new Animated.Value(isFocused ? 1 : 0));
 
-  useEffect(() => {
-    Animated.spring(focusAnim, {
-      toValue: isFocused ? 1 : 0,
-      useNativeDriver: true,
-      damping: 16,
-      stiffness: 185,
-      mass: 0.85,
-    }).start();
-  }, [focusAnim, isFocused]);
+    useEffect(() => {
+      Animated.spring(focusAnim, {
+        toValue: isFocused ? 1 : 0,
+        useNativeDriver: true,
+        damping: 16,
+        stiffness: 185,
+        mass: 0.85,
+      }).start();
+    }, [focusAnim, isFocused]);
 
-  const iconTranslateY = focusAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, -12],
-  });
-
-  const iconScale = focusAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.96, 1.08],
-  });
-
-  const labelTranslateY = focusAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, -1.5],
-  });
-
-  const labelOpacity = focusAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.78, 1],
-  });
+    const { iconTranslateY, iconScale, labelTranslateY, labelOpacity } =
+      useMemo(
+        () => ({
+          iconTranslateY: focusAnim.interpolate({
+            inputRange: [0, 1],
+            outputRange: [0, -12],
+          }),
+          iconScale: focusAnim.interpolate({
+            inputRange: [0, 1],
+            outputRange: [0.96, 1.08],
+          }),
+          labelTranslateY: focusAnim.interpolate({
+            inputRange: [0, 1],
+            outputRange: [0, -1.5],
+          }),
+          labelOpacity: focusAnim.interpolate({
+            inputRange: [0, 1],
+            outputRange: [0.78, 1],
+          }),
+        }),
+        [focusAnim]
+      );
 
   return (
     <Pressable
@@ -165,8 +164,10 @@ const AndroidAnimatedTabItem: React.FC<AndroidTabItemProps> = ({
         </Animated.Text>
       </View>
     </Pressable>
-  );
-};
+    );
+  }
+);
+AndroidAnimatedTabItem.displayName = "AndroidAnimatedTabItem";
 
 const buildCurvedDeckPaths = (width: number, totalHeight: number) => {
   const svgWidth = Math.max(width * 2, 2);
@@ -187,112 +188,120 @@ const buildCurvedDeckPaths = (width: number, totalHeight: number) => {
   return { svgWidth, contourPath, fillPath };
 };
 
-const AndroidCurvedVendorTabBar: React.FC<TabBarProps> = ({
-  state,
-  emitter,
-  navigateToTab,
-  insets,
-}) => {
-  const visibleRoutes = state.routes
-    .map((route, originalIndex) => ({
-      route,
-      originalIndex,
-      meta: TAB_VISUALS[route.name],
-    }))
-    .filter(
-      (
-        entry
-      ): entry is {
-        route: (typeof state.routes)[number];
-        originalIndex: number;
-        meta: TabVisualMeta;
-      } => Boolean(entry.meta)
+const AndroidCurvedVendorTabBar: React.FC<TabBarProps> = memo(
+  ({ state, emitter, navigateToTab, insets }) => {
+    const { routes } = state;
+    const visibleRoutes = useMemo(
+      () =>
+        routes
+          .map((route, originalIndex) => ({
+            route,
+            originalIndex,
+            meta: TAB_VISUALS[route.name],
+          }))
+          .filter(
+            (
+              entry
+            ): entry is {
+              route: TabBarProps["state"]["routes"][number];
+              originalIndex: number;
+              meta: TabVisualMeta;
+            } => Boolean(entry.meta)
+          ),
+      [routes]
     );
 
-  const activeVisibleIndex = Math.max(
-    0,
-    visibleRoutes.findIndex((item) => item.originalIndex === state.index)
-  );
+    const activeVisibleIndex = Math.max(
+      0,
+      visibleRoutes.findIndex((item) => item.originalIndex === state.index)
+    );
 
-  const [barWidth, setBarWidth] = useState(
-    () => Dimensions.get("window").width || 360
-  );
-  const [slideIndex] = useState(() => new Animated.Value(activeVisibleIndex));
-  const [orbPulse] = useState(() => new Animated.Value(1));
+    const [barWidth, setBarWidth] = useState(
+      () => Dimensions.get("window").width || 360
+    );
+    const [slideIndex] = useState(() => new Animated.Value(activeVisibleIndex));
+    const [orbPulse] = useState(() => new Animated.Value(1));
 
-  useEffect(() => {
-    Animated.parallel([
-      Animated.spring(slideIndex, {
-        toValue: activeVisibleIndex,
-        useNativeDriver: true,
-        damping: 18,
-        stiffness: 175,
-        mass: 0.9,
-      }),
-      Animated.sequence([
-        Animated.timing(orbPulse, {
-          toValue: 0.92,
-          duration: 85,
+    useEffect(() => {
+      Animated.parallel([
+        Animated.spring(slideIndex, {
+          toValue: activeVisibleIndex,
           useNativeDriver: true,
+          damping: 18,
+          stiffness: 175,
+          mass: 0.9,
         }),
-        Animated.spring(orbPulse, {
-          toValue: 1,
-          useNativeDriver: true,
-          damping: 12,
-          stiffness: 210,
+        Animated.sequence([
+          Animated.timing(orbPulse, {
+            toValue: 0.92,
+            duration: 85,
+            useNativeDriver: true,
+          }),
+          Animated.spring(orbPulse, {
+            toValue: 1,
+            useNativeDriver: true,
+            damping: 12,
+            stiffness: 210,
+          }),
+        ]),
+      ]).start();
+    }, [activeVisibleIndex, orbPulse, slideIndex]);
+
+    const handleLayout = useCallback(
+      (event: LayoutChangeEvent) => {
+        const nextWidth = Math.round(event.nativeEvent.layout.width);
+        if (nextWidth > 0 && nextWidth !== barWidth) {
+          setBarWidth(nextWidth);
+        }
+      },
+      [barWidth]
+    );
+
+    const bottomPad = Math.max(insets.bottom, 10);
+    const deckBodyHeight = ANDROID_DECK_HEIGHT + bottomPad;
+    const totalOuterHeight = ANDROID_TOP_OVERHANG + deckBodyHeight;
+    const tabCount = Math.max(visibleRoutes.length, 1);
+    const slotWidth = Math.max(
+      (barWidth - ANDROID_BAR_PADDING_H * 2) / tabCount,
+      1
+    );
+
+    const { deckTranslateX, orbTranslateX } = useMemo(() => {
+      const tabCenters = visibleRoutes.map(
+        (_entry, idx) => ANDROID_BAR_PADDING_H + slotWidth * (idx + 0.5)
+      );
+      const inputRange =
+        tabCenters.length >= 2
+          ? tabCenters.map((_center, idx) => idx)
+          : [0, 1];
+      const deckOutputRange =
+        tabCenters.length >= 2
+          ? tabCenters.map((center) => center - barWidth)
+          : [tabCenters[0] - barWidth, tabCenters[0] - barWidth];
+      const orbOutputRange =
+        tabCenters.length >= 2
+          ? tabCenters.map((center) => center - ANDROID_ORB_CANVAS / 2)
+          : [
+              tabCenters[0] - ANDROID_ORB_CANVAS / 2,
+              tabCenters[0] - ANDROID_ORB_CANVAS / 2,
+            ];
+
+      return {
+        deckTranslateX: slideIndex.interpolate({
+          inputRange,
+          outputRange: deckOutputRange,
         }),
-      ]),
-    ]).start();
-  }, [activeVisibleIndex, orbPulse, slideIndex]);
+        orbTranslateX: slideIndex.interpolate({
+          inputRange,
+          outputRange: orbOutputRange,
+        }),
+      };
+    }, [barWidth, slideIndex, slotWidth, visibleRoutes]);
 
-  const handleLayout = (event: LayoutChangeEvent) => {
-    const nextWidth = Math.round(event.nativeEvent.layout.width);
-    if (nextWidth > 0 && nextWidth !== barWidth) {
-      setBarWidth(nextWidth);
-    }
-  };
-
-  const bottomPad = Math.max(insets.bottom, 10);
-  const deckBodyHeight = ANDROID_DECK_HEIGHT + bottomPad;
-  const totalOuterHeight = ANDROID_TOP_OVERHANG + deckBodyHeight;
-  const tabCount = Math.max(visibleRoutes.length, 1);
-  const slotWidth = Math.max(
-    (barWidth - ANDROID_BAR_PADDING_H * 2) / tabCount,
-    1
-  );
-
-  const tabCenters = visibleRoutes.map(
-    (_entry, idx) => ANDROID_BAR_PADDING_H + slotWidth * (idx + 0.5)
-  );
-  const inputRange =
-    tabCenters.length >= 2
-      ? tabCenters.map((_center, idx) => idx)
-      : [0, 1];
-  const deckOutputRange =
-    tabCenters.length >= 2
-      ? tabCenters.map((center) => center - barWidth)
-      : [tabCenters[0] - barWidth, tabCenters[0] - barWidth];
-  const orbOutputRange =
-    tabCenters.length >= 2
-      ? tabCenters.map((center) => center - ANDROID_ORB_CANVAS / 2)
-      : [
-          tabCenters[0] - ANDROID_ORB_CANVAS / 2,
-          tabCenters[0] - ANDROID_ORB_CANVAS / 2,
-        ];
-
-  const deckTranslateX = slideIndex.interpolate({
-    inputRange,
-    outputRange: deckOutputRange,
-  });
-  const orbTranslateX = slideIndex.interpolate({
-    inputRange,
-    outputRange: orbOutputRange,
-  });
-
-  const { svgWidth, contourPath, fillPath } = buildCurvedDeckPaths(
-    barWidth,
-    deckBodyHeight
-  );
+    const { svgWidth, contourPath, fillPath } = useMemo(
+      () => buildCurvedDeckPaths(barWidth, deckBodyHeight),
+      [barWidth, deckBodyHeight]
+    );
 
   return (
     <View
@@ -420,15 +429,13 @@ const AndroidCurvedVendorTabBar: React.FC<TabBarProps> = ({
         })}
       </View>
     </View>
-  );
-};
+    );
+  }
+);
+AndroidCurvedVendorTabBar.displayName = "AndroidCurvedVendorTabBar";
 
-const DefaultVendorTabBar: React.FC<TabBarProps> = ({
-  state,
-  emitter,
-  navigateToTab,
-  insets,
-}) => {
+const DefaultVendorTabBar: React.FC<TabBarProps> = memo(
+  ({ state, emitter, navigateToTab, insets }) => {
   return (
     <View
       style={[
@@ -482,15 +489,18 @@ const DefaultVendorTabBar: React.FC<TabBarProps> = ({
         );
       })}
     </View>
-  );
-};
+    );
+  }
+);
+DefaultVendorTabBar.displayName = "DefaultVendorTabBar";
 
-export const VendorTabBar: React.FC<TabBarProps> = (props) => {
+export const VendorTabBar: React.FC<TabBarProps> = memo((props) => {
   if (Platform.OS === "android") {
     return <AndroidCurvedVendorTabBar {...props} />;
   }
   return <DefaultVendorTabBar {...props} />;
-};
+});
+VendorTabBar.displayName = "VendorTabBar";
 
 const styles = StyleSheet.create({
   // Android-only curved & animated bar styles

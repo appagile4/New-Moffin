@@ -185,8 +185,15 @@ export const wrapNetworkCall = async <T>(fn: () => Promise<T>): Promise<T> => {
     return await fn();
   } catch (error) {
     if (error instanceof TypeError) {
+      const baseUrl = getApiBaseUrl();
+      const isLocalTarget =
+        /^http:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2|192\.168\.|10\.|172\.)/i.test(
+          baseUrl
+        );
       throw new Error(
-        `Unable to reach Main Backend (${getApiBaseUrl()}). Make sure the server is running on your laptop.`
+        isLocalTarget
+          ? `Unable to reach Mofinn Backend (${baseUrl}). Make sure the local server is running.`
+          : `Unable to reach Mofinn server (${baseUrl}). Please check your internet connection and try again.`
       );
     }
     throw error;

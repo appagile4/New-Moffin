@@ -151,7 +151,7 @@ export const EmailOtpVerificationView: React.FC<
             tagline={
               isLoginOtp
                 ? "Enter the 6-digit login OTP sent to your email address to sign in."
-                : "Check your email inbox for the 6-digit verification code from Moffin."
+                : "Check your email inbox for the 6-digit verification code from Mofinn."
             }
           />
 

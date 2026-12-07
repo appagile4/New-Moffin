@@ -21,20 +21,55 @@ export interface WalletSummary {
   pendingCount: number;
 }
 
+const SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+const DATE_LABEL_CACHE = new Map<string, string>();
+const MAX_DATE_CACHE_SIZE = 500;
+
+/**
+ * Fast cached date-time formatter avoiding repeated Intl.DateTimeFormat allocations
+ * inside hot transaction list renders on Android Hermes.
+ */
 export const formatDateTimeLabel = (isoDate?: string | null): string => {
   if (!isoDate) return "—";
-  const parsed = new Date(isoDate);
-  if (Number.isNaN(parsed.getTime())) return "—";
 
+  const cached = DATE_LABEL_CACHE.get(isoDate);
+  if (cached !== undefined) return cached;
+
+  const ms = Date.parse(isoDate);
+  if (Number.isNaN(ms)) return "—";
+
+  const parsed = new Date(ms);
   const day = parsed.getDate();
-  const month = parsed.toLocaleString("en-US", { month: "short" });
+  const month = SHORT_MONTHS[parsed.getMonth()];
   const year = parsed.getFullYear();
-  const time = parsed.toLocaleString("en-US", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  });
-  return `${day} ${month}, ${year} • ${time}`;
+
+  const rawHours = parsed.getHours();
+  const ampm = rawHours >= 12 ? "PM" : "AM";
+  const hour12 = rawHours % 12 || 12;
+  const hourStr = hour12 < 10 ? `0${hour12}` : String(hour12);
+  const mins = parsed.getMinutes();
+  const minStr = mins < 10 ? `0${mins}` : String(mins);
+
+  const formatted = `${day} ${month}, ${year} • ${hourStr}:${minStr} ${ampm}`;
+  if (DATE_LABEL_CACHE.size >= MAX_DATE_CACHE_SIZE) {
+    DATE_LABEL_CACHE.clear();
+  }
+  DATE_LABEL_CACHE.set(isoDate, formatted);
+  return formatted;
 };
 
 const mapTopUpStatus = (status: string): TransactionStatus => {
@@ -57,6 +92,78 @@ const mapWithdrawalStatus = (status: string): TransactionStatus => {
   return "pending";
 };
 
+interface SortableVendorTransaction {
+  txn: VendorTransaction;
+  sortMs: number;
+}
+
+const parseSortMs = (iso?: string | null): number => {
+  if (!iso) return 0;
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? 0 : ms;
+};
+
+export const countPendingVendorItems = ({
+  topUps,
+  incomingPayments,
+  withdrawals,
+}: {
+  topUps: TopUpRequestItem[];
+  incomingPayments: ClientPaymentRequestItem[];
+  withdrawals: VendorWithdrawalItem[];
+}): number => {
+  let pending = 0;
+
+  for (let i = 0; i < topUps.length; i += 1) {
+    const item = topUps[i];
+    const allocations = item.adminResponse?.destinationAllocations;
+    if (allocations && allocations.length > 0) {
+      const confs = item.confirmations ?? [];
+      for (let j = 0; j < allocations.length; j += 1) {
+        const alloc = allocations[j];
+        let matchedStatus: string | null = null;
+        for (let k = 0; k < confs.length; k += 1) {
+          if (confs[k].paymentDestinationId === alloc.destinationId) {
+            if (confs[k].status === "APPROVED") {
+              matchedStatus = "APPROVED";
+              break;
+            }
+            if (confs[k].status === "PAYMENT_SUBMITTED") {
+              matchedStatus = "PAYMENT_SUBMITTED";
+            } else if (!matchedStatus) {
+              matchedStatus = confs[k].status;
+            }
+          }
+        }
+        const status = matchedStatus
+          ? matchedStatus === "APPROVED"
+            ? "approved"
+            : matchedStatus === "REJECTED"
+              ? "rejected"
+              : "pending"
+          : mapTopUpStatus(item.status);
+        if (status === "pending") pending += 1;
+      }
+    } else if (mapTopUpStatus(item.status) === "pending") {
+      pending += 1;
+    }
+  }
+
+  for (let i = 0; i < incomingPayments.length; i += 1) {
+    if (mapClientPaymentStatus(incomingPayments[i].status) === "pending") {
+      pending += 1;
+    }
+  }
+
+  for (let i = 0; i < withdrawals.length; i += 1) {
+    if (mapWithdrawalStatus(withdrawals[i].status) === "pending") {
+      pending += 1;
+    }
+  }
+
+  return pending;
+};
+
 export const buildUnifiedVendorTransactions = ({
   topUps,
   incomingPayments,
@@ -66,18 +173,32 @@ export const buildUnifiedVendorTransactions = ({
   incomingPayments: ClientPaymentRequestItem[];
   withdrawals: VendorWithdrawalItem[];
 }): VendorTransaction[] => {
-  const mappedTopUps: VendorTransaction[] = topUps.flatMap((item) => {
+  const combined: SortableVendorTransaction[] = [];
+
+  for (let i = 0; i < topUps.length; i += 1) {
+    const item = topUps[i];
     const allocations = item.adminResponse?.destinationAllocations ?? [];
 
     if (allocations.length > 0) {
-      return allocations.map((alloc, index) => {
-        const destConfirmations = (item.confirmations ?? []).filter(
-          (c) => c.paymentDestinationId === alloc.destinationId
-        );
-        const matchingConf =
-          destConfirmations.find((c) => c.status === "APPROVED") ??
-          destConfirmations.find((c) => c.status === "PAYMENT_SUBMITTED") ??
-          destConfirmations[0];
+      const confs = item.confirmations ?? [];
+      for (let index = 0; index < allocations.length; index += 1) {
+        const alloc = allocations[index];
+        let matchingConf = undefined;
+        for (let k = 0; k < confs.length; k += 1) {
+          const c = confs[k];
+          if (c.paymentDestinationId === alloc.destinationId) {
+            if (c.status === "APPROVED") {
+              matchingConf = c;
+              break;
+            }
+            if (
+              c.status === "PAYMENT_SUBMITTED" ||
+              !matchingConf
+            ) {
+              matchingConf = c;
+            }
+          }
+        }
 
         let legStatus: TransactionStatus;
         if (matchingConf) {
@@ -111,123 +232,147 @@ export const buildUnifiedVendorTransactions = ({
             ? `Split ${index + 1}/${allocations.length} • Awaiting Payment`
             : item.status.replace(/_/g, " ");
 
-        return {
-          id: `${item.id}-${alloc.destinationId}`,
-          txnCode: item.topUpId,
-          type: "topup" as const,
-          status: legStatus,
-          partyName: `Top-up · ${destName}`,
-          amountInr: legAmount,
-          createdAtLabel: formatDateTimeLabel(timestamp),
-          createdAtIso: timestamp,
-          commissionEarnedInr: 0,
-          sourceKind: "topup" as const,
-          canVendorAct: false,
-          subtitle: legSubtitle,
-        };
-      });
+        combined.push({
+          sortMs: parseSortMs(timestamp),
+          txn: {
+            id: `${item.id}-${alloc.destinationId}`,
+            txnCode: item.topUpId,
+            type: "topup",
+            status: legStatus,
+            partyName: `Top-up · ${destName}`,
+            amountInr: legAmount,
+            createdAtLabel: formatDateTimeLabel(timestamp),
+            createdAtIso: timestamp,
+            commissionEarnedInr: 0,
+            sourceKind: "topup",
+            canVendorAct: false,
+            subtitle: legSubtitle,
+          },
+        });
+      }
+      continue;
     }
 
     const latestConf = (item.confirmations ?? [])[0];
-    return [
-      {
+    const ts = item.updatedAt || item.createdAt;
+    combined.push({
+      sortMs: parseSortMs(ts),
+      txn: {
         id: item.id,
         txnCode: item.topUpId,
-        type: "topup" as const,
+        type: "topup",
         status: mapTopUpStatus(item.status),
         partyName: `Top-up (${item.preferredPaymentMethod.toUpperCase()})`,
         amountInr:
           Number(item.adminResponse?.approvedAmount || 0) ||
           item.requestedAmount,
-        createdAtLabel: formatDateTimeLabel(item.updatedAt || item.createdAt),
-        createdAtIso: item.updatedAt || item.createdAt,
+        createdAtLabel: formatDateTimeLabel(ts),
+        createdAtIso: ts,
         commissionEarnedInr: 0,
-        sourceKind: "topup" as const,
+        sourceKind: "topup",
         canVendorAct: false,
         subtitle: latestConf?.transactionId
           ? `${item.status.replace(/_/g, " ")} • UTR: ${latestConf.transactionId}`
           : item.status.replace(/_/g, " "),
       },
-    ];
-  });
+    });
+  }
 
-  const mappedDeposits: VendorTransaction[] = incomingPayments.map((item) => {
+  for (let i = 0; i < incomingPayments.length; i += 1) {
+    const item = incomingPayments[i];
     const clientName = item.client
       ? `${item.client.firstName} ${item.client.lastName}`.trim()
       : `Client #${item.clientId.slice(0, 6).toUpperCase()}`;
 
-    const canAct = [
-      "AWAITING_VENDOR_VERIFICATION",
-      "PAYMENT_SUBMITTED",
-      "ASSIGNED",
-      "ALLOCATED",
-    ].includes(item.status);
+    const canAct =
+      item.status === "AWAITING_VENDOR_VERIFICATION" ||
+      item.status === "PAYMENT_SUBMITTED" ||
+      item.status === "ASSIGNED" ||
+      item.status === "ALLOCATED";
 
-    return {
-      id: item.id,
-      txnCode: item.transactionId,
-      type: "deposit",
-      status: mapClientPaymentStatus(item.status),
-      partyName: clientName,
-      amountInr:
-        item.approvedAmount ||
-        item.submittedAmount ||
-        item.allocatedAmount ||
-        item.requestedAmount,
-      createdAtLabel: formatDateTimeLabel(item.updatedAt || item.createdAt),
-      createdAtIso: item.updatedAt || item.createdAt,
-      commissionEarnedInr: item.commissionAmount || 0,
-      sourceKind: "client_payment",
-      canVendorAct: canAct,
-      subtitle: item.externalTransactionId
-        ? `UTR: ${item.externalTransactionId}`
-        : item.status.replace(/_/g, " "),
-    };
-  });
+    const ts = item.updatedAt || item.createdAt;
+    combined.push({
+      sortMs: parseSortMs(ts),
+      txn: {
+        id: item.id,
+        txnCode: item.transactionId,
+        type: "deposit",
+        status: mapClientPaymentStatus(item.status),
+        partyName: clientName,
+        amountInr:
+          item.approvedAmount ||
+          item.submittedAmount ||
+          item.allocatedAmount ||
+          item.requestedAmount,
+        createdAtLabel: formatDateTimeLabel(ts),
+        createdAtIso: ts,
+        commissionEarnedInr: item.commissionAmount || 0,
+        sourceKind: "client_payment",
+        canVendorAct: canAct,
+        subtitle: item.externalTransactionId
+          ? `UTR: ${item.externalTransactionId}`
+          : item.status.replace(/_/g, " "),
+      },
+    });
+  }
 
-  const mappedWithdrawals: VendorTransaction[] = withdrawals.map((item) => {
+  for (let i = 0; i < withdrawals.length; i += 1) {
+    const item = withdrawals[i];
     const details = item.destinationDetails ?? {};
     const destName = String(
       details.bankName || details.walletName || details.walletId || "Commission Payout"
     );
+    const ts = item.updatedAt || item.createdAt;
 
-    return {
-      id: item.id,
-      txnCode: item.withdrawalId,
-      type: "withdraw",
-      status: mapWithdrawalStatus(item.status),
-      partyName: destName,
-      amountInr: item.amount,
-      createdAtLabel: formatDateTimeLabel(item.updatedAt || item.createdAt),
-      createdAtIso: item.updatedAt || item.createdAt,
-      commissionEarnedInr: 0,
-      sourceKind: "withdrawal",
-      canVendorAct: item.status === "PAYMENT_SENT_BY_ADMIN",
-      subtitle:
-        item.status === "PAYMENT_SENT_BY_ADMIN"
-          ? `UTR: ${item.adminPaymentDetails?.transactionId || "Confirm payout"}`
-          : item.status.replace(/_/g, " "),
-    };
-  });
+    combined.push({
+      sortMs: parseSortMs(ts),
+      txn: {
+        id: item.id,
+        txnCode: item.withdrawalId,
+        type: "withdraw",
+        status: mapWithdrawalStatus(item.status),
+        partyName: destName,
+        amountInr: item.amount,
+        createdAtLabel: formatDateTimeLabel(ts),
+        createdAtIso: ts,
+        commissionEarnedInr: 0,
+        sourceKind: "withdrawal",
+        canVendorAct: item.status === "PAYMENT_SENT_BY_ADMIN",
+        subtitle:
+          item.status === "PAYMENT_SENT_BY_ADMIN"
+            ? `UTR: ${item.adminPaymentDetails?.transactionId || "Confirm payout"}`
+            : item.status.replace(/_/g, " "),
+      },
+    });
+  }
 
-  return [...mappedTopUps, ...mappedDeposits, ...mappedWithdrawals].sort(
-    (a, b) =>
-      new Date(b.createdAtIso).getTime() - new Date(a.createdAtIso).getTime()
-  );
+  combined.sort((a, b) => b.sortMs - a.sortMs);
+  const result = new Array<VendorTransaction>(combined.length);
+  for (let i = 0; i < combined.length; i += 1) {
+    result[i] = combined[i].txn;
+  }
+  return result;
 };
 
 export const computeWalletSummaryFromBackend = ({
   wallet,
   overviewStats,
   unifiedTransactions,
+  pendingCountOverride,
 }: {
   wallet: VendorWalletSummary | null;
   overviewStats: VendorOverviewStats | null;
   unifiedTransactions: VendorTransaction[];
+  pendingCountOverride?: number;
 }): WalletSummary => {
-  const pendingCount = unifiedTransactions.filter(
-    (t) => t.status === "pending"
-  ).length;
+  let pendingCount = pendingCountOverride ?? 0;
+  if (pendingCountOverride === undefined) {
+    for (let i = 0; i < unifiedTransactions.length; i += 1) {
+      if (unifiedTransactions[i].status === "pending") {
+        pendingCount += 1;
+      }
+    }
+  }
 
   return {
     totalBalanceInr: Number((wallet?.balance ?? 0).toFixed(2)),

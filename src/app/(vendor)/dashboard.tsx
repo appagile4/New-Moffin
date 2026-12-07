@@ -3,25 +3,12 @@ import { QuickActionModal } from "@/components/vendor/QuickActionModal";
 import { TransactionRowCard } from "@/components/vendor/TransactionRowCard";
 import { VendorHeaderBar } from "@/components/vendor/VendorHeaderBar";
 import { DashboardSkeletonView } from "@/components/vendor/VendorSkeletons";
-import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import {
-  fetchDashboardBundleThunk,
-  fetchOverviewStatsThunk,
-} from "@/store/slices/vendorPortalSlice";
-import {
-  formatAmountForCurrency,
-  type OverviewPeriod,
-  setOverviewPeriod,
-  toApiTimeframe,
-} from "@/store/slices/vendorWalletSlice";
+import { useVendorDashboardTab } from "@/hooks/useVendorTabs";
+import { formatAmountForCurrency } from "@/store/slices/vendorWalletSlice";
 import { getBottomSafePadding } from "@/utils/layout";
-import {
-  buildUnifiedVendorTransactions,
-  computeWalletSummaryFromBackend,
-} from "@/utils/walletMetrics";
 import { Feather, Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import React, { memo, useCallback, useMemo } from "react";
 import {
   Pressable,
   RefreshControl,
@@ -35,128 +22,124 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 
-interface PeriodOption {
-  key: OverviewPeriod;
+interface DashboardMetricItem {
+  key: string;
   label: string;
+  formattedValue: string;
+  badgeBg: string;
+  iconName: "arrow-up" | "arrow-down" | "arrow-up-right" | "percent";
 }
 
-const PERIOD_OPTIONS: PeriodOption[] = [
-  { key: "this_month", label: "This Month" },
-  { key: "this_week", label: "This Week" },
-  { key: "all_time", label: "All Time" },
-];
+const MetricCard = memo<{ item: DashboardMetricItem }>(({ item }) => (
+  <View style={styles.metricCard}>
+    <View style={styles.metricHeader}>
+      <View style={[styles.metricMiniBadge, { backgroundColor: item.badgeBg }]}>
+        {item.iconName === "percent" ? (
+          <MaterialCommunityIcons name="percent" size={11} color="#FFFFFF" />
+        ) : (
+          <Feather name={item.iconName} size={12} color="#FFFFFF" />
+        )}
+      </View>
+      <Text style={styles.metricLabel} numberOfLines={1}>
+        {item.label}
+      </Text>
+    </View>
+    <Text style={styles.metricValue}>{item.formattedValue}</Text>
+  </View>
+));
+MetricCard.displayName = "MetricCard";
 
 export default function VendorDashboardScreen() {
   const insets = useSafeAreaInsets();
-  const dispatch = useAppDispatch();
-  const token = useAppSelector((state) => state.vendorAuth.token);
-  const { currency, period } = useAppSelector((state) => state.vendorWallet);
   const {
-    wallet,
-    overviewStats,
-    topUps,
-    incomingPayments,
-    withdrawals,
-    isLoadingDashboard,
-    error: portalError,
-  } = useAppSelector((state) => state.vendorPortal);
+    currency,
+    currentPeriodLabel,
+    summary,
+    recentTransactions,
+    isInitialLoading,
+    isRefreshing,
+    isSyncingEmpty,
+    portalError,
+    showHubModal,
+    openHubModal,
+    closeHubModal,
+    handleCyclePeriod,
+    handleRefresh,
+  } = useVendorDashboardTab();
 
-  const [showHubModal, setShowHubModal] = useState(false);
-
-  useEffect(() => {
-    if (token) {
-      void dispatch(
-        fetchDashboardBundleThunk({ timeframe: toApiTimeframe(period) }),
-      );
-    }
-  }, [dispatch, token, period]);
-
-  const unifiedTransactions = useMemo(
-    () =>
-      buildUnifiedVendorTransactions({
-        topUps,
-        incomingPayments,
-        withdrawals,
-      }),
-    [topUps, incomingPayments, withdrawals],
+  const contentContainerStyle = useMemo(
+    () => [styles.scrollContent, { paddingBottom: getBottomSafePadding(insets) }],
+    [insets]
   );
 
-  const summary = useMemo(
-    () =>
-      computeWalletSummaryFromBackend({
-        wallet,
-        overviewStats,
-        unifiedTransactions,
-      }),
-    [wallet, overviewStats, unifiedTransactions],
+  const overviewMetrics = useMemo<DashboardMetricItem[]>(
+    () => [
+      {
+        key: "topup",
+        label: "Total top up",
+        formattedValue: formatAmountForCurrency(summary.totalTopupInr, currency),
+        badgeBg: "#15803D",
+        iconName: "arrow-up",
+      },
+      {
+        key: "deposit",
+        label: "Total Deposit",
+        formattedValue: formatAmountForCurrency(
+          summary.totalDepositInr,
+          currency
+        ),
+        badgeBg: "#1D4ED8",
+        iconName: "arrow-down",
+      },
+      {
+        key: "withdraw",
+        label: "Total Withdraw",
+        formattedValue: formatAmountForCurrency(
+          summary.totalWithdrawInr,
+          currency
+        ),
+        badgeBg: "#7E22CE",
+        iconName: "arrow-up-right",
+      },
+      {
+        key: "commission",
+        label: "Total Commission",
+        formattedValue: formatAmountForCurrency(
+          summary.totalCommissionInr,
+          currency
+        ),
+        badgeBg: "#EC4899",
+        iconName: "percent",
+      },
+    ],
+    [
+      summary.totalTopupInr,
+      summary.totalDepositInr,
+      summary.totalWithdrawInr,
+      summary.totalCommissionInr,
+      currency,
+    ]
   );
 
-  const currentPeriodLabel =
-    PERIOD_OPTIONS.find((item) => item.key === period)?.label ?? "This Month";
+  const handleGoTopUps = useCallback(() => {
+    router.push("/Screens/vendor/topups");
+  }, []);
 
-  const handleCyclePeriod = () => {
-    const idx = PERIOD_OPTIONS.findIndex((item) => item.key === period);
-    const next = PERIOD_OPTIONS[(idx + 1) % PERIOD_OPTIONS.length];
-    dispatch(setOverviewPeriod(next.key));
-    if (token) {
-      void dispatch(fetchOverviewStatsThunk(toApiTimeframe(next.key)));
-    }
-  };
+  const handleGoStatement = useCallback(() => {
+    router.navigate("/(vendor)/statement");
+  }, []);
 
-  const handleRefresh = () => {
-    if (token) {
-      void dispatch(
-        fetchDashboardBundleThunk({ timeframe: toApiTimeframe(period) }),
-      );
-    }
-  };
-
-  const overviewMetrics = [
-    {
-      key: "topup",
-      label: "Total top up",
-      amountInr: summary.totalTopupInr,
-      badgeBg: "#15803D",
-      icon: <Feather name="arrow-up" size={12} color="#FFFFFF" />,
-    },
-    {
-      key: "deposit",
-      label: "Total Deposit",
-      amountInr: summary.totalDepositInr,
-      badgeBg: "#1D4ED8",
-      icon: <Feather name="arrow-down" size={12} color="#FFFFFF" />,
-    },
-    {
-      key: "withdraw",
-      label: "Total Withdraw",
-      amountInr: summary.totalWithdrawInr,
-      badgeBg: "#7E22CE",
-      icon: <Feather name="arrow-up-right" size={12} color="#FFFFFF" />,
-    },
-    {
-      key: "commission",
-      label: "Total Commission",
-      amountInr: summary.totalCommissionInr,
-      badgeBg: "#EC4899",
-      icon: <MaterialCommunityIcons name="percent" size={11} color="#FFFFFF" />,
-    },
-  ];
-
-  const recentTransactions = unifiedTransactions.slice(0, 5);
+  const handleGoWithdrawals = useCallback(() => {
+    router.push("/Screens/vendor/withdrawals");
+  }, []);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
       <ScrollView
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingBottom: getBottomSafePadding(insets) },
-        ]}
+        contentContainerStyle={contentContainerStyle}
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl
-            refreshing={isLoadingDashboard}
-            onRefresh={handleRefresh}
-          />
+          <RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} />
         }
       >
         <VendorHeaderBar pendingCount={summary.pendingCount} />
@@ -167,7 +150,7 @@ export default function VendorDashboardScreen() {
           </View>
         ) : null}
 
-        {isLoadingDashboard && !wallet ? (
+        {isInitialLoading ? (
           <DashboardSkeletonView />
         ) : (
           <>
@@ -177,10 +160,7 @@ export default function VendorDashboardScreen() {
             />
 
             <View style={styles.quickActionsRow}>
-              <Pressable
-                style={styles.quickActionCard}
-                onPress={() => router.push("/Screens/vendor/topups")}
-              >
+              <Pressable style={styles.quickActionCard} onPress={handleGoTopUps}>
                 <View
                   style={[styles.quickIconBox, { backgroundColor: "#15803D" }]}
                 >
@@ -191,7 +171,7 @@ export default function VendorDashboardScreen() {
 
               <Pressable
                 style={styles.quickActionCard}
-                onPress={() => router.navigate("/(vendor)/statement")}
+                onPress={handleGoStatement}
               >
                 <View
                   style={[styles.quickIconBox, { backgroundColor: "#1D4ED8" }]}
@@ -203,7 +183,7 @@ export default function VendorDashboardScreen() {
 
               <Pressable
                 style={styles.quickActionCard}
-                onPress={() => router.push("/Screens/vendor/withdrawals")}
+                onPress={handleGoWithdrawals}
               >
                 <View
                   style={[styles.quickIconBox, { backgroundColor: "#7E22CE" }]}
@@ -213,10 +193,7 @@ export default function VendorDashboardScreen() {
                 <Text style={styles.quickActionLabel}>withdraw</Text>
               </Pressable>
 
-              <Pressable
-                style={styles.quickActionCard}
-                onPress={() => setShowHubModal(true)}
-              >
+              <Pressable style={styles.quickActionCard} onPress={openHubModal}>
                 <View
                   style={[styles.quickIconBox, { backgroundColor: "#EA580C" }]}
                 >
@@ -240,24 +217,7 @@ export default function VendorDashboardScreen() {
 
             <View style={styles.overviewGrid}>
               {overviewMetrics.map((metric) => (
-                <View key={metric.key} style={styles.metricCard}>
-                  <View style={styles.metricHeader}>
-                    <View
-                      style={[
-                        styles.metricMiniBadge,
-                        { backgroundColor: metric.badgeBg },
-                      ]}
-                    >
-                      {metric.icon}
-                    </View>
-                    <Text style={styles.metricLabel} numberOfLines={1}>
-                      {metric.label}
-                    </Text>
-                  </View>
-                  <Text style={styles.metricValue}>
-                    {formatAmountForCurrency(metric.amountInr, currency)}
-                  </Text>
-                </View>
+                <MetricCard key={metric.key} item={metric} />
               ))}
             </View>
 
@@ -267,10 +227,7 @@ export default function VendorDashboardScreen() {
                 <Text style={styles.sectionTitleText}>Recent Transactions</Text>
               </View>
 
-              <Pressable
-                onPress={() => router.navigate("/(vendor)/statement")}
-                hitSlop={8}
-              >
+              <Pressable onPress={handleGoStatement} hitSlop={8}>
                 <Text style={styles.viewAllText}>View All</Text>
               </Pressable>
             </View>
@@ -278,7 +235,7 @@ export default function VendorDashboardScreen() {
             {recentTransactions.length === 0 ? (
               <View style={styles.emptyBox}>
                 <Text style={styles.emptyText}>
-                  {isLoadingDashboard
+                  {isSyncingEmpty
                     ? "Syncing transactions from backend..."
                     : "No recent transactions yet. Tap Top-up to start."}
                 </Text>
@@ -295,10 +252,9 @@ export default function VendorDashboardScreen() {
         )}
       </ScrollView>
 
-      <QuickActionModal
-        visible={showHubModal}
-        onClose={() => setShowHubModal(false)}
-      />
+      {showHubModal ? (
+        <QuickActionModal visible onClose={closeHubModal} />
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -333,18 +289,10 @@ const styles = StyleSheet.create({
   },
   quickActionCard: {
     flex: 1,
-    // backgroundColor: "#FFFFFF",
-    // borderRadius: 14,
     paddingVertical: 12,
     paddingHorizontal: 6,
     alignItems: "center",
-    // borderWidth: 1,
-    // borderColor: "#F1F5F9",
     gap: 8,
-    // shadowColor: "#0F172A",
-    // shadowOpacity: 0.03,
-    // shadowRadius: 6,
-    // shadowOffset: { width: 0, height: 2 },
     elevation: 1,
   },
   quickIconBox: {

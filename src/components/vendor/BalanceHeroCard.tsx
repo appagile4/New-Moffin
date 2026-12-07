@@ -1,7 +1,7 @@
-import { FontAwesome5 } from "@expo/vector-icons";
+import { getCurrencyInfo } from "@/constants/currencies";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import React from "react";
+import React, { memo, useCallback, useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, {
   Circle,
@@ -13,9 +13,9 @@ import Svg, {
 } from "react-native-svg";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
-  cycleCurrency,
   formatAmountForCurrency,
   formatSecondaryEquivalent,
+  setGlobalCurrencyThunk,
 } from "@/store/slices/vendorWalletSlice";
 
 interface BalanceHeroCardProps {
@@ -25,13 +25,39 @@ interface BalanceHeroCardProps {
 
 const HERO_WALLET_IMAGE = require("@/assets/images/hero-wallet.png");
 
-export const BalanceHeroCard: React.FC<BalanceHeroCardProps> = ({
-  totalBalanceInr,
-  variant = "hero",
-}) => {
-  const dispatch = useAppDispatch();
-  const currency = useAppSelector((state) => state.vendorWallet.currency);
-  const isHero = variant === "hero";
+export const BalanceHeroCard: React.FC<BalanceHeroCardProps> = memo(
+  ({ totalBalanceInr, variant = "hero" }) => {
+    const dispatch = useAppDispatch();
+    const vendorId = useAppSelector((state) => state.vendorAuth.vendor?.id ?? null);
+    const currency = useAppSelector((state) => state.vendorWallet.currency);
+    const heroCurrencies = useAppSelector(
+      (state) => state.vendorWallet.heroCurrencies
+    );
+    const isHero = variant === "hero";
+    const activeCurrencyInfo = useMemo(
+      () => getCurrencyInfo(currency),
+      [currency]
+    );
+    const formattedBalance = useMemo(
+      () => formatAmountForCurrency(totalBalanceInr, currency),
+      [totalBalanceInr, currency]
+    );
+    const formattedSecondary = useMemo(
+      () =>
+        formatSecondaryEquivalent(totalBalanceInr, currency, heroCurrencies),
+      [totalBalanceInr, currency, heroCurrencies]
+    );
+
+    const handleSelectCurrency = useCallback(
+      (code: string) => {
+        void dispatch(setGlobalCurrencyThunk({ vendorId, currency: code }));
+      },
+      [dispatch, vendorId]
+    );
+
+    const handleOpenStatement = useCallback(() => {
+      router.navigate("/(vendor)/statement");
+    }, []);
 
   return (
     <View style={[styles.cardContainer, isHero ? styles.heroHeight : styles.compactHeight]}>
@@ -82,14 +108,41 @@ export const BalanceHeroCard: React.FC<BalanceHeroCardProps> = ({
       <View style={styles.innerContent}>
         <View style={styles.topRow}>
           <Text style={styles.balanceLabel}>Total Balance</Text>
-          <Pressable
-            style={styles.currencyPill}
-            onPress={() => dispatch(cycleCurrency())}
-            hitSlop={8}
-          >
-            <FontAwesome5 name="coins" size={11} color="#FFFFFF" />
-            <Text style={styles.currencyText}>{currency}</Text>
-          </Pressable>
+          <View style={styles.heroCurrencyGroup}>
+            {!heroCurrencies.includes(currency) ? (
+              <View style={[styles.heroChip, styles.heroChipActive]}>
+                <Text style={[styles.heroChipText, styles.heroChipTextActive]}>
+                  {activeCurrencyInfo.flag} {currency}
+                </Text>
+              </View>
+            ) : null}
+            <View style={styles.heroSwitcherTrack}>
+              {heroCurrencies.map((code) => {
+                const selected = code === currency;
+                const info = getCurrencyInfo(code);
+                return (
+                  <Pressable
+                    key={code}
+                    style={[
+                      styles.heroChip,
+                      selected ? styles.heroChipActive : null,
+                    ]}
+                    onPress={() => handleSelectCurrency(code)}
+                    hitSlop={4}
+                  >
+                    <Text
+                      style={[
+                        styles.heroChipText,
+                        selected ? styles.heroChipTextActive : null,
+                      ]}
+                    >
+                      {info.code}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
         </View>
 
         <View style={[styles.amountBlock, isHero ? styles.amountBlockHero : null]}>
@@ -100,7 +153,7 @@ export const BalanceHeroCard: React.FC<BalanceHeroCardProps> = ({
             minimumFontScale={0.55}
             ellipsizeMode="tail"
           >
-            {formatAmountForCurrency(totalBalanceInr, currency)}
+            {formattedBalance}
           </Text>
           <Text
             style={styles.inrApprox}
@@ -108,14 +161,14 @@ export const BalanceHeroCard: React.FC<BalanceHeroCardProps> = ({
             adjustsFontSizeToFit
             minimumFontScale={0.75}
           >
-            {formatSecondaryEquivalent(totalBalanceInr, currency)}
+            {formattedSecondary}
           </Text>
         </View>
 
         {isHero ? (
           <Pressable
             style={styles.statementLinkWrap}
-            onPress={() => router.navigate("/(vendor)/statement")}
+            onPress={handleOpenStatement}
             hitSlop={8}
           >
             <Text style={styles.statementLink}>Statement</Text>
@@ -123,8 +176,10 @@ export const BalanceHeroCard: React.FC<BalanceHeroCardProps> = ({
         ) : null}
       </View>
     </View>
-  );
-};
+    );
+  }
+);
+BalanceHeroCard.displayName = "BalanceHeroCard";
 
 const styles = StyleSheet.create({
   cardContainer: {
@@ -163,21 +218,36 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     color: "rgba(255,255,255,0.88)",
   },
-  currencyPill: {
+  heroCurrencyGroup: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    gap: 6,
+  },
+  heroSwitcherTrack: {
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: "rgba(255,255,255,0.14)",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.45)",
-    paddingHorizontal: 10,
+    borderColor: "rgba(255,255,255,0.32)",
+    padding: 2,
+    borderRadius: 999,
+    gap: 2,
+  },
+  heroChip: {
+    paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 999,
   },
-  currencyText: {
-    fontSize: 11.5,
+  heroChipActive: {
+    backgroundColor: "#FFFFFF",
+  },
+  heroChipText: {
+    fontSize: 10.5,
     fontWeight: "700",
-    color: "#FFFFFF",
+    color: "rgba(255,255,255,0.88)",
+  },
+  heroChipTextActive: {
+    color: "#2621F3",
   },
   amountBlock: {
     marginTop: 6,

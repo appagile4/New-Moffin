@@ -11,6 +11,13 @@ export const store = configureStore({
     vendorWallet: vendorWalletReducer,
     vendorPortal: vendorPortalReducer,
   },
+  middleware: (getDefaultMiddleware) =>
+    getDefaultMiddleware({
+      // State holds pure JSON API entities; skip costly dev-mode deep scans
+      // that stall UI interactions when portal lists grow.
+      serializableCheck: false,
+      immutableCheck: false,
+    }),
 });
 
 export type RootState = ReturnType<typeof store.getState>;
