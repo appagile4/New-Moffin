@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   Globe2,
+  Loader2,
   LogOut,
   RefreshCw,
   ShieldCheck,
@@ -23,7 +24,9 @@ export default function AdminSettingsPage() {
   const router = useRouter();
   const dispatch = useAppDispatch();
   const { admin } = useAppSelector((state) => state.auth);
-  const { mutating } = useAppSelector((state) => state.tiers);
+  const { resettingMonthly, seedingCatalog } = useAppSelector(
+    (state) => state.tiers
+  );
 
   const [toast, setToast] = useState<{ tone: "success" | "error"; message: string } | null>(null);
 
@@ -68,13 +71,13 @@ export default function AdminSettingsPage() {
 
       {/* Authenticated Profile */}
       <div className="glass-panel rounded-2xl p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-900/10 pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#132243]/10 pb-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-900 text-white">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#132243] text-white">
               <UserCog className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900">
+              <h2 className="text-base font-bold text-[#132243]">
                 {admin?.name || "Super Administrator"}
               </h2>
               <p className="text-xs text-slate-600">{admin?.email}</p>
@@ -82,7 +85,7 @@ export default function AdminSettingsPage() {
           </div>
           <div className="flex items-center gap-2">
             <StatusBadge status={admin?.isActive ? "active" : "inactive"} />
-            <span className="rounded-full bg-indigo-500/12 px-3 py-1 text-[11px] font-semibold uppercase text-indigo-800">
+            <span className="rounded-full bg-[#2477FB]/12 px-3 py-1 text-[11px] font-semibold uppercase text-[#2477FB]">
               {admin?.role}
             </span>
           </div>
@@ -91,13 +94,13 @@ export default function AdminSettingsPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
           <div className="glass-subtle rounded-xl p-3.5">
             <span className="text-[11px] text-slate-500">Supabase User UUID</span>
-            <p className="mt-1 font-mono text-slate-800 break-all">
+            <p className="mt-1 font-mono text-[#132243]/90 break-all">
               {admin?.supabaseUserId || "Synced"}
             </p>
           </div>
           <div className="glass-subtle rounded-xl p-3.5">
             <span className="text-[11px] text-slate-500">Last Authenticated Login</span>
-            <p className="mt-1 font-mono text-slate-800">
+            <p className="mt-1 font-mono text-[#132243]/90">
               {formatDateTime(admin?.lastLoginAt)}
             </p>
           </div>
@@ -118,8 +121,8 @@ export default function AdminSettingsPage() {
       {/* Platform Maintenance Actions */}
       <div className="glass-panel rounded-2xl p-6 space-y-4">
         <div className="flex items-center gap-2">
-          <ShieldCheck className="h-4 w-4 text-indigo-700" />
-          <h3 className="text-sm font-bold text-slate-900">
+          <ShieldCheck className="h-4 w-4 text-[#2477FB]" />
+          <h3 className="text-sm font-bold text-[#132243]">
             SuperAdmin Maintenance Operations
           </h3>
         </div>
@@ -127,7 +130,7 @@ export default function AdminSettingsPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
           <div className="glass-subtle rounded-xl p-4 flex flex-col justify-between gap-3">
             <div>
-              <h4 className="font-bold text-slate-900">
+              <h4 className="font-bold text-[#132243]">
                 Monthly Tier Cycle Evaluation
               </h4>
               <p className="mt-1 text-slate-600 leading-relaxed">
@@ -137,18 +140,20 @@ export default function AdminSettingsPage() {
             </div>
             <button
               type="button"
-              disabled={mutating}
+              disabled={resettingMonthly}
               onClick={() => void handleRunReset()}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#132243] px-4 py-2.5 font-semibold text-white hover:bg-[#1D3566] disabled:opacity-55 cursor-pointer"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${mutating ? "animate-spin" : ""}`} />
-              Trigger Monthly Reset Engine
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${resettingMonthly ? "animate-spin" : ""}`}
+              />
+              {resettingMonthly ? "Running Engine..." : "Trigger Monthly Reset Engine"}
             </button>
           </div>
 
           <div className="glass-subtle rounded-xl p-4 flex flex-col justify-between gap-3">
             <div>
-              <h4 className="font-bold text-slate-900">
+              <h4 className="font-bold text-[#132243]">
                 236-Country Destinations Catalog
               </h4>
               <p className="mt-1 text-slate-600 leading-relaxed">
@@ -158,12 +163,16 @@ export default function AdminSettingsPage() {
             </div>
             <button
               type="button"
-              disabled={mutating}
+              disabled={seedingCatalog}
               onClick={() => void handleSeedCatalog()}
-              className="glass-panel inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 font-semibold text-slate-900 hover:bg-white disabled:opacity-50"
+              className="glass-panel inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 font-semibold text-[#132243] hover:bg-white disabled:opacity-55 cursor-pointer"
             >
-              <Globe2 className="h-3.5 w-3.5 text-indigo-700" />
-              Refresh Country Catalog
+              {seedingCatalog ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2477FB]" />
+              ) : (
+                <Globe2 className="h-3.5 w-3.5 text-[#2477FB]" />
+              )}
+              {seedingCatalog ? "Refreshing Catalog..." : "Refresh Country Catalog"}
             </button>
           </div>
         </div>

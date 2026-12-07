@@ -38,11 +38,23 @@ export const loginSuperAdminThunk = createAsyncThunk(
   }
 );
 
-export const hydrateSessionThunk = createAsyncThunk(
+export const hydrateSessionThunk = createAsyncThunk<
+  SuperAdminUser,
+  void,
+  { state: { auth: AuthState } }
+>(
   "auth/hydrateSession",
-  async () => {
-    const res = await apiRequest<{ admin: SuperAdminUser }>("/admin/me");
+  async (_, { signal }) => {
+    const res = await apiRequest<{ admin: SuperAdminUser }>("/admin/me", {
+      signal,
+    });
     return res.admin;
+  },
+  {
+    condition: (_, { getState }) => {
+      const { auth } = getState();
+      return !auth.initialized && !auth.loading;
+    },
   }
 );
 

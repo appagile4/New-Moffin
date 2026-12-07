@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Eye,
   ImagePlus,
+  Loader2,
   Megaphone,
   RefreshCw,
   RotateCcw,
@@ -22,6 +23,7 @@ import { DetailDrawerSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ToastBanner } from "@/components/ui/ToastBanner";
 import { useAdminRealtimeRefresh } from "@/hooks/useAdminRealtimeRefresh";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { formatDateTime } from "@/lib/apiClient";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
@@ -129,9 +131,14 @@ export default function AdminNotificationsPage() {
     recipientVendors,
     recipientClients,
     loading,
+    refreshing,
     detailLoading,
     recipientsLoading,
-    mutating,
+    recipientsRefreshing,
+    creatingBroadcast,
+    checkingReceipts,
+    uploadingImage,
+    pendingBroadcastIds,
     error,
   } = useAppSelector((state) => state.notifications);
 
@@ -167,6 +174,8 @@ export default function AdminNotificationsPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const debouncedSearch = useDebouncedValue(searchQuery, 300);
+  const debouncedRecipientSearch = useDebouncedValue(recipientSearch, 250);
   const [page, setPage] = useState(1);
 
   const [toast, setToast] = useState<{
@@ -175,23 +184,27 @@ export default function AdminNotificationsPage() {
   } | null>(null);
 
   const loadBroadcasts = useCallback(
-    (silent = false) => {
-      void dispatch(
+    (options: { silent?: boolean; force?: boolean } = {}) => {
+      return dispatch(
         fetchBroadcastsThunk({
           page,
           limit: 12,
           status: statusFilter,
           type: typeFilter,
-          search: searchQuery,
-          silent,
+          search: debouncedSearch,
+          silent: options.silent,
+          force: options.force,
         })
       );
     },
-    [dispatch, page, statusFilter, typeFilter, searchQuery]
+    [dispatch, page, statusFilter, typeFilter, debouncedSearch]
   );
 
   useEffect(() => {
-    loadBroadcasts();
+    const promise = loadBroadcasts();
+    return () => {
+      promise.abort();
+    };
   }, [loadBroadcasts]);
 
   const needsRecipientPicker =
@@ -207,17 +220,20 @@ export default function AdminNotificationsPage() {
         : audienceType === "SPECIFIC_CLIENT"
           ? "client"
           : "all";
-    void dispatch(
+    const promise = dispatch(
       fetchBroadcastRecipientsThunk({
         role,
-        search: recipientSearch,
+        search: debouncedRecipientSearch,
         limit: 40,
       })
     );
-  }, [audienceType, dispatch, needsRecipientPicker, recipientSearch]);
+    return () => {
+      promise.abort();
+    };
+  }, [audienceType, debouncedRecipientSearch, dispatch, needsRecipientPicker]);
 
   useAdminRealtimeRefresh(["broadcast:updated", "notification:new"], () => {
-    loadBroadcasts(true);
+    void loadBroadcasts({ silent: true, force: true });
     if (selectedDetail?.broadcast?.id) {
       void dispatch(
         fetchBroadcastDetailThunk({
@@ -389,7 +405,7 @@ export default function AdminNotificationsPage() {
       setSelectedVendorIds([]);
       setSelectedClientIds([]);
       setScheduledLocal("");
-      loadBroadcasts();
+      void loadBroadcasts({ silent: true, force: true });
     }
   };
 
@@ -401,7 +417,6 @@ export default function AdminNotificationsPage() {
     const res = await dispatch(cancelBroadcastThunk(id));
     if (cancelBroadcastThunk.fulfilled.match(res)) {
       setToast({ tone: "success", message: "Scheduled broadcast cancelled." });
-      loadBroadcasts();
       if (selectedDetail?.broadcast?.id === id) {
         void dispatch(fetchBroadcastDetailThunk({ broadcastId: id, silent: true }));
       }
@@ -415,7 +430,6 @@ export default function AdminNotificationsPage() {
         tone: "success",
         message: `Retried ${res.payload.retriedCount} delivery attempts (${res.payload.succeededCount} succeeded).`,
       });
-      loadBroadcasts();
       if (selectedDetail?.broadcast?.id === id) {
         void dispatch(fetchBroadcastDetailThunk({ broadcastId: id, silent: true }));
       }
@@ -429,7 +443,7 @@ export default function AdminNotificationsPage() {
         tone: "success",
         message: `Checked ${res.payload.checkedCount} receipts (${res.payload.okCount} delivered, ${res.payload.deactivatedCount} stale tokens deactivated).`,
       });
-      loadBroadcasts(true);
+      void loadBroadcasts({ silent: true, force: true });
     }
   };
 
@@ -437,7 +451,7 @@ export default function AdminNotificationsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-extrabold text-slate-900">
+          <h1 className="font-display text-2xl font-extrabold text-[#132243]">
             Broadcasts &amp; Push Notifications
           </h1>
           <p className="mt-1 text-sm text-slate-600">
@@ -448,20 +462,26 @@ export default function AdminNotificationsPage() {
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            disabled={mutating}
+            disabled={checkingReceipts}
             onClick={() => void handleCheckReceipts()}
-            className="glass-subtle inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-white cursor-pointer"
+            className="glass-subtle inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-[#132243]/90 hover:bg-white disabled:opacity-60 cursor-pointer"
           >
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-            Sync Push Receipts
+            {checkingReceipts ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600" />
+            ) : (
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+            )}
+            {checkingReceipts ? "Syncing..." : "Sync Push Receipts"}
           </button>
           <button
             type="button"
-            onClick={() => loadBroadcasts()}
-            className="glass-subtle inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-white cursor-pointer"
+            onClick={() => void loadBroadcasts({ force: true })}
+            className="glass-subtle inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-[#132243]/90 hover:bg-white cursor-pointer"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Refresh
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+            />
+            {refreshing ? "Refreshing..." : "Refresh"}
           </button>
         </div>
       </div>
@@ -477,12 +497,12 @@ export default function AdminNotificationsPage() {
       {/* KPI Metrics */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         {[
-          { label: "Total Broadcasts", value: stats.totalBroadcasts, tone: "text-slate-900" },
-          { label: "Scheduled", value: stats.scheduledCount, tone: "text-indigo-700" },
-          { label: "Recipients Reached", value: stats.totalRecipientsReached, tone: "text-slate-900" },
+          { label: "Total Broadcasts", value: stats.totalBroadcasts, tone: "text-[#132243]" },
+          { label: "Scheduled", value: stats.scheduledCount, tone: "text-[#2477FB]" },
+          { label: "Recipients Reached", value: stats.totalRecipientsReached, tone: "text-[#132243]" },
           { label: "Push Dispatched", value: stats.successfulDeliveries, tone: "text-emerald-700" },
           { label: "Failed Pushes", value: stats.failedDeliveries, tone: "text-rose-700" },
-          { label: "In-App Read Count", value: stats.totalReadCount, tone: "text-sky-700" },
+          { label: "In-App Read Count", value: stats.totalReadCount, tone: "text-[#2477FB]" },
         ].map((metric) => (
           <div key={metric.label} className="glass-panel rounded-2xl p-4">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -503,11 +523,11 @@ export default function AdminNotificationsPage() {
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <div className="h-9 w-9 rounded-xl bg-indigo-600/12 flex items-center justify-center">
-                <Megaphone className="h-4.5 w-4.5 text-indigo-700" />
+              <div className="h-9 w-9 rounded-xl bg-[#2477FB]/12 flex items-center justify-center">
+                <Megaphone className="h-4.5 w-4.5 text-[#2477FB]" />
               </div>
               <div>
-                <h2 className="text-base font-bold text-slate-900">
+                <h2 className="text-base font-bold text-[#132243]">
                   Compose Broadcast Notification
                 </h2>
                 <p className="text-xs text-slate-500">
@@ -527,7 +547,7 @@ export default function AdminNotificationsPage() {
                     setBroadcastType(tpl.broadcastType);
                     setPriority(tpl.priority);
                   }}
-                  className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#76AFF7]/15 px-2.5 py-1 text-[11px] font-semibold text-[#2477FB] hover:bg-[#76AFF7]/25 cursor-pointer"
                 >
                   <Sparkles className="h-3 w-3" />
                   {tpl.label}
@@ -548,7 +568,7 @@ export default function AdminNotificationsPage() {
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g., Important Settlement Rail Upgrade at 11:30 PM IST"
-                className="w-full rounded-xl border border-slate-200 bg-white/80 px-3.5 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-white/80 px-3.5 py-2.5 text-sm text-[#132243] focus:border-[#2477FB] focus:outline-none"
               />
             </div>
 
@@ -563,7 +583,7 @@ export default function AdminNotificationsPage() {
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 placeholder="Write a clear message visible in the user's device notification shade and app inbox..."
-                className="w-full rounded-xl border border-slate-200 bg-white/80 px-3.5 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-white/80 px-3.5 py-2.5 text-sm text-[#132243] focus:border-[#2477FB] focus:outline-none"
               />
             </div>
 
@@ -574,7 +594,7 @@ export default function AdminNotificationsPage() {
               <select
                 value={broadcastType}
                 onChange={(e) => setBroadcastType(e.target.value as BroadcastType)}
-                className="w-full rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5 text-sm text-[#132243] focus:border-[#2477FB] focus:outline-none"
               >
                 {BROADCAST_TYPES.map((t) => (
                   <option key={t.value} value={t.value}>
@@ -596,7 +616,7 @@ export default function AdminNotificationsPage() {
                   setSelectedVendorIds([]);
                   setSelectedClientIds([]);
                 }}
-                className="w-full rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5 text-sm text-[#132243] focus:border-[#2477FB] focus:outline-none"
               >
                 {AUDIENCE_TYPES.map((a) => (
                   <option key={a.value} value={a.value}>
@@ -617,7 +637,7 @@ export default function AdminNotificationsPage() {
                     e.target.value as "low" | "default" | "high" | "critical"
                   )
                 }
-                className="w-full rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5 text-sm text-[#132243] focus:border-[#2477FB] focus:outline-none"
               >
                 <option value="low">Low</option>
                 <option value="default">Normal (Default)</option>
@@ -633,7 +653,7 @@ export default function AdminNotificationsPage() {
               <select
                 value={deepLinkScreen}
                 onChange={(e) => setDeepLinkScreen(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5 text-sm text-[#132243] focus:border-[#2477FB] focus:outline-none"
               >
                 {DEEP_LINK_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -653,14 +673,19 @@ export default function AdminNotificationsPage() {
                   value={imageUrl}
                   onChange={(e) => setImageUrl(e.target.value)}
                   placeholder="https://... (optional image attached to push & in-app card)"
-                  className="flex-1 min-w-[220px] rounded-xl border border-slate-200 bg-white/80 px-3.5 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                  className="flex-1 min-w-[220px] rounded-xl border border-slate-200 bg-white/80 px-3.5 py-2 text-sm text-[#132243] focus:border-[#2477FB] focus:outline-none"
                 />
-                <label className="glass-subtle inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-white cursor-pointer">
-                  <ImagePlus className="h-4 w-4 text-indigo-600" />
-                  Upload Image
+                <label className="glass-subtle inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-[#132243]/90 hover:bg-white cursor-pointer">
+                  {uploadingImage ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-[#2477FB]" />
+                  ) : (
+                    <ImagePlus className="h-4 w-4 text-[#2477FB]" />
+                  )}
+                  {uploadingImage ? "Uploading..." : "Upload Image"}
                   <input
                     type="file"
                     accept="image/*"
+                    disabled={uploadingImage}
                     className="hidden"
                     onChange={(e) =>
                       void handleImageFileChange(e.target.files?.[0] ?? null)
@@ -684,9 +709,15 @@ export default function AdminNotificationsPage() {
           {needsRecipientPicker && (
             <div className="glass-subtle rounded-2xl p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                  <Users className="h-3.5 w-3.5 text-indigo-600" />
+                <span className="text-xs font-bold text-[#132243] flex items-center gap-1.5">
+                  <Users className="h-3.5 w-3.5 text-[#2477FB]" />
                   {selectedAudienceSummary}
+                  {recipientsRefreshing && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2477FB]">
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      Updating...
+                    </span>
+                  )}
                 </span>
                 <div className="relative">
                   <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-2.5" />
@@ -695,12 +726,14 @@ export default function AdminNotificationsPage() {
                     value={recipientSearch}
                     onChange={(e) => setRecipientSearch(e.target.value)}
                     placeholder="Search name or email..."
-                    className="rounded-xl border border-slate-200 bg-white pl-8 pr-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    className="rounded-xl border border-slate-200 bg-white pl-8 pr-3 py-1.5 text-xs text-[#132243]/90 focus:border-[#2477FB] focus:outline-none"
                   />
                 </div>
               </div>
 
-              {recipientsLoading ? (
+              {recipientsLoading &&
+              recipientVendors.length === 0 &&
+              recipientClients.length === 0 ? (
                 <p className="text-xs text-slate-500">Loading matching users...</p>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-56 overflow-y-auto pr-1">
@@ -718,8 +751,8 @@ export default function AdminNotificationsPage() {
                             onClick={() => toggleVendorSelection(v.id)}
                             className={`w-full text-left rounded-xl border px-3 py-2 text-xs transition cursor-pointer ${
                               checked
-                                ? "border-indigo-500 bg-indigo-50/90 text-indigo-950"
-                                : "border-slate-200 bg-white/80 hover:bg-white text-slate-800"
+                                ? "border-[#2477FB] bg-[#76AFF7]/18 text-[#132243]"
+                                : "border-slate-200 bg-white/80 hover:bg-white text-[#132243]/90"
                             }`}
                           >
                             <div className="flex items-center justify-between font-semibold">
@@ -747,8 +780,8 @@ export default function AdminNotificationsPage() {
                             onClick={() => toggleClientSelection(c.id)}
                             className={`w-full text-left rounded-xl border px-3 py-2 text-xs transition cursor-pointer ${
                               checked
-                                ? "border-indigo-500 bg-indigo-50/90 text-indigo-950"
-                                : "border-slate-200 bg-white/80 hover:bg-white text-slate-800"
+                                ? "border-[#2477FB] bg-[#76AFF7]/18 text-[#132243]"
+                                : "border-slate-200 bg-white/80 hover:bg-white text-[#132243]/90"
                             }`}
                           >
                             <div className="flex items-center justify-between font-semibold">
@@ -861,25 +894,25 @@ export default function AdminNotificationsPage() {
           {/* Delivery Mode & Submit */}
           <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200/70 pt-4">
             <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#132243]/90 cursor-pointer">
                 <input
                   type="radio"
                   name="deliveryMode"
                   checked={deliveryMode === "now"}
                   onChange={() => setDeliveryMode("now")}
                 />
-                <Send className="h-3.5 w-3.5 text-indigo-600" />
+                <Send className="h-3.5 w-3.5 text-[#2477FB]" />
                 Send Immediately
               </label>
 
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#132243]/90 cursor-pointer">
                 <input
                   type="radio"
                   name="deliveryMode"
                   checked={deliveryMode === "scheduled"}
                   onChange={() => setDeliveryMode("scheduled")}
                 />
-                <CalendarClock className="h-3.5 w-3.5 text-indigo-600" />
+                <CalendarClock className="h-3.5 w-3.5 text-[#2477FB]" />
                 Schedule for Later
               </label>
 
@@ -888,17 +921,24 @@ export default function AdminNotificationsPage() {
                   type="datetime-local"
                   value={scheduledLocal}
                   onChange={(e) => setScheduledLocal(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800"
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-[#132243]/90"
                 />
               )}
             </div>
 
             <button
               type="submit"
-              disabled={mutating}
-              className="inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
+              disabled={creatingBroadcast || uploadingImage}
+              className="inline-flex items-center gap-2 rounded-2xl bg-[#2477FB] px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#1B66E0] disabled:opacity-60 cursor-pointer"
             >
-              {deliveryMode === "scheduled" ? (
+              {creatingBroadcast ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  {deliveryMode === "scheduled"
+                    ? "Scheduling..."
+                    : "Dispatching..."}
+                </>
+              ) : deliveryMode === "scheduled" ? (
                 <>
                   <CalendarClock className="h-4 w-4" />
                   Schedule Broadcast
@@ -918,18 +958,18 @@ export default function AdminNotificationsPage() {
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-600">
-                <Smartphone className="h-3.5 w-3.5 text-indigo-600" />
+                <Smartphone className="h-3.5 w-3.5 text-[#2477FB]" />
                 Device Preview
               </span>
-              <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 uppercase">
+              <span className="rounded-full bg-[#76AFF7]/15 px-2.5 py-0.5 text-[11px] font-semibold text-[#2477FB] uppercase">
                 {priority}
               </span>
             </div>
 
             <div className="rounded-2xl border border-slate-200/90 bg-white/95 p-4 shadow-sm space-y-2.5">
               <div className="flex items-center justify-between text-[11px] text-slate-500">
-                <span className="inline-flex items-center gap-1.5 font-bold text-slate-800">
-                  <span className="h-4 w-4 rounded bg-indigo-600 inline-flex items-center justify-center text-[9px] font-extrabold text-white">
+                <span className="inline-flex items-center gap-1.5 font-bold text-[#132243]/90">
+                  <span className="h-4 w-4 rounded bg-[#2477FB] inline-flex items-center justify-center text-[9px] font-extrabold text-white">
                     M
                   </span>
                   MOFINN · {broadcastType.replace(/_/g, " ")}
@@ -937,7 +977,7 @@ export default function AdminNotificationsPage() {
                 <span>now</span>
               </div>
 
-              <p className="text-sm font-bold text-slate-900">
+              <p className="text-sm font-bold text-[#132243]">
                 {title.trim() || "Notification Title Preview"}
               </p>
 
@@ -957,10 +997,10 @@ export default function AdminNotificationsPage() {
           </div>
 
           <div className="glass-subtle rounded-2xl p-3.5 text-xs text-slate-600 space-y-1">
-            <p className="font-semibold text-slate-800">Target Summary</p>
+            <p className="font-semibold text-[#132243]/90">Target Summary</p>
             <p>{selectedAudienceSummary}</p>
             {deepLinkScreen && (
-              <p className="font-mono text-[11px] text-indigo-700">
+              <p className="font-mono text-[11px] text-[#2477FB]">
                 Opens screen: {deepLinkScreen}
               </p>
             )}
@@ -982,7 +1022,7 @@ export default function AdminNotificationsPage() {
                 }}
                 className={`rounded-full px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                   statusFilter === t.key
-                    ? "bg-indigo-600 text-white"
+                    ? "bg-[#2477FB] text-white"
                     : "glass-subtle text-slate-700 hover:bg-white"
                 }`}
               >
@@ -998,7 +1038,7 @@ export default function AdminNotificationsPage() {
                 setTypeFilter(e.target.value);
                 setPage(1);
               }}
-              className="rounded-xl border border-slate-200 bg-white/80 px-3 py-1.5 text-xs text-slate-800"
+              className="rounded-xl border border-slate-200 bg-white/80 px-3 py-1.5 text-xs text-[#132243]/90"
             >
               <option value="all">All Types</option>
               {BROADCAST_TYPES.map((t) => (
@@ -1018,13 +1058,20 @@ export default function AdminNotificationsPage() {
                   setPage(1);
                 }}
                 placeholder="Search title or message..."
-                className="rounded-xl border border-slate-200 bg-white/80 pl-8 pr-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                className="rounded-xl border border-slate-200 bg-white/80 pl-8 pr-3 py-1.5 text-xs text-[#132243]/90 focus:border-[#2477FB] focus:outline-none"
               />
             </div>
+
+            {refreshing && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#76AFF7]/15 px-2.5 py-1 text-[11px] font-semibold text-[#2477FB]">
+                <Loader2 className="h-3 w-3 animate-spin" />
+                Updating...
+              </span>
+            )}
           </div>
         </div>
 
-        {loading ? (
+        {loading && broadcasts.length === 0 ? (
           <TableSkeleton rows={5} />
         ) : broadcasts.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-200 py-12 text-center text-sm text-slate-500">
@@ -1045,16 +1092,18 @@ export default function AdminNotificationsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/60">
-                {broadcasts.map((row) => (
+                {broadcasts.map((row) => {
+                  const rowPendingAction = pendingBroadcastIds[row.id];
+                  return (
                   <tr key={row.id} className="hover:bg-white/60">
                     <td className="px-3 py-3 max-w-xs">
-                      <p className="font-bold text-slate-900 truncate">{row.title}</p>
+                      <p className="font-bold text-[#132243] truncate">{row.title}</p>
                       <p className="text-[11px] text-slate-500 truncate">
                         {row.broadcastType.replace(/_/g, " ")} · Priority {row.priority}
                       </p>
                     </td>
                     <td className="px-3 py-3">
-                      <span className="font-semibold text-slate-800">
+                      <span className="font-semibold text-[#132243]/90">
                         {row.audienceType.replace(/_/g, " ")}
                       </span>
                       <p className="text-[11px] text-slate-500">
@@ -1073,7 +1122,7 @@ export default function AdminNotificationsPage() {
                         {row.failedDeliveries} failed
                       </span>
                     </td>
-                    <td className="px-3 py-3 font-mono font-bold text-indigo-700">
+                    <td className="px-3 py-3 font-mono font-bold text-[#2477FB]">
                       {row.readCount}
                     </td>
                     <td className="px-3 py-3 text-[11px] text-slate-600">
@@ -1088,7 +1137,7 @@ export default function AdminNotificationsPage() {
                         <button
                           type="button"
                           onClick={() => handleOpenDetail(row)}
-                          className="glass-subtle inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold text-slate-800 hover:bg-white cursor-pointer"
+                          className="glass-subtle inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold text-[#132243]/90 hover:bg-white cursor-pointer"
                         >
                           <Eye className="h-3.5 w-3.5" />
                           Logs
@@ -1098,29 +1147,38 @@ export default function AdminNotificationsPage() {
                           row.status === "PARTIALLY_FAILED") && (
                           <button
                             type="button"
-                            disabled={mutating}
+                            disabled={Boolean(rowPendingAction)}
                             onClick={() => void handleRetryFailed(row.id)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1.5 font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1.5 font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-60 cursor-pointer"
                           >
-                            <RotateCcw className="h-3.5 w-3.5" />
-                            Retry
+                            {rowPendingAction === "retry" ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <RotateCcw className="h-3.5 w-3.5" />
+                            )}
+                            {rowPendingAction === "retry" ? "Retrying..." : "Retry"}
                           </button>
                         )}
                         {row.status === "SCHEDULED" && (
                           <button
                             type="button"
-                            disabled={mutating}
+                            disabled={Boolean(rowPendingAction)}
                             onClick={() => void handleCancelScheduled(row.id)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-60 cursor-pointer"
                           >
-                            <XCircle className="h-3.5 w-3.5" />
-                            Cancel
+                            {rowPendingAction === "cancel" ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <XCircle className="h-3.5 w-3.5" />
+                            )}
+                            {rowPendingAction === "cancel" ? "Cancelling..." : "Cancel"}
                           </button>
                         )}
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -1159,11 +1217,11 @@ export default function AdminNotificationsPage() {
           <div className="h-full w-full max-w-2xl overflow-y-auto bg-white p-6 shadow-2xl space-y-5">
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-4">
               <div>
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-indigo-600">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#2477FB]">
                   <Bell className="h-3.5 w-3.5" />
                   Broadcast Delivery Analytics
                 </span>
-                <h3 className="mt-1 text-lg font-extrabold text-slate-900">
+                <h3 className="mt-1 text-lg font-extrabold text-[#132243]">
                   {selectedDetail?.broadcast?.title || "Loading broadcast..."}
                 </h3>
               </div>
@@ -1180,14 +1238,14 @@ export default function AdminNotificationsPage() {
               <DetailDrawerSkeleton />
             ) : (
               <>
-                <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-2.5">
+                <div className="rounded-2xl bg-[#132243]/[0.03] border border-slate-200 p-4 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <StatusBadge status={selectedDetail.broadcast.status} />
                     <span className="text-xs text-slate-500">
                       Created {formatDateTime(selectedDetail.broadcast.createdAt)}
                     </span>
                   </div>
-                  <p className="text-sm text-slate-800 whitespace-pre-wrap">
+                  <p className="text-sm text-[#132243]/90 whitespace-pre-wrap">
                     {selectedDetail.broadcast.message}
                   </p>
                   {selectedDetail.broadcast.imageUrl && (
@@ -1202,7 +1260,7 @@ export default function AdminNotificationsPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="rounded-2xl border border-slate-200 p-3">
                     <p className="text-[11px] font-semibold text-slate-500">In-App Created</p>
-                    <p className="font-mono text-lg font-extrabold text-slate-900">
+                    <p className="font-mono text-lg font-extrabold text-[#132243]">
                       {selectedDetail.readStats.totalInAppCreated}
                     </p>
                   </div>
@@ -1224,7 +1282,7 @@ export default function AdminNotificationsPage() {
                   {Object.entries(selectedDetail.deliveryBreakdown).map(([k, count]) => (
                     <span
                       key={k}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-800"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-[#132243]/90"
                     >
                       <StatusBadge status={k} />
                       <span className="font-mono">{count}</span>
@@ -1238,27 +1296,47 @@ export default function AdminNotificationsPage() {
                     selectedDetail.broadcast.status === "PARTIALLY_FAILED") && (
                     <button
                       type="button"
-                      disabled={mutating}
+                      disabled={Boolean(
+                        pendingBroadcastIds[selectedDetail.broadcast.id]
+                      )}
                       onClick={() =>
                         void handleRetryFailed(selectedDetail.broadcast.id)
                       }
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white hover:bg-amber-700 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-60 cursor-pointer"
                     >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      Retry Failed Pushes
+                      {pendingBroadcastIds[selectedDetail.broadcast.id] ===
+                      "retry" ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <RotateCcw className="h-3.5 w-3.5" />
+                      )}
+                      {pendingBroadcastIds[selectedDetail.broadcast.id] ===
+                      "retry"
+                        ? "Retrying Failed Pushes..."
+                        : "Retry Failed Pushes"}
                     </button>
                   )}
                   {selectedDetail.broadcast.status === "SCHEDULED" && (
                     <button
                       type="button"
-                      disabled={mutating}
+                      disabled={Boolean(
+                        pendingBroadcastIds[selectedDetail.broadcast.id]
+                      )}
                       onClick={() =>
                         void handleCancelScheduled(selectedDetail.broadcast.id)
                       }
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-60 cursor-pointer"
                     >
-                      <XCircle className="h-3.5 w-3.5" />
-                      Cancel Scheduled Broadcast
+                      {pendingBroadcastIds[selectedDetail.broadcast.id] ===
+                      "cancel" ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <XCircle className="h-3.5 w-3.5" />
+                      )}
+                      {pendingBroadcastIds[selectedDetail.broadcast.id] ===
+                      "cancel"
+                        ? "Cancelling..."
+                        : "Cancel Scheduled Broadcast"}
                     </button>
                   )}
                 </div>
@@ -1274,7 +1352,7 @@ export default function AdminNotificationsPage() {
                   ) : (
                     <div className="overflow-x-auto border border-slate-200 rounded-2xl">
                       <table className="w-full text-left text-[11px]">
-                        <thead className="bg-slate-50 text-slate-500">
+                        <thead className="bg-[#132243]/[0.03] text-slate-500">
                           <tr>
                             <th className="px-3 py-2 font-semibold">Role / User</th>
                             <th className="px-3 py-2 font-semibold">Platform</th>

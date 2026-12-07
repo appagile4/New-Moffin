@@ -398,10 +398,10 @@ export default function BloggerDashboardPage() {
 
   if (loading || !bundle) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+      <div className="mofinn-panel-theme min-h-screen flex items-center justify-center bg-white p-6">
         <div className="glass-panel rounded-2xl p-8 text-center">
-          <PenTool className="mx-auto h-6 w-6 text-[#2621F3] animate-pulse" />
-          <p className="mt-3 text-sm font-semibold text-slate-900">
+          <PenTool className="mx-auto h-6 w-6 text-[#2477FB] animate-pulse" />
+          <p className="mt-3 text-sm font-semibold text-[#132243]">
             Loading Mofinn Blogger Studio...
           </p>
         </div>
@@ -410,7 +410,7 @@ export default function BloggerDashboardPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div className="mofinn-panel-theme min-h-screen bg-white text-[#132243]">
       {/* Top Editorial Navigation Header */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur-md">
         <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3 sm:gap-4 px-4 sm:px-6 lg:px-8 py-3.5">
@@ -420,12 +420,12 @@ export default function BloggerDashboardPage() {
             </Link>
             <div className="hidden sm:block h-6 w-px bg-slate-200" />
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-[#2621F3]">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#2477FB]">
                 Blogger &amp; SEO Dashboard
               </p>
               <p className="text-xs text-slate-500 break-all sm:break-normal">
                 Signed in as{" "}
-                <span className="font-semibold text-slate-800">
+                <span className="font-semibold text-[#132243]/90">
                   {bundle.blogger.name}
                 </span>{" "}
                 ({bundle.blogger.email})
@@ -437,9 +437,9 @@ export default function BloggerDashboardPage() {
             <Link
               href="/news-insights"
               target="_blank"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-[#76AFF7]/10"
             >
-              <ExternalLink className="h-3.5 w-3.5 text-[#2621F3]" />
+              <ExternalLink className="h-3.5 w-3.5 text-[#2477FB]" />
               Live News &amp; Insights
             </Link>
             <button
@@ -480,7 +480,7 @@ export default function BloggerDashboardPage() {
               <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 {stat.label}
               </p>
-              <p className="mt-1 text-2xl font-bold text-slate-900">
+              <p className="mt-1 text-2xl font-bold text-[#132243]">
                 {stat.val}
               </p>
             </div>
@@ -495,7 +495,7 @@ export default function BloggerDashboardPage() {
               onClick={() => setTab("posts")}
               className={`inline-flex items-center gap-2 rounded-xl px-3.5 sm:px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
                 tab === "posts"
-                  ? "bg-slate-900 text-white"
+                  ? "bg-[#132243] text-white"
                   : "text-slate-600 hover:bg-slate-100"
               }`}
             >
@@ -507,7 +507,7 @@ export default function BloggerDashboardPage() {
               onClick={() => setTab("reviews")}
               className={`inline-flex items-center gap-2 rounded-xl px-3.5 sm:px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
                 tab === "reviews"
-                  ? "bg-slate-900 text-white"
+                  ? "bg-[#132243] text-white"
                   : "text-slate-600 hover:bg-slate-100"
               }`}
             >
@@ -520,7 +520,7 @@ export default function BloggerDashboardPage() {
             <button
               type="button"
               onClick={resetComposer}
-              className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-[#2621F3] px-4 py-2 text-xs font-bold text-white hover:bg-[#3833FF] cursor-pointer"
+              className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-[#2477FB] px-4 py-2 text-xs font-bold text-white hover:bg-[#1B66E0] cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
               New Blog Article
@@ -539,7 +539,7 @@ export default function BloggerDashboardPage() {
               <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xs lg:col-span-7">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
                   <div>
-                    <h2 className="text-base font-bold text-slate-900">
+                    <h2 className="text-base font-bold text-[#132243]">
                       {editingPostId
                         ? "Edit Blog Post"
                         : "Create New Blog Post"}
@@ -552,7 +552,7 @@ export default function BloggerDashboardPage() {
                   <button
                     type="button"
                     onClick={() => setPreviewMode((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-[#76AFF7]/10 cursor-pointer"
                   >
                     <Eye className="h-3.5 w-3.5" />
                     {previewMode ? "Edit Copy" : "Preview Article"}
@@ -569,13 +569,13 @@ export default function BloggerDashboardPage() {
                       />
                     )}
                     <div className="flex items-center gap-2 text-xs text-slate-500">
-                      <span className="rounded bg-indigo-50 px-2.5 py-0.5 font-semibold text-[#2621F3]">
+                      <span className="rounded bg-[#76AFF7]/15 px-2.5 py-0.5 font-semibold text-[#2477FB]">
                         {category}
                       </span>
                       <span>By {authorName || bundle.blogger.name}</span>
                       <span>· {seoAnalysis.wordCount} words</span>
                     </div>
-                    <h3 className="text-2xl font-bold text-slate-900">
+                    <h3 className="text-2xl font-bold text-[#132243]">
                       {title || "Untitled Article"}
                     </h3>
                     {excerpt && (
@@ -600,7 +600,7 @@ export default function BloggerDashboardPage() {
                         value={title}
                         onChange={(e) => handleTitleChange(e.target.value)}
                         placeholder="e.g. Multi-Rail Settlement Architecture for Cross-Border Merchants"
-                        className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-[#2621F3] focus:outline-none"
+                        className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-[#132243] focus:border-[#2477FB] focus:outline-none"
                       />
                     </div>
 
@@ -612,7 +612,7 @@ export default function BloggerDashboardPage() {
                         <select
                           value={category}
                           onChange={(e) => setCategory(e.target.value)}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-medium text-slate-900"
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-medium text-[#132243]"
                         >
                           {BLOG_CATEGORIES.map((c) => (
                             <option key={c} value={c}>
@@ -631,7 +631,7 @@ export default function BloggerDashboardPage() {
                           onChange={(e) =>
                             setStatus(e.target.value as BlogPostStatus)
                           }
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-medium text-slate-900"
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-medium text-[#132243]"
                         >
                           <option value="published">Published (Live)</option>
                           <option value="draft">Draft</option>
@@ -648,7 +648,7 @@ export default function BloggerDashboardPage() {
                           value={authorName}
                           onChange={(e) => setAuthorName(e.target.value)}
                           placeholder={bundle.blogger.name}
-                          className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-xs text-slate-900 focus:border-[#2621F3] focus:outline-none"
+                          className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
                         />
                       </div>
                     </div>
@@ -662,7 +662,7 @@ export default function BloggerDashboardPage() {
                         value={excerpt}
                         onChange={(e) => setExcerpt(e.target.value)}
                         placeholder="Concise 1–2 sentence summary displayed on News & Insights cards..."
-                        className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 focus:border-[#2621F3] focus:outline-none"
+                        className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
                       />
                     </div>
 
@@ -676,7 +676,7 @@ export default function BloggerDashboardPage() {
                           value={coverImage}
                           onChange={(e) => setCoverImage(e.target.value)}
                           placeholder="https://... or /images/landing/news-1.jpg"
-                          className="flex-1 min-w-[200px] rounded-xl border border-slate-200 px-3.5 py-2 text-xs text-slate-900 focus:border-[#2621F3] focus:outline-none"
+                          className="flex-1 min-w-[200px] rounded-xl border border-slate-200 px-3.5 py-2 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
                         />
                         <input
                           ref={fileInputRef}
@@ -689,7 +689,7 @@ export default function BloggerDashboardPage() {
                           type="button"
                           disabled={uploadingCover}
                           onClick={() => fileInputRef.current?.click()}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-[#2621F3] hover:bg-indigo-100 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#76AFF7]/60 bg-[#76AFF7]/15 px-3.5 py-2 text-xs font-bold text-[#2477FB] hover:bg-[#76AFF7]/25 cursor-pointer"
                         >
                           <ImagePlus className="h-3.5 w-3.5" />
                           {uploadingCover ? "Uploading..." : "Upload Image"}
@@ -711,7 +711,7 @@ export default function BloggerDashboardPage() {
                         value={content}
                         onChange={(e) => setContent(e.target.value)}
                         placeholder="Write the full insight article here..."
-                        className="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-xs leading-relaxed text-slate-900 focus:border-[#2621F3] focus:outline-none"
+                        className="w-full rounded-xl border border-slate-200 px-3.5 py-3 text-xs leading-relaxed text-[#132243] focus:border-[#2477FB] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -722,7 +722,7 @@ export default function BloggerDashboardPage() {
                     <button
                       type="button"
                       onClick={resetComposer}
-                      className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                      className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-[#76AFF7]/10 cursor-pointer"
                     >
                       Cancel Edit
                     </button>
@@ -735,7 +735,7 @@ export default function BloggerDashboardPage() {
                   <button
                     type="submit"
                     disabled={saving}
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#2621F3] px-6 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#3833FF] disabled:opacity-60 cursor-pointer"
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#2477FB] px-6 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#1B66E0] disabled:opacity-60 cursor-pointer"
                   >
                     <CheckCircle2 className="h-4 w-4" />
                     {saving
@@ -753,11 +753,11 @@ export default function BloggerDashboardPage() {
               <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-5 h-fit">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-4">
                   <div className="flex items-center gap-2">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-[#2621F3]">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#76AFF7]/15 text-[#2477FB]">
                       <Sparkles className="h-4 w-4" />
                     </div>
                     <div>
-                      <h2 className="text-sm font-bold text-slate-900">
+                      <h2 className="text-sm font-bold text-[#132243]">
                         SEO Optimization Tools
                       </h2>
                       <p className="text-[11px] text-slate-500">
@@ -779,7 +779,7 @@ export default function BloggerDashboardPage() {
                 </div>
 
                 {/* Live SERP Preview */}
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <div className="rounded-xl border border-slate-200 bg-[#132243]/[0.03] p-4">
                   <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                     Google Search Preview
                   </p>
@@ -789,7 +789,7 @@ export default function BloggerDashboardPage() {
                       https://mofinn.com/news-insights/{slug || "article-slug"}
                     </span>
                   </div>
-                  <p className="mt-1 line-clamp-1 text-sm font-semibold text-blue-700">
+                  <p className="mt-1 line-clamp-1 text-sm font-semibold text-[#2477FB]">
                     {seoAnalysis.effectiveMetaTitle || "Your SEO Meta Title"}
                   </p>
                   <p className="mt-1 line-clamp-2 text-[11.5px] leading-snug text-slate-600">
@@ -812,7 +812,7 @@ export default function BloggerDashboardPage() {
                       setSlug(slugifyTitle(e.target.value));
                     }}
                     placeholder="multi-rail-settlement-guide"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono text-slate-800 focus:border-[#2621F3] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono text-[#132243]/90 focus:border-[#2477FB] focus:outline-none"
                   />
                 </div>
 
@@ -825,7 +825,7 @@ export default function BloggerDashboardPage() {
                     value={focusKeyword}
                     onChange={(e) => setFocusKeyword(e.target.value)}
                     placeholder="e.g. payment orchestration"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-[#2621F3] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
                   />
                 </div>
 
@@ -851,7 +851,7 @@ export default function BloggerDashboardPage() {
                     value={metaTitle}
                     onChange={(e) => setMetaTitle(e.target.value)}
                     placeholder="SEO title shown in search results"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-[#2621F3] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
                   />
                 </div>
 
@@ -877,7 +877,7 @@ export default function BloggerDashboardPage() {
                     value={metaDescription}
                     onChange={(e) => setMetaDescription(e.target.value)}
                     placeholder="Concise summary optimized for search click-through..."
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-[#2621F3] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
                   />
                 </div>
 
@@ -891,7 +891,7 @@ export default function BloggerDashboardPage() {
                       value={metaKeywords}
                       onChange={(e) => setMetaKeywords(e.target.value)}
                       placeholder="fintech, cross-border, wallets"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-[#2621F3] focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
                     />
                   </div>
                   <div>
@@ -903,7 +903,7 @@ export default function BloggerDashboardPage() {
                       value={canonicalUrl}
                       onChange={(e) => setCanonicalUrl(e.target.value)}
                       placeholder="https://mofinn.com/news-insights/..."
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-[#2621F3] focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -918,7 +918,7 @@ export default function BloggerDashboardPage() {
                       value={ogTitle}
                       onChange={(e) => setOgTitle(e.target.value)}
                       placeholder="Defaults to article title"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-[#2621F3] focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
                     />
                   </div>
                   <div>
@@ -930,7 +930,7 @@ export default function BloggerDashboardPage() {
                       value={ogImage}
                       onChange={(e) => setOgImage(e.target.value)}
                       placeholder="Defaults to cover image"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-[#2621F3] focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -944,7 +944,7 @@ export default function BloggerDashboardPage() {
                     value={ogDescription}
                     onChange={(e) => setOgDescription(e.target.value)}
                     placeholder="Defaults to meta description"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-[#2621F3] focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
                   />
                 </div>
 
@@ -953,7 +953,7 @@ export default function BloggerDashboardPage() {
                     type="checkbox"
                     checked={noIndex}
                     onChange={(e) => setNoIndex(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-[#2621F3]"
+                    className="h-4 w-4 rounded border-slate-300 text-[#2477FB]"
                   />
                   Discourage search engines (`noindex`) for private drafts
                 </label>
@@ -976,7 +976,7 @@ export default function BloggerDashboardPage() {
                       <span
                         className={
                           item.passed
-                            ? "font-medium text-slate-800"
+                            ? "font-medium text-[#132243]/90"
                             : "text-slate-400"
                         }
                       >
@@ -991,13 +991,13 @@ export default function BloggerDashboardPage() {
             {/* Saved Blog Posts Table */}
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
               <div className="border-b border-slate-100 px-5 py-4">
-                <h3 className="text-sm font-bold text-slate-900">
+                <h3 className="text-sm font-bold text-[#132243]">
                   All Blog Articles ({bundle.posts.length})
                 </h3>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <thead className="border-b border-slate-200 bg-[#132243]/[0.03] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                     <tr>
                       <th className="px-4 py-3">Article &amp; Slug</th>
                       <th className="px-4 py-3">Category &amp; Author</th>
@@ -1008,9 +1008,9 @@ export default function BloggerDashboardPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {bundle.posts.map((post) => (
-                      <tr key={post.id} className="hover:bg-slate-50/70">
+                      <tr key={post.id} className="hover:bg-[#76AFF7]/10">
                         <td className="px-4 py-3.5">
-                          <p className="font-semibold text-slate-900">
+                          <p className="font-semibold text-[#132243]">
                             {post.title}
                           </p>
                           <p className="text-[11px] text-slate-500">
@@ -1018,7 +1018,7 @@ export default function BloggerDashboardPage() {
                           </p>
                         </td>
                         <td className="px-4 py-3.5">
-                          <p className="font-medium text-[#2621F3]">
+                          <p className="font-medium text-[#2477FB]">
                             {post.category}
                           </p>
                           <p className="text-[11px] text-slate-500">
@@ -1035,7 +1035,7 @@ export default function BloggerDashboardPage() {
                           <button
                             type="button"
                             onClick={() => loadPostIntoEditor(post)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-[#76AFF7]/10 cursor-pointer"
                           >
                             <FileEdit className="h-3 w-3" />
                             Edit &amp; SEO
@@ -1044,7 +1044,7 @@ export default function BloggerDashboardPage() {
                             <Link
                               href={`/news-insights/${post.slug}`}
                               target="_blank"
-                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-[#2621F3]"
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#76AFF7]/60 bg-[#76AFF7]/15 px-2.5 py-1.5 text-[11px] font-semibold text-[#2477FB]"
                             >
                               <ExternalLink className="h-3 w-3" />
                               View
@@ -1079,7 +1079,7 @@ export default function BloggerDashboardPage() {
                   value={reviewSearch}
                   onChange={(e) => setReviewSearch(e.target.value)}
                   placeholder="Search reviewer, company, or quote..."
-                  className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-xs text-slate-900 focus:border-[#2621F3] focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
                 />
               </div>
 
@@ -1122,7 +1122,7 @@ export default function BloggerDashboardPage() {
                       <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-3">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="text-sm font-bold text-slate-900">
+                            <h3 className="text-sm font-bold text-[#132243]">
                               {rev.companyName || rev.reviewerName}
                             </h3>
                             <span className="inline-flex items-center gap-1 rounded bg-emerald-500 px-2 py-0.5 text-[10px] font-bold text-white">
@@ -1142,7 +1142,7 @@ export default function BloggerDashboardPage() {
                       </div>
 
                       {rev.blogPost && (
-                        <p className="rounded-lg bg-indigo-50 px-3 py-1.5 text-[11px] font-medium text-[#2621F3]">
+                        <p className="rounded-lg bg-[#76AFF7]/15 px-3 py-1.5 text-[11px] font-medium text-[#2477FB]">
                           Article: {rev.blogPost.title}
                         </p>
                       )}
@@ -1163,7 +1163,7 @@ export default function BloggerDashboardPage() {
                           }))
                         }
                         placeholder="Add editorial check note..."
-                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:border-[#2621F3] focus:outline-none"
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-[#132243]/90 focus:border-[#2477FB] focus:outline-none"
                       />
 
                       <div className="flex flex-wrap items-center justify-between gap-2">

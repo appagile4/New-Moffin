@@ -25,6 +25,7 @@ import {
   Store,
   Users,
   X,
+  Headset,
 } from "lucide-react";
 import { DashboardSkeleton } from "@/components/ui/Skeleton";
 import {
@@ -45,6 +46,7 @@ const NAV_ITEMS = [
   { href: "/admin/payments", label: "Payments & Payouts", icon: CreditCard },
   { href: "/admin/notifications", label: "Notifications", icon: Bell },
   { href: "/admin/reports", label: "Profits & Audit", icon: BarChart3 },
+  { href: "/admin/support", label: "Support Center", icon: Headset },
   { href: "/admin/website", label: "Handle Website", icon: Globe },
   { href: "/admin/settings", label: "Settings", icon: Settings },
 ];
@@ -95,15 +97,15 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   if (!initialized || !isAuthenticated || admin?.role !== "super_admin") {
     return (
-      <div className="min-h-screen p-6 lg:p-10">
+      <div className="mofinn-panel-theme min-h-screen p-6 lg:p-10">
         <div className="mx-auto max-w-7xl space-y-6">
           <div className="glass-panel rounded-2xl px-6 py-4 flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="h-9 w-9 rounded-xl bg-indigo-600/15 flex items-center justify-center">
-                <ShieldCheck className="h-5 w-5 text-indigo-700" />
+              <div className="h-9 w-9 rounded-xl bg-[#2477FB]/12 flex items-center justify-center">
+                <ShieldCheck className="h-5 w-5 text-[#2477FB]" />
               </div>
               <div>
-                <p className="text-sm font-semibold text-slate-900">
+                <p className="text-sm font-semibold text-[#132243]">
                   Mofinn SuperAdmin Console
                 </p>
                 <p className="text-xs text-slate-500">
@@ -130,15 +132,15 @@ export function AdminShell({ children }: { children: ReactNode }) {
             className="flex items-center gap-2.5 overflow-hidden"
             onClick={() => isMobile && setMobileOpen(false)}
           >
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white shadow-sm">
-              <ShieldCheck className="h-4 w-4" />
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#2477FB] to-[#132243] text-white shadow-sm">
+              <ShieldCheck className="h-4 w-4 text-[#1CDEF7]" />
             </div>
             {(!collapsed || isMobile) && (
               <div className="min-w-0">
-                <p className="truncate text-sm font-bold tracking-tight text-slate-900">
+                <p className="truncate text-sm font-bold tracking-tight text-[#132243]">
                   Mofinn Core
                 </p>
-                <p className="truncate text-[11px] font-medium text-slate-500">
+                <p className="truncate text-[11px] font-medium text-[#2477FB]">
                   SuperAdmin Plane
                 </p>
               </div>
@@ -150,7 +152,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
               type="button"
               onClick={() => setCollapsed((prev) => !prev)}
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className="hidden lg:inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-900/6 hover:text-slate-900 smooth-transition"
+              className="hidden lg:inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 hover:bg-[#76AFF7]/15 hover:text-[#132243] smooth-transition"
             >
               {collapsed ? (
                 <ChevronRight className="h-4 w-4" />
@@ -163,7 +165,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
               type="button"
               onClick={() => setMobileOpen(false)}
               aria-label="Close navigation menu"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-900/6"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-[#76AFF7]/15"
             >
               <X className="h-4 w-4" />
             </button>
@@ -182,11 +184,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 title={collapsed && !isMobile ? item.label : undefined}
                 className={`smooth-transition flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${
                   active
-                    ? "bg-slate-900 text-white shadow-sm"
-                    : "text-slate-600 hover:bg-white/70 hover:text-slate-900"
+                    ? "bg-[#132243] text-white shadow-sm border-l-2 border-l-[#1CDEF7]"
+                    : "text-slate-600 hover:bg-[#76AFF7]/12 hover:text-[#132243]"
                 } ${collapsed && !isMobile ? "justify-center px-2" : ""}`}
               >
-                <Icon className="h-4 w-4 shrink-0" />
+                <Icon className={`h-4 w-4 shrink-0 ${active ? "text-[#1CDEF7]" : ""}`} />
                 {(!collapsed || isMobile) && (
                   <span className="truncate">{item.label}</span>
                 )}
@@ -196,14 +198,14 @@ export function AdminShell({ children }: { children: ReactNode }) {
         </nav>
       </div>
 
-      <div className="space-y-2 border-t border-slate-900/8 pt-3">
+      <div className="space-y-2 border-t border-[#132243]/10 pt-3">
         {(!collapsed || isMobile) && (
           <div className="glass-subtle rounded-xl px-3 py-2.5">
-            <p className="truncate text-xs font-semibold text-slate-900">
+            <p className="truncate text-xs font-semibold text-[#132243]">
               {admin.name}
             </p>
             <p className="truncate text-[11px] text-slate-500">{admin.email}</p>
-            <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-indigo-600/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-indigo-800">
+            <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-[#2477FB]/12 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#2477FB]">
               {admin.role}
             </span>
           </div>
@@ -224,7 +226,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   );
 
   return (
-    <div className="min-h-screen flex">
+    <div className="mofinn-panel-theme min-h-screen flex">
       {/* Desktop Collapsible Glass Sidebar */}
       <aside
         className={`hidden lg:block shrink-0 p-3 pr-0 smooth-transition ${
@@ -240,7 +242,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-slate-900/35 backdrop-blur-xs"
+            className="fixed inset-0 bg-[#132243]/40 backdrop-blur-xs"
             onClick={() => setMobileOpen(false)}
           />
           <div className="glass-panel-elevated relative z-10 m-3 max-h-[calc(100vh-1.5rem)] w-[min(84vw,288px)] overflow-y-auto rounded-2xl">
@@ -257,12 +259,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="Open navigation menu"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-900/10 bg-white/60 text-slate-700 lg:hidden"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#132243]/10 bg-white text-[#132243] lg:hidden"
             >
               <Menu className="h-4 w-4" />
             </button>
             <div>
-              <h1 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
+              <h1 className="text-base font-bold tracking-tight text-[#132243] sm:text-lg">
                 {currentNav.label}
               </h1>
               <p className="text-xs text-slate-500 hidden sm:block">
@@ -275,7 +277,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             <div
               className={`hidden sm:flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${
                 socketStatus === "connected"
-                  ? "border-emerald-600/20 bg-emerald-500/10 text-emerald-800"
+                  ? "border-[#1CDEF7]/50 bg-[#1CDEF7]/12 text-[#132243]"
                   : socketStatus === "connecting"
                     ? "border-amber-600/20 bg-amber-500/10 text-amber-800"
                     : "border-slate-500/20 bg-slate-500/10 text-slate-600"
@@ -284,7 +286,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   socketStatus === "connected"
-                    ? "bg-emerald-600 animate-pulse"
+                    ? "bg-[#1CDEF7] animate-pulse"
                     : socketStatus === "connecting"
                       ? "bg-amber-500 animate-pulse"
                       : "bg-slate-400"
@@ -298,9 +300,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </div>
             <Link
               href="/admin/settings"
-              className="glass-subtle smooth-transition flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-white"
+              className="glass-subtle smooth-transition flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold text-[#132243] hover:bg-[#76AFF7]/18"
             >
-              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-slate-900 text-[11px] font-bold text-white">
+              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#2477FB] text-[11px] font-bold text-white">
                 {admin.name?.slice(0, 1).toUpperCase() || "S"}
               </span>
               <span className="hidden md:inline">{admin.name}</span>

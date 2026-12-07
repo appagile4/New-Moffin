@@ -21,6 +21,11 @@ export const store = configureStore({
     tiers: tiersReducer,
     reports: reportsReducer,
   },
+  middleware: (getDefaultMiddleware) =>
+    getDefaultMiddleware({
+      serializableCheck: false,
+      immutableCheck: false,
+    }),
 });
 
 export type RootState = ReturnType<typeof store.getState>;

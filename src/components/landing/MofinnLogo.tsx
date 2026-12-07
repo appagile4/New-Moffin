@@ -20,28 +20,28 @@ export function MofinnLogo({
       <div className="flex flex-col leading-none">
         <span
           className={`text-[clamp(1.18rem,calc(0.95rem+min(1vw,1.2vh)),1.5rem)] font-extrabold tracking-tight ${
-            light ? "text-white" : "text-[#0F1E46]"
+            light ? "text-white" : "text-[#132243]"
           }`}
         >
-          mof<span className="text-[#38B6FF]">i</span>nn
+          mof<span className="text-[#1CDEF7]">i</span>nn
         </span>
         {showSubline && (
           <div className="mt-0.5 sm:mt-1 flex items-center gap-1 sm:gap-1.5">
             <span
               className={`h-[1px] w-1.5 sm:w-2 ${
-                light ? "bg-cyan-300/60" : "bg-blue-500/60"
+                light ? "bg-[#1CDEF7]/70" : "bg-[#2477FB]/65"
               }`}
             />
             <span
               className={`text-[clamp(0.4rem,0.9vw,0.47rem)] font-semibold uppercase tracking-[0.12em] sm:tracking-[0.18em] whitespace-nowrap ${
-                light ? "text-slate-200/85" : "text-slate-500"
+                light ? "text-slate-200/85" : "text-[#132243]/65"
               }`}
             >
               WALLET SERVICE PROVIDER
             </span>
             <span
               className={`h-[1px] w-1.5 sm:w-2 ${
-                light ? "bg-cyan-300/60" : "bg-blue-500/60"
+                light ? "bg-[#1CDEF7]/70" : "bg-[#2477FB]/65"
               }`}
             />
           </div>

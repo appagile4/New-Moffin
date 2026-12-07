@@ -3,6 +3,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { CheckCircle2, LifeBuoy, Search, Send } from "lucide-react";
 import { PublicPageShell } from "@/components/landing/PublicPageShell";
+import { RequesterSupportPortal } from "@/components/support/RequesterSupportPortal";
 import { SUPPORT_FAQS } from "@/data/footerPagesData";
 import { submitWebsiteInquiry } from "@/lib/publicWebsiteApi";
 
@@ -86,6 +87,9 @@ export default function SupportPage() {
             99.99% Uptime · Average Response &lt;15 mins
           </span>
         </div>
+
+        {/* Signed-In Customer & Vendor Support Desk */}
+        <RequesterSupportPortal />
 
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-10">
           {/* Left 7 Cols: Searchable FAQs */}

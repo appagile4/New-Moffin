@@ -13,6 +13,11 @@
   --accent-indigo: #3b49df;
   --accent-indigo-soft: rgba(59, 73, 223, 0.1);
   --accent-teal: #0d9488;
+  --mofinn-primary: #2477FB;
+  --mofinn-secondary: #1CDEF7;
+  --mofinn-dark: #132243;
+  --mofinn-accent: #76AFF7;
+  --mofinn-bg: #FFFFFF;
   --shadow-glass: 0 12px 32px -12px rgba(15, 23, 42, 0.08),
     0 2px 6px -1px rgba(15, 23, 42, 0.04);
   --shadow-elevated: 0 22px 48px -18px rgba(15, 23, 42, 0.14),
@@ -133,6 +138,31 @@ body {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--glass-border);
+}
+
+.mofinn-panel-theme {
+  background-color: #FFFFFF;
+  background-image:
+    radial-gradient(at 6% 4%, rgba(36, 119, 251, 0.05) 0px, transparent 42%),
+    radial-gradient(at 94% 8%, rgba(28, 222, 247, 0.06) 0px, transparent 38%),
+    radial-gradient(at 80% 92%, rgba(118, 175, 247, 0.05) 0px, transparent 44%);
+  color: #132243;
+  --bg-canvas: #FFFFFF;
+  --glass-surface: #FFFFFF;
+  --glass-elevated: #FFFFFF;
+  --glass-subtle: rgba(118, 175, 247, 0.08);
+  --glass-border: rgba(19, 34, 67, 0.10);
+  --glass-border-strong: rgba(36, 119, 251, 0.22);
+  --ink-primary: #132243;
+  --ink-secondary: #334155;
+  --ink-muted: #64748B;
+  --accent-indigo: #2477FB;
+  --accent-indigo-soft: rgba(36, 119, 251, 0.10);
+  --accent-teal: #1CDEF7;
+  --shadow-glass: 0 8px 26px -14px rgba(19, 34, 67, 0.10),
+    0 2px 6px -1px rgba(19, 34, 67, 0.04);
+  --shadow-elevated: 0 20px 44px -16px rgba(19, 34, 67, 0.16),
+    0 4px 12px -2px rgba(36, 119, 251, 0.08);
 }
 
 .tabular-nums {

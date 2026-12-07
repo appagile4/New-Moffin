@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, ListOrdered, Save, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ListOrdered, Loader2, Save, Search } from "lucide-react";
 import { TableSkeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ToastBanner } from "@/components/ui/ToastBanner";
 import { useAdminRealtimeRefresh } from "@/hooks/useAdminRealtimeRefresh";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { formatDateTime, formatINR } from "@/lib/apiClient";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
@@ -25,12 +26,23 @@ const ORDER_STATUSES = [
 
 export default function AdminOrdersPage() {
   const dispatch = useAppDispatch();
-  const { transactions, summary, pagination, queue, loading, queueLoading, reordering, error } =
-    useAppSelector((state) => state.orders);
+  const {
+    transactions,
+    summary,
+    pagination,
+    queue,
+    loading,
+    refreshing,
+    queueLoading,
+    queueRefreshing,
+    reordering,
+    error,
+  } = useAppSelector((state) => state.orders);
 
   const [tab, setTab] = useState<"transactions" | "fcfs">("transactions");
   const [status, setStatus] = useState("all");
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 300);
   const [page, setPage] = useState(1);
   const [customQueue, setCustomQueue] = useState<typeof queue | null>(null);
   const [toast, setToast] = useState<{ tone: "success" | "error"; message: string } | null>(null);
@@ -38,32 +50,42 @@ export default function AdminOrdersPage() {
   const displayedQueue = customQueue ?? queue;
   const activeToast = toast ?? (error ? { tone: "error" as const, message: error } : null);
 
-  const loadTransactions = useCallback(
-    (silent = false) => {
-      void dispatch(
-        fetchClientTransactionsThunk({ status, search, page, limit: 15, silent })
-      );
-    },
-    [dispatch, status, search, page]
-  );
-
   useEffect(() => {
+    const promise =
+      tab === "transactions"
+        ? dispatch(
+            fetchClientTransactionsThunk({
+              status,
+              search: debouncedSearch,
+              page,
+              limit: 15,
+            })
+          )
+        : dispatch(fetchFcfsQueueThunk());
+    return () => {
+      promise.abort();
+    };
+  }, [tab, dispatch, status, debouncedSearch, page]);
+
+  const handleRealtimeRefresh = useCallback(() => {
     if (tab === "transactions") {
-      loadTransactions();
-    } else {
-      void dispatch(fetchFcfsQueueThunk());
+      void dispatch(
+        fetchClientTransactionsThunk({
+          status,
+          search: debouncedSearch,
+          page,
+          limit: 15,
+          silent: true,
+        })
+      );
+    } else if (!customQueue) {
+      void dispatch(fetchFcfsQueueThunk({ silent: true, force: true }));
     }
-  }, [tab, loadTransactions, dispatch]);
+  }, [tab, dispatch, status, debouncedSearch, page, customQueue]);
 
   useAdminRealtimeRefresh(
     ["client_payment:updated", "queue:updated", "vendor:updated", "wallet:updated"],
-    () => {
-      if (tab === "transactions") {
-        loadTransactions(true);
-      } else if (!customQueue) {
-        void dispatch(fetchFcfsQueueThunk({ silent: true }));
-      }
-    }
+    handleRealtimeRefresh
   );
 
   const moveVendor = (index: number, delta: -1 | 1) => {
@@ -77,11 +99,13 @@ export default function AdminOrdersPage() {
 
   const saveQueueOrder = async () => {
     const vendorOrder = displayedQueue.map((item) => item.vendorId);
-    const res = await dispatch(reorderFcfsQueueThunk({ vendorOrder }));
+    const res = await dispatch(
+      reorderFcfsQueueThunk({ vendorOrder, optimisticQueue: displayedQueue })
+    );
     if (reorderFcfsQueueThunk.fulfilled.match(res)) {
       setToast({ tone: "success", message: "FCFS priority rotation saved." });
       setCustomQueue(null);
-      void dispatch(fetchFcfsQueueThunk());
+      void dispatch(fetchFcfsQueueThunk({ silent: true, force: true }));
     }
   };
 
@@ -103,7 +127,7 @@ export default function AdminOrdersPage() {
             onClick={() => setTab("transactions")}
             className={`smooth-transition rounded-xl px-4 py-2 text-xs font-semibold ${
               tab === "transactions"
-                ? "bg-slate-900 text-white"
+                ? "bg-[#132243] text-white"
                 : "text-slate-600 hover:bg-white/70"
             }`}
           >
@@ -114,7 +138,7 @@ export default function AdminOrdersPage() {
             onClick={() => setTab("fcfs")}
             className={`smooth-transition inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold ${
               tab === "fcfs"
-                ? "bg-slate-900 text-white"
+                ? "bg-[#132243] text-white"
                 : "text-slate-600 hover:bg-white/70"
             }`}
           >
@@ -132,7 +156,7 @@ export default function AdminOrdersPage() {
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   Requested Volume
                 </span>
-                <p className="mt-2 font-mono text-xl font-bold text-slate-900">
+                <p className="mt-2 font-mono text-xl font-bold text-[#132243]">
                   {formatINR(summary.totalRequestedVolume)}
                 </p>
               </div>
@@ -148,7 +172,7 @@ export default function AdminOrdersPage() {
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   Vendor Commission Paid
                 </span>
-                <p className="mt-2 font-mono text-xl font-bold text-indigo-700">
+                <p className="mt-2 font-mono text-xl font-bold text-[#2477FB]">
                   {formatINR(summary.totalCommissionDistributed)}
                 </p>
               </div>
@@ -156,7 +180,7 @@ export default function AdminOrdersPage() {
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   Status Breakdown
                 </span>
-                <p className="mt-2 font-mono text-xs font-semibold text-slate-800">
+                <p className="mt-2 font-mono text-xs font-semibold text-[#132243]/90">
                   {summary.approvedCount} Approved · {summary.pendingCount} Pending ·{" "}
                   {summary.rejectedCount} Rejected
                 </p>
@@ -176,7 +200,7 @@ export default function AdminOrdersPage() {
                   }}
                   className={`smooth-transition rounded-xl px-3 py-1.5 text-xs font-semibold ${
                     status === s.key
-                      ? "bg-slate-900 text-white"
+                      ? "bg-[#132243] text-white"
                       : "text-slate-600 hover:bg-white/70"
                   }`}
                 >
@@ -184,29 +208,37 @@ export default function AdminOrdersPage() {
                 </button>
               ))}
             </div>
-            <div className="relative w-full sm:w-72">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-                placeholder="Search Txn ID, UTR, client, vendor..."
-                className="w-full rounded-xl border border-slate-900/10 bg-white/70 py-2 pl-9 pr-3 text-xs text-slate-900 focus:border-indigo-600 focus:bg-white focus:outline-none"
-              />
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              {refreshing && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Updating...
+                </span>
+              )}
+              <div className="relative w-full sm:w-72">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Search Txn ID, UTR, client, vendor..."
+                  className="w-full rounded-xl border border-[#132243]/10 bg-white/70 py-2 pl-9 pr-3 text-xs text-[#132243] focus:border-[#2477FB] focus:bg-white focus:outline-none"
+                />
+              </div>
             </div>
           </div>
 
-          {loading ? (
+          {loading && transactions.length === 0 ? (
             <TableSkeleton rows={7} cols={6} />
           ) : (
             <div className="glass-panel rounded-2xl overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-900/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
+                    <tr className="border-b border-[#132243]/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
                       <th className="px-4 py-3.5 font-semibold">Transaction / UTR</th>
                       <th className="px-4 py-3.5 font-semibold">Client</th>
                       <th className="px-4 py-3.5 font-semibold">Assigned Vendor</th>
@@ -219,7 +251,7 @@ export default function AdminOrdersPage() {
                     {transactions.map((tx) => (
                       <tr key={tx.id} className="hover:bg-white/45">
                         <td className="px-4 py-3.5">
-                          <div className="font-mono font-semibold text-slate-900">
+                          <div className="font-mono font-semibold text-[#132243]">
                             {tx.transactionId}
                           </div>
                           <div className="font-mono text-[11px] text-slate-500">
@@ -230,7 +262,7 @@ export default function AdminOrdersPage() {
                           </div>
                         </td>
                         <td className="px-4 py-3.5">
-                          <div className="font-semibold text-slate-800">
+                          <div className="font-semibold text-[#132243]/90">
                             {tx.client
                               ? `${tx.client.firstName} ${tx.client.lastName}`
                               : "--"}
@@ -240,7 +272,7 @@ export default function AdminOrdersPage() {
                           </div>
                         </td>
                         <td className="px-4 py-3.5">
-                          <div className="font-medium text-slate-800">
+                          <div className="font-medium text-[#132243]/90">
                             {tx.vendor
                               ? `${tx.vendor.firstName} ${tx.vendor.lastName}`
                               : "Unassigned"}
@@ -250,7 +282,7 @@ export default function AdminOrdersPage() {
                           </div>
                         </td>
                         <td className="px-4 py-3.5 font-mono tabular-nums">
-                          <div className="font-semibold text-slate-900">
+                          <div className="font-semibold text-[#132243]">
                             {formatINR(tx.requestedAmount)}
                           </div>
                           {tx.approvedAmount > 0 && (
@@ -263,7 +295,7 @@ export default function AdminOrdersPage() {
                           <div className="text-slate-700">
                             {tx.tierAtTransaction || "Standard"}
                           </div>
-                          <div className="text-[11px] font-semibold text-indigo-700">
+                          <div className="text-[11px] font-semibold text-[#2477FB]">
                             {formatINR(tx.commissionAmount)} (
                             {tx.commissionPercentage}%)
                           </div>
@@ -284,7 +316,7 @@ export default function AdminOrdersPage() {
                 </table>
               </div>
 
-              <div className="flex items-center justify-between border-t border-slate-900/8 px-4 py-3 text-xs text-slate-600">
+              <div className="flex items-center justify-between border-t border-[#132243]/8 px-4 py-3 text-xs text-slate-600">
                 <span>
                   Page {pagination.page} of {pagination.totalPages} ({pagination.total} total)
                 </span>
@@ -310,14 +342,17 @@ export default function AdminOrdersPage() {
             </div>
           )}
         </>
-      ) : queueLoading ? (
+      ) : queueLoading && displayedQueue.length === 0 ? (
         <TableSkeleton rows={6} cols={5} />
       ) : (
         <div className="glass-panel rounded-2xl overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/10 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#132243]/10 p-4">
             <div>
-              <h2 className="text-sm font-bold text-slate-900">
+              <h2 className="text-sm font-bold text-[#132243] flex items-center gap-2">
                 FCFS Vendor Routing Sequence
+                {queueRefreshing && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" />
+                )}
               </h2>
               <p className="text-xs text-slate-500">
                 Reorder vendors up or down to control client payment allocation
@@ -328,16 +363,20 @@ export default function AdminOrdersPage() {
               type="button"
               disabled={reordering}
               onClick={() => void saveQueueOrder()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#132243] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D3566] disabled:opacity-50"
             >
-              <Save className="h-3.5 w-3.5" />
+              {reordering ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Save className="h-3.5 w-3.5" />
+              )}
               {reordering ? "Saving..." : "Save Queue Priority"}
             </button>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-900/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
+                <tr className="border-b border-[#132243]/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
                   <th className="px-4 py-3 font-semibold">Rank</th>
                   <th className="px-4 py-3 font-semibold">Vendor</th>
                   <th className="px-4 py-3 font-semibold">Allocated Txns / Vol.</th>
@@ -348,11 +387,11 @@ export default function AdminOrdersPage() {
               <tbody className="divide-y divide-slate-900/6">
                 {displayedQueue.map((entry, idx) => (
                   <tr key={entry.id} className="hover:bg-white/45">
-                    <td className="px-4 py-3 font-mono font-bold text-indigo-800">
+                    <td className="px-4 py-3 font-mono font-bold text-[#2477FB]">
                       #{idx + 1}
                     </td>
                     <td className="px-4 py-3">
-                      <div className="font-semibold text-slate-900">
+                      <div className="font-semibold text-[#132243]">
                         {entry.vendor
                           ? `${entry.vendor.firstName} ${entry.vendor.lastName}`
                           : entry.vendorId}
@@ -362,7 +401,7 @@ export default function AdminOrdersPage() {
                       </div>
                     </td>
                     <td className="px-4 py-3 font-mono tabular-nums">
-                      <div className="font-semibold text-slate-800">
+                      <div className="font-semibold text-[#132243]/90">
                         {entry.totalAllocatedTransactions} orders
                       </div>
                       <div className="text-[11px] text-slate-500">

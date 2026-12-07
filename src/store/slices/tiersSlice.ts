@@ -1,5 +1,10 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import { apiRequest } from "@/lib/apiClient";
+import {
+  DEFAULT_STALE_TIME_MS,
+  isCacheFresh,
+  STATIC_STALE_TIME_MS,
+} from "@/lib/queryCache";
 import type { VendorTierRecord } from "@/types/api";
 
 interface TiersState {
@@ -16,36 +21,86 @@ interface TiersState {
       totalTopUp: number;
     }>;
   } | null;
+  tiersLastFetchedAt: number | null;
+  analyticsLastFetchedAt: number | null;
   loading: boolean;
-  mutating: boolean;
+  refreshing: boolean;
+  savingTier: boolean;
+  resettingMonthly: boolean;
+  seedingCatalog: boolean;
+  pendingTierIds: Record<string, boolean>;
   error: string | null;
 }
 
 const initialState: TiersState = {
   tiers: [],
   analytics: null,
+  tiersLastFetchedAt: null,
+  analyticsLastFetchedAt: null,
   loading: false,
-  mutating: false,
+  refreshing: false,
+  savingTier: false,
+  resettingMonthly: false,
+  seedingCatalog: false,
+  pendingTierIds: {},
   error: null,
 };
 
 export const fetchTiersThunk = createAsyncThunk<
   VendorTierRecord[],
-  { silent?: boolean } | void
->("tiers/fetchAll", async () => {
-  const res = await apiRequest<{ tiers: VendorTierRecord[] }>("/admin/tiers");
-  return res.tiers || [];
-});
+  { silent?: boolean; force?: boolean } | void,
+  { state: { tiers: TiersState } }
+>(
+  "tiers/fetchAll",
+  async (_, { signal }) => {
+    const res = await apiRequest<{ tiers: VendorTierRecord[] }>("/admin/tiers", {
+      signal,
+    });
+    return res.tiers || [];
+  },
+  {
+    condition: (arg, { getState }) => {
+      if (arg?.force || arg?.silent) return true;
+      const { tiers } = getState();
+      if (tiers.loading || tiers.refreshing) return false;
+      if (
+        tiers.tiers.length > 0 &&
+        isCacheFresh(tiers.tiersLastFetchedAt, STATIC_STALE_TIME_MS)
+      ) {
+        return false;
+      }
+      return true;
+    },
+  }
+);
 
 export const fetchTierAnalyticsThunk = createAsyncThunk<
   TiersState["analytics"],
-  { silent?: boolean } | void
->("tiers/fetchAnalytics", async () => {
-  const res = await apiRequest<{ analytics: TiersState["analytics"] }>(
-    "/admin/tiers/analytics"
-  );
-  return res.analytics;
-});
+  { silent?: boolean; force?: boolean } | void,
+  { state: { tiers: TiersState } }
+>(
+  "tiers/fetchAnalytics",
+  async (_, { signal }) => {
+    const res = await apiRequest<{ analytics: TiersState["analytics"] }>(
+      "/admin/tiers/analytics",
+      { signal }
+    );
+    return res.analytics;
+  },
+  {
+    condition: (arg, { getState }) => {
+      if (arg?.force || arg?.silent) return true;
+      const { tiers } = getState();
+      if (
+        tiers.analytics &&
+        isCacheFresh(tiers.analyticsLastFetchedAt, DEFAULT_STALE_TIME_MS)
+      ) {
+        return false;
+      }
+      return true;
+    },
+  }
+);
 
 export const createTierThunk = createAsyncThunk(
   "tiers/create",
@@ -101,66 +156,99 @@ const tiersSlice = createSlice({
   extraReducers: (builder) => {
     builder
       .addCase(fetchTiersThunk.pending, (state, action) => {
-        if (!action.meta.arg?.silent) {
+        const silent = Boolean(action.meta.arg?.silent);
+        if (state.tiers.length > 0) {
+          if (!silent) {
+            state.refreshing = true;
+            state.error = null;
+          }
+        } else if (!silent) {
           state.loading = true;
           state.error = null;
         }
       })
       .addCase(fetchTiersThunk.fulfilled, (state, action) => {
         state.loading = false;
+        state.refreshing = false;
         state.tiers = action.payload;
+        state.tiersLastFetchedAt = Date.now();
       })
       .addCase(fetchTiersThunk.rejected, (state, action) => {
         state.loading = false;
-        if (!action.meta.arg?.silent) {
+        state.refreshing = false;
+        if (!action.meta.aborted && !action.meta.arg?.silent) {
           state.error = action.error.message || "Failed to load tiers.";
         }
       })
       .addCase(fetchTierAnalyticsThunk.fulfilled, (state, action) => {
         state.analytics = action.payload;
+        state.analyticsLastFetchedAt = Date.now();
       })
       .addCase(createTierThunk.pending, (state) => {
-        state.mutating = true;
+        state.savingTier = true;
         state.error = null;
       })
       .addCase(createTierThunk.fulfilled, (state, action) => {
-        state.mutating = false;
-        state.tiers.push(action.payload);
+        state.savingTier = false;
+        state.tiers = [...state.tiers, action.payload].sort(
+          (a, b) => a.orderPriority - b.orderPriority
+        );
+        state.tiersLastFetchedAt = Date.now();
+      })
+      .addCase(createTierThunk.rejected, (state, action) => {
+        state.savingTier = false;
+        state.error = action.error.message || "Failed to create tier.";
       })
       .addCase(updateTierThunk.pending, (state) => {
-        state.mutating = true;
+        state.savingTier = true;
         state.error = null;
       })
       .addCase(updateTierThunk.fulfilled, (state, action) => {
-        state.mutating = false;
-        state.tiers = state.tiers.map((t) =>
-          t.id === action.payload.id ? action.payload : t
-        );
+        state.savingTier = false;
+        state.tiers = state.tiers
+          .map((t) => (t.id === action.payload.id ? action.payload : t))
+          .sort((a, b) => a.orderPriority - b.orderPriority);
+        state.tiersLastFetchedAt = Date.now();
+      })
+      .addCase(updateTierThunk.rejected, (state, action) => {
+        state.savingTier = false;
+        state.error = action.error.message || "Failed to update tier.";
+      })
+      .addCase(deleteTierThunk.pending, (state, action) => {
+        state.pendingTierIds[action.meta.arg] = true;
+        state.error = null;
       })
       .addCase(deleteTierThunk.fulfilled, (state, action) => {
-        state.mutating = false;
+        delete state.pendingTierIds[action.meta.arg];
         state.tiers = state.tiers.filter((t) => t.id !== action.payload);
+        state.tiersLastFetchedAt = Date.now();
+      })
+      .addCase(deleteTierThunk.rejected, (state, action) => {
+        delete state.pendingTierIds[action.meta.arg];
+        state.error = action.error.message || "Failed to delete tier.";
       })
       .addCase(runMonthlyResetThunk.pending, (state) => {
-        state.mutating = true;
+        state.resettingMonthly = true;
+        state.error = null;
       })
       .addCase(runMonthlyResetThunk.fulfilled, (state) => {
-        state.mutating = false;
+        state.resettingMonthly = false;
+      })
+      .addCase(runMonthlyResetThunk.rejected, (state, action) => {
+        state.resettingMonthly = false;
+        state.error = action.error.message || "Monthly reset failed.";
       })
       .addCase(seedCatalogDestinationsThunk.pending, (state) => {
-        state.mutating = true;
+        state.seedingCatalog = true;
+        state.error = null;
       })
       .addCase(seedCatalogDestinationsThunk.fulfilled, (state) => {
-        state.mutating = false;
+        state.seedingCatalog = false;
       })
-      .addMatcher(
-        (action) => action.type.startsWith("tiers/") && action.type.endsWith("/rejected"),
-        (state, action: { error?: { message?: string } }) => {
-          state.loading = false;
-          state.mutating = false;
-          state.error = action.error?.message || "Tier operation failed.";
-        }
-      );
+      .addCase(seedCatalogDestinationsThunk.rejected, (state, action) => {
+        state.seedingCatalog = false;
+        state.error = action.error.message || "Catalog seed failed.";
+      });
   },
 });
 

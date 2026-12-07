@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Pencil, Plus, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { TableSkeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ToastBanner } from "@/components/ui/ToastBanner";
@@ -19,9 +19,15 @@ import type { VendorTierRecord } from "@/types/api";
 
 export default function AdminCategoriesPage() {
   const dispatch = useAppDispatch();
-  const { tiers, analytics, loading, mutating, error } = useAppSelector(
-    (state) => state.tiers
-  );
+  const {
+    tiers,
+    analytics,
+    loading,
+    refreshing,
+    savingTier,
+    pendingTierIds,
+    error,
+  } = useAppSelector((state) => state.tiers);
 
   const [groupFilter, setGroupFilter] = useState("all");
   const [modalOpen, setModalOpen] = useState(false);
@@ -40,32 +46,38 @@ export default function AdminCategoriesPage() {
     description: "",
   });
 
-  const loadData = useCallback(
-    (silent = false) => {
-      void dispatch(fetchTiersThunk({ silent }));
-      void dispatch(fetchTierAnalyticsThunk({ silent }));
-    },
-    [dispatch]
-  );
-
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    const p1 = dispatch(fetchTiersThunk());
+    const p2 = dispatch(fetchTierAnalyticsThunk());
+    return () => {
+      p1.abort();
+      p2.abort();
+    };
+  }, [dispatch]);
+
+  const handleRealtimeRefresh = useCallback(() => {
+    void dispatch(fetchTiersThunk({ silent: true, force: true }));
+    void dispatch(fetchTierAnalyticsThunk({ silent: true, force: true }));
+  }, [dispatch]);
 
   useAdminRealtimeRefresh(
     ["tier:updated", "confirmation:updated", "vendor:updated"],
-    () => {
-      loadData(true);
-    }
+    handleRealtimeRefresh
   );
 
   const activeToast = toast ?? (error ? { tone: "error" as const, message: error } : null);
 
-  const groups = Array.from(new Set(tiers.map((t) => t.divisionGroup))).filter(Boolean);
-  const filteredTiers =
-    groupFilter === "all"
-      ? tiers
-      : tiers.filter((t) => t.divisionGroup === groupFilter);
+  const groups = useMemo(
+    () => Array.from(new Set(tiers.map((t) => t.divisionGroup))).filter(Boolean),
+    [tiers]
+  );
+  const filteredTiers = useMemo(
+    () =>
+      groupFilter === "all"
+        ? tiers
+        : tiers.filter((t) => t.divisionGroup === groupFilter),
+    [tiers, groupFilter]
+  );
 
   const openCreate = () => {
     setEditingTier(null);
@@ -118,14 +130,12 @@ export default function AdminCategoriesPage() {
       if (updateTierThunk.fulfilled.match(res)) {
         setToast({ tone: "success", message: `Tier "${payload.displayName}" updated.` });
         setModalOpen(false);
-        loadData();
       }
     } else {
       const res = await dispatch(createTierThunk(payload));
       if (createTierThunk.fulfilled.match(res)) {
         setToast({ tone: "success", message: `Tier "${payload.displayName}" created.` });
         setModalOpen(false);
-        loadData();
       }
     }
   };
@@ -134,7 +144,6 @@ export default function AdminCategoriesPage() {
     const res = await dispatch(deleteTierThunk(tier.id));
     if (deleteTierThunk.fulfilled.match(res)) {
       setToast({ tone: "success", message: `Tier "${tier.displayName}" deleted.` });
-      loadData();
     }
   };
 
@@ -151,13 +160,13 @@ export default function AdminCategoriesPage() {
       {/* Monthly Summary Banner */}
       <div className="glass-panel rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-sm font-bold text-slate-900">
+          <h2 className="text-sm font-bold text-[#132243]">
             Vendor Commission Tier Matrix ({tiers.length} Levels)
           </h2>
           <p className="text-xs text-slate-600 mt-0.5">
             Cycle: <span className="font-semibold">{analytics?.monthLabel || "Current Month"}</span>{" "}
             · Tracked Monthly Top-Up Vol.:{" "}
-            <span className="font-mono font-bold text-slate-900">
+            <span className="font-mono font-bold text-[#132243]">
               {formatINR(analytics?.totalMonthlyTopUp ?? 0)}
             </span>
           </p>
@@ -166,7 +175,7 @@ export default function AdminCategoriesPage() {
         <button
           type="button"
           onClick={openCreate}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-800"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#132243] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1D3566]"
         >
           <Plus className="h-3.5 w-3.5" />
           Add Commission Tier
@@ -180,7 +189,7 @@ export default function AdminCategoriesPage() {
           onClick={() => setGroupFilter("all")}
           className={`smooth-transition rounded-xl px-3 py-1.5 text-xs font-semibold ${
             groupFilter === "all"
-              ? "bg-slate-900 text-white"
+              ? "bg-[#132243] text-white"
               : "text-slate-600 hover:bg-white/70"
           }`}
         >
@@ -193,7 +202,7 @@ export default function AdminCategoriesPage() {
             onClick={() => setGroupFilter(grp)}
             className={`smooth-transition rounded-xl px-3 py-1.5 text-xs font-semibold ${
               groupFilter === grp
-                ? "bg-slate-900 text-white"
+                ? "bg-[#132243] text-white"
                 : "text-slate-600 hover:bg-white/70"
             }`}
           >
@@ -202,14 +211,20 @@ export default function AdminCategoriesPage() {
         ))}
       </div>
 
-      {loading ? (
+      {loading && tiers.length === 0 ? (
         <TableSkeleton rows={8} cols={6} />
       ) : (
         <div className="glass-panel rounded-2xl overflow-hidden">
+          {refreshing && (
+            <div className="border-b border-[#132243]/8 bg-white/40 px-4 py-1.5 text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+              <Loader2 className="h-3 w-3 animate-spin" />
+              Refreshing tiers...
+            </div>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-900/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
+                <tr className="border-b border-[#132243]/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
                   <th className="px-4 py-3.5 font-semibold">Priority</th>
                   <th className="px-4 py-3.5 font-semibold">Tier / Division</th>
                   <th className="px-4 py-3.5 font-semibold">Monthly Volume Band</th>
@@ -225,17 +240,17 @@ export default function AdminCategoriesPage() {
                       #{t.orderPriority}
                     </td>
                     <td className="px-4 py-3.5">
-                      <div className="font-semibold text-slate-900">
+                      <div className="font-semibold text-[#132243]">
                         {t.displayName}
                       </div>
                       <div className="text-[11px] text-slate-500">
                         Group: {t.divisionGroup}
                       </div>
                     </td>
-                    <td className="px-4 py-3.5 font-mono tabular-nums text-slate-800">
+                    <td className="px-4 py-3.5 font-mono tabular-nums text-[#132243]/90">
                       {formatINR(t.minTopUp)} — {formatINR(t.maxTopUp)}
                     </td>
-                    <td className="px-4 py-3.5 font-mono font-bold text-indigo-700">
+                    <td className="px-4 py-3.5 font-mono font-bold text-[#2477FB]">
                       {Number(t.commissionRate).toFixed(2)}%
                     </td>
                     <td className="px-4 py-3.5">
@@ -253,11 +268,15 @@ export default function AdminCategoriesPage() {
                         </button>
                         <button
                           type="button"
-                          disabled={mutating}
+                          disabled={Boolean(pendingTierIds[t.id])}
                           onClick={() => void handleDelete(t)}
-                          className="rounded-lg bg-rose-500/12 px-2.5 py-1.5 font-semibold text-rose-700 hover:bg-rose-500/20"
+                          className="rounded-lg bg-rose-500/12 px-2.5 py-1.5 font-semibold text-rose-700 hover:bg-rose-500/20 disabled:opacity-60 cursor-pointer inline-flex items-center"
                         >
-                          <Trash2 className="h-3 w-3" />
+                          {pendingTierIds[t.id] ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3 w-3" />
+                          )}
                         </button>
                       </div>
                     </td>
@@ -271,13 +290,13 @@ export default function AdminCategoriesPage() {
 
       {/* Create / Edit Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#132243]/40 p-4 backdrop-blur-xs">
           <form
             onSubmit={(e) => void handleSave(e)}
             className="glass-panel-elevated max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl p-5 sm:p-6 space-y-4 text-xs"
           >
-            <div className="flex items-center justify-between border-b border-slate-900/10 pb-3">
-              <h3 className="text-sm font-bold text-slate-900">
+            <div className="flex items-center justify-between border-b border-[#132243]/10 pb-3">
+              <h3 className="text-sm font-bold text-[#132243]">
                 {editingTier ? `Edit ${editingTier.displayName}` : "Create Vendor Tier"}
               </h3>
               <button
@@ -298,7 +317,7 @@ export default function AdminCategoriesPage() {
                   onChange={(e) =>
                     setFormState({ ...formState, displayName: e.target.value })
                   }
-                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2 text-[#132243]"
                 />
               </div>
               <div>
@@ -309,7 +328,7 @@ export default function AdminCategoriesPage() {
                   onChange={(e) =>
                     setFormState({ ...formState, name: e.target.value })
                   }
-                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2 text-[#132243]"
                 />
               </div>
               <div>
@@ -320,7 +339,7 @@ export default function AdminCategoriesPage() {
                   onChange={(e) =>
                     setFormState({ ...formState, divisionGroup: e.target.value })
                   }
-                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2 text-[#132243]"
                 />
               </div>
               <div>
@@ -332,7 +351,7 @@ export default function AdminCategoriesPage() {
                   onChange={(e) =>
                     setFormState({ ...formState, orderPriority: e.target.value })
                   }
-                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 font-mono text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2 font-mono text-[#132243]"
                 />
               </div>
               <div>
@@ -344,7 +363,7 @@ export default function AdminCategoriesPage() {
                   onChange={(e) =>
                     setFormState({ ...formState, minTopUp: e.target.value })
                   }
-                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 font-mono text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2 font-mono text-[#132243]"
                 />
               </div>
               <div>
@@ -356,7 +375,7 @@ export default function AdminCategoriesPage() {
                   onChange={(e) =>
                     setFormState({ ...formState, maxTopUp: e.target.value })
                   }
-                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 font-mono text-slate-900"
+                  className="mt-1 w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2 font-mono text-[#132243]"
                 />
               </div>
             </div>
@@ -373,7 +392,7 @@ export default function AdminCategoriesPage() {
                 onChange={(e) =>
                   setFormState({ ...formState, commissionRate: e.target.value })
                 }
-                className="mt-1 w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 font-mono text-slate-900"
+                className="mt-1 w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2 font-mono text-[#132243]"
               />
             </div>
 
@@ -387,10 +406,11 @@ export default function AdminCategoriesPage() {
               </button>
               <button
                 type="submit"
-                disabled={mutating}
-                className="rounded-xl bg-slate-900 px-4 py-2 font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                disabled={savingTier}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#132243] px-4 py-2 font-semibold text-white hover:bg-[#1D3566] disabled:opacity-50 cursor-pointer"
               >
-                {mutating ? "Saving..." : editingTier ? "Update Tier" : "Create Tier"}
+                {savingTier ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                {savingTier ? "Saving..." : editingTier ? "Update Tier" : "Create Tier"}
               </button>
             </div>
           </form>

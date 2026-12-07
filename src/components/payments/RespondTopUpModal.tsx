@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   CheckCircle2,
   Coins,
   Globe2,
   Landmark,
+  Loader2,
   Search,
   Split,
   Wallet,
@@ -92,7 +93,7 @@ export function RespondTopUpModal({
   const initializedPreselectRef = useRef(false);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     const fetchScopedDestinations = async () => {
       setLoadingDest(true);
       setDestError(null);
@@ -103,9 +104,11 @@ export function RespondTopUpModal({
         }
         const res = await apiRequest<{
           destinations: PaymentDestinationRecord[];
-        }>(`/admin/payment-destinations?${qs.toString()}`);
+        }>(`/admin/payment-destinations?${qs.toString()}`, {
+          signal: controller.signal,
+        });
 
-        if (!active) return;
+        if (controller.signal.aborted) return;
         const rows = res.destinations || [];
         setDestinations(rows);
         if (!initializedPreselectRef.current && requestedIdSet.size > 0) {
@@ -118,27 +121,28 @@ export function RespondTopUpModal({
           }
         }
       } catch (err) {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setDestError(
           err instanceof Error
             ? err.message
             : "Failed to load active company payment destinations."
         );
       } finally {
-        if (active) setLoadingDest(false);
+        if (!controller.signal.aborted) setLoadingDest(false);
       }
     };
 
     void fetchScopedDestinations();
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [scopeToCountry, vendorCountryIso, requestedIdSet]);
 
   const numericApproved = Math.max(0, Number(approvedAmount) || 0);
+  const deferredSearch = useDeferredValue(search);
 
   const visibleDestinations = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return destinations
       .filter((d) => {
         if (typeFilter !== "all" && d.type !== typeFilter) return false;
@@ -166,7 +170,7 @@ export function RespondTopUpModal({
           numericApproved >= b.minAmount && numericApproved <= b.maxAmount ? 0 : 1;
         return aFit - bFit;
       });
-  }, [destinations, typeFilter, search, requestedIdSet, numericApproved]);
+  }, [destinations, typeFilter, deferredSearch, requestedIdSet, numericApproved]);
 
   const splitSummary = useMemo(() => {
     let allocated = 0;
@@ -271,23 +275,23 @@ export function RespondTopUpModal({
     (splitMode && !splitSummary.isBalanced);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-3 sm:p-6 backdrop-blur-xs">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#132243]/45 p-3 sm:p-6 backdrop-blur-xs">
       <form
         onSubmit={(e) => void handleSubmit(e)}
         className="glass-panel-elevated flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl text-xs"
       >
         {/* Sticky Modal Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-slate-900/10 px-6 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-[#132243]/10 px-6 py-4">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-base font-bold text-slate-900">
+              <h3 className="text-base font-bold text-[#132243]">
                 Assign Company Wallets & Banks
               </h3>
-              <span className="rounded-full bg-indigo-500/12 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-indigo-800">
+              <span className="rounded-full bg-[#2477FB]/12 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#2477FB]">
                 {topUp.topUpId}
               </span>
               {vendorCountryIso && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-slate-900/10 bg-white/80 px-2.5 py-0.5 text-[11px] font-semibold text-slate-800">
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#132243]/10 bg-white/80 px-2.5 py-0.5 text-[11px] font-semibold text-[#132243]/90">
                   {isoToFlag(vendorCountryIso)} {vendorCountryName || vendorCountryIso}{" "}
                   {vendorCountryCode ? `(${vendorCountryCode})` : ""}
                 </span>
@@ -295,17 +299,17 @@ export function RespondTopUpModal({
             </div>
             <p className="mt-1 text-slate-600">
               Vendor:{" "}
-              <strong className="text-slate-900">
+              <strong className="text-[#132243]">
                 {topUp.vendor
                   ? `${topUp.vendor.firstName} ${topUp.vendor.lastName}`
                   : "Vendor"}
               </strong>{" "}
               ({topUp.vendor?.email}) · Requested{" "}
-              <strong className="font-mono text-indigo-700">
+              <strong className="font-mono text-[#2477FB]">
                 {formatINR(topUp.requestedAmount)}
               </strong>{" "}
               via{" "}
-              <span className="uppercase font-semibold text-slate-800">
+              <span className="uppercase font-semibold text-[#132243]/90">
                 {topUp.preferredPaymentMethod}
               </span>
             </p>
@@ -314,7 +318,7 @@ export function RespondTopUpModal({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-900/6 hover:text-slate-900"
+            className="rounded-xl p-1.5 text-slate-500 hover:bg-[#76AFF7]/12 hover:text-[#132243]"
           >
             <X className="h-5 w-5" />
           </button>
@@ -328,20 +332,20 @@ export function RespondTopUpModal({
             (topUp.requestedDestinationsSnapshot?.length ?? 0) > 0 ||
             topUp.notes) && (
             <div className="glass-subtle rounded-2xl p-4 space-y-2.5">
-              <div className="font-bold text-slate-900 text-[11px] uppercase tracking-wider">
+              <div className="font-bold text-[#132243] text-[11px] uppercase tracking-wider">
                 Vendor Request Context & Linked Accounts
               </div>
 
               {Array.isArray(topUp.requestedDestinationsSnapshot) &&
                 topUp.requestedDestinationsSnapshot.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-semibold text-indigo-800">
+                    <span className="font-semibold text-[#2477FB]">
                       Vendor Pre-Selected Options:
                     </span>
                     {topUp.requestedDestinationsSnapshot.map((snap, i) => (
                       <span
                         key={i}
-                        className="rounded-lg bg-indigo-500/12 px-2.5 py-1 font-medium text-indigo-900"
+                        className="rounded-lg bg-[#2477FB]/12 px-2.5 py-1 font-medium text-[#132243]"
                       >
                         {String(snap.type || "").toLowerCase() === "bank"
                           ? "Bank"
@@ -362,7 +366,7 @@ export function RespondTopUpModal({
                     return (
                       <span
                         key={i}
-                        className="rounded-lg bg-white/80 border border-slate-900/10 px-2.5 py-1 font-mono text-[11px] text-slate-800"
+                        className="rounded-lg bg-white/80 border border-[#132243]/10 px-2.5 py-1 font-mono text-[11px] text-[#132243]/90"
                       >
                         {String(rec.bankName || "Bank")} ·{" "}
                         {String(rec.accountNumber || "")}
@@ -382,7 +386,7 @@ export function RespondTopUpModal({
                     return (
                       <span
                         key={i}
-                        className="rounded-lg bg-white/80 border border-slate-900/10 px-2.5 py-1 font-mono text-[11px] text-slate-800"
+                        className="rounded-lg bg-white/80 border border-[#132243]/10 px-2.5 py-1 font-mono text-[11px] text-[#132243]/90"
                       >
                         {String(rec.walletName || "Wallet")} ·{" "}
                         {String(rec.walletId || "")}
@@ -402,8 +406,8 @@ export function RespondTopUpModal({
           <div className="glass-subtle rounded-2xl p-4 space-y-3">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:items-end">
               <div>
-                <label className="flex items-center gap-1.5 font-bold text-slate-800 mb-1.5">
-                  <Coins className="h-3.5 w-3.5 text-indigo-700" />
+                <label className="flex items-center gap-1.5 font-bold text-[#132243]/90 mb-1.5">
+                  <Coins className="h-3.5 w-3.5 text-[#2477FB]" />
                   Approved Top-Up Amount (₹)
                 </label>
                 <input
@@ -419,20 +423,20 @@ export function RespondTopUpModal({
                       applyEqualSplit(selectedIds, nextTarget);
                     }
                   }}
-                  className="w-full rounded-xl border border-slate-900/12 bg-white px-3.5 py-2.5 font-mono text-sm font-bold text-slate-900 focus:border-indigo-600 focus:outline-none"
+                  className="w-full rounded-xl border border-[#132243]/12 bg-white px-3.5 py-2.5 font-mono text-sm font-bold text-[#132243] focus:border-[#2477FB] focus:outline-none"
                 />
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-600/15 bg-indigo-500/6 px-3.5 py-2.5">
-                <label className="flex items-center gap-2.5 cursor-pointer font-semibold text-slate-900">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#2477FB]/15 bg-[#2477FB]/6 px-3.5 py-2.5">
+                <label className="flex items-center gap-2.5 cursor-pointer font-semibold text-[#132243]">
                   <input
                     type="checkbox"
                     checked={splitMode}
                     onChange={(e) => handleToggleSplitMode(e.target.checked)}
-                    className="h-4 w-4 rounded accent-indigo-600"
+                    className="h-4 w-4 rounded accent-[#2477FB]"
                   />
                   <span className="inline-flex items-center gap-1.5">
-                    <Split className="h-3.5 w-3.5 text-indigo-700" />
+                    <Split className="h-3.5 w-3.5 text-[#2477FB]" />
                     Split Amount Across Selected Banks & Wallets
                   </span>
                 </label>
@@ -444,7 +448,7 @@ export function RespondTopUpModal({
                       setHasManualSplit(false);
                       applyEqualSplit(selectedIds, numericApproved);
                     }}
-                    className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-700 border border-indigo-600/20 hover:bg-indigo-50 disabled:opacity-40"
+                    className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-[#2477FB] border border-[#2477FB]/20 hover:bg-[#76AFF7]/15 disabled:opacity-40"
                   >
                     Equal Split
                   </button>
@@ -490,7 +494,7 @@ export function RespondTopUpModal({
                   onClick={() => setTypeFilter(t)}
                   className={`rounded-xl px-3 py-1.5 font-semibold capitalize ${
                     typeFilter === t
-                      ? "bg-slate-900 text-white"
+                      ? "bg-[#132243] text-white"
                       : "glass-subtle text-slate-700 hover:bg-white"
                   }`}
                 >
@@ -504,7 +508,7 @@ export function RespondTopUpModal({
                   onClick={() => setScopeToCountry((prev) => !prev)}
                   className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 font-semibold ${
                     scopeToCountry
-                      ? "bg-indigo-600 text-white"
+                      ? "bg-[#2477FB] text-white"
                       : "glass-subtle text-slate-700 hover:bg-white"
                   }`}
                 >
@@ -523,7 +527,7 @@ export function RespondTopUpModal({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search bank, wallet, IFSC, UPI..."
-                className="w-full rounded-xl border border-slate-900/12 bg-white/80 py-2 pl-8 pr-3 text-xs text-slate-900"
+                className="w-full rounded-xl border border-[#132243]/12 bg-white/80 py-2 pl-8 pr-3 text-xs text-[#132243]"
               />
             </div>
           </div>
@@ -536,7 +540,7 @@ export function RespondTopUpModal({
               {destError}
             </div>
           ) : visibleDestinations.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-900/15 bg-white/40 p-8 text-center space-y-2">
+            <div className="rounded-2xl border border-dashed border-[#132243]/15 bg-white/40 p-8 text-center space-y-2">
               <p className="font-semibold text-slate-700">
                 No active {typeFilter === "all" ? "" : `${typeFilter} `}
                 company destinations found
@@ -549,7 +553,7 @@ export function RespondTopUpModal({
                 <button
                   type="button"
                   onClick={() => setScopeToCountry(false)}
-                  className="rounded-xl bg-slate-900 px-3.5 py-2 font-semibold text-white"
+                  className="rounded-xl bg-[#132243] px-3.5 py-2 font-semibold text-white"
                 >
                   Show All Countries Destinations
                 </button>
@@ -569,10 +573,10 @@ export function RespondTopUpModal({
                     key={d.id}
                     className={`smooth-transition flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5 ${
                       checked
-                        ? "border-indigo-600/45 bg-indigo-500/8"
+                        ? "border-[#2477FB]/45 bg-[#2477FB]/8"
                         : isPreRequested
-                          ? "border-indigo-400/40 bg-white/90"
-                          : "border-slate-900/10 bg-white/80"
+                          ? "border-[#76AFF7]/40 bg-white/90"
+                          : "border-[#132243]/10 bg-white/80"
                     }`}
                   >
                     <label className="flex flex-1 min-w-0 sm:min-w-[240px] items-start gap-3 cursor-pointer">
@@ -580,28 +584,28 @@ export function RespondTopUpModal({
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleDestination(d.id)}
-                        className="mt-1 h-4 w-4 rounded accent-indigo-600"
+                        className="mt-1 h-4 w-4 rounded accent-[#2477FB]"
                       />
                       <div className="space-y-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           {isBank ? (
-                            <Landmark className="h-3.5 w-3.5 text-indigo-700" />
+                            <Landmark className="h-3.5 w-3.5 text-[#2477FB]" />
                           ) : (
-                            <Wallet className="h-3.5 w-3.5 text-teal-700" />
+                            <Wallet className="h-3.5 w-3.5 text-[#0E7490]" />
                           )}
-                          <span className="font-bold text-slate-900">
+                          <span className="font-bold text-[#132243]">
                             {d.name}
                           </span>
-                          <span className="rounded-md bg-slate-900/6 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-700">
+                          <span className="rounded-md bg-[#132243]/6 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-700">
                             {d.type}
                           </span>
                           {d.countryIso && (
-                            <span className="rounded-md bg-slate-900/6 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                            <span className="rounded-md bg-[#132243]/6 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
                               {isoToFlag(d.countryIso)} {d.countryIso}
                             </span>
                           )}
                           {isPreRequested && (
-                            <span className="rounded-md bg-indigo-600/15 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800">
+                            <span className="rounded-md bg-[#2477FB]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#2477FB]">
                               Vendor Requested
                             </span>
                           )}
@@ -626,7 +630,7 @@ export function RespondTopUpModal({
 
                     {splitMode && (
                       <div className="w-full sm:w-44 shrink-0">
-                        <label className="block text-[10px] font-bold uppercase tracking-wider text-indigo-800 mb-1">
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-[#2477FB] mb-1">
                           Split Amount (₹)
                         </label>
                         <input
@@ -638,7 +642,7 @@ export function RespondTopUpModal({
                             handleSplitAmountChange(d.id, e.target.value)
                           }
                           placeholder="e.g. 100000"
-                          className="w-full rounded-xl border border-indigo-600/30 bg-white px-3 py-2 font-mono text-xs font-bold text-slate-900 focus:border-indigo-600 focus:outline-none"
+                          className="w-full rounded-xl border border-[#2477FB]/30 bg-white px-3 py-2 font-mono text-xs font-bold text-[#132243] focus:border-[#2477FB] focus:outline-none"
                         />
                       </div>
                     )}
@@ -658,16 +662,16 @@ export function RespondTopUpModal({
               value={adminMessage}
               onChange={(e) => setAdminMessage(e.target.value)}
               placeholder="e.g. Transfer ₹1,00,000 to UPI and ₹4,00,000 via IMPS to HDFC Bank..."
-              className="w-full rounded-xl border border-slate-900/12 bg-white px-3.5 py-2.5 text-xs text-slate-900"
+              className="w-full rounded-xl border border-[#132243]/12 bg-white px-3.5 py-2.5 text-xs text-[#132243]"
             />
           </div>
         </div>
 
         {/* Sticky Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-900/10 px-6 py-4 bg-white/40">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#132243]/10 px-6 py-4 bg-white/40">
           <span className="text-slate-600">
             Selected:{" "}
-            <strong className="text-slate-900">
+            <strong className="text-[#132243]">
               {selectedIds.length} destination(s)
             </strong>
             {splitMode ? " · Split Mode Active" : ""}
@@ -683,8 +687,9 @@ export function RespondTopUpModal({
             <button
               type="submit"
               disabled={submitDisabled}
-              className="rounded-xl bg-slate-900 px-5 py-2.5 font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#132243] px-5 py-2.5 font-semibold text-white hover:bg-[#1D3566] disabled:cursor-not-allowed disabled:opacity-45"
             >
+              {mutating && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {mutating
                 ? "Assigning..."
                 : splitMode

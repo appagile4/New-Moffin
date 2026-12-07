@@ -9,7 +9,8 @@ import {
 export function useAdminRealtimeRefresh(
   events: readonly RealtimeEventName[] | "all",
   onRefresh: (event: string, payload: unknown) => void,
-  delayMs = 220
+  delayMs = 220,
+  enabled = true
 ): void {
   const refreshRef = useRef(onRefresh);
   useEffect(() => {
@@ -19,6 +20,7 @@ export function useAdminRealtimeRefresh(
   const eventsKey = events === "all" ? "all" : events.join(",");
 
   useEffect(() => {
+    if (!enabled) return;
     let timerId: ReturnType<typeof setTimeout> | null = null;
     let lastEvent = "";
     let lastPayload: unknown = undefined;
@@ -46,5 +48,5 @@ export function useAdminRealtimeRefresh(
       }
       unsubscribe();
     };
-  }, [eventsKey, delayMs]);
+  }, [eventsKey, delayMs, enabled]);
 }

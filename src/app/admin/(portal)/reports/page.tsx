@@ -2,10 +2,11 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { FileSpreadsheet, ScrollText, Search } from "lucide-react";
+import { FileSpreadsheet, Loader2, ScrollText, Search } from "lucide-react";
 import { KpiGridSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useAdminRealtimeRefresh } from "@/hooks/useAdminRealtimeRefresh";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { formatDateTime, formatINR } from "@/lib/apiClient";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
@@ -18,28 +19,51 @@ function ReportsContent() {
   const initialTab = searchParams.get("tab") === "audit" ? "audit" : "profits";
 
   const dispatch = useAppDispatch();
-  const { profits, auditLogs, loading, error } = useAppSelector(
-    (state) => state.reports
-  );
+  const {
+    profits,
+    auditLogs,
+    profitsLoading,
+    profitsRefreshing,
+    auditLoading,
+    auditRefreshing,
+    error,
+  } = useAppSelector((state) => state.reports);
 
   const [tab, setTab] = useState<"profits" | "audit">(initialTab);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 300);
   const [roleFilter, setRoleFilter] = useState("all");
 
-  const loadData = useCallback(
-    (silent = false) => {
-      if (tab === "profits") {
-        void dispatch(fetchProfitAnalyticsThunk({ search, silent }));
-      } else {
-        void dispatch(fetchAuditLogsThunk({ actorRole: roleFilter, search, silent }));
-      }
-    },
-    [dispatch, tab, search, roleFilter]
-  );
-
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    const promise =
+      tab === "profits"
+        ? dispatch(fetchProfitAnalyticsThunk({ search: debouncedSearch }))
+        : dispatch(
+            fetchAuditLogsThunk({
+              actorRole: roleFilter,
+              search: debouncedSearch,
+            })
+          );
+    return () => {
+      promise.abort();
+    };
+  }, [dispatch, tab, debouncedSearch, roleFilter]);
+
+  const handleRealtimeRefresh = useCallback(() => {
+    if (tab === "profits") {
+      void dispatch(
+        fetchProfitAnalyticsThunk({ search: debouncedSearch, silent: true })
+      );
+    } else {
+      void dispatch(
+        fetchAuditLogsThunk({
+          actorRole: roleFilter,
+          search: debouncedSearch,
+          silent: true,
+        })
+      );
+    }
+  }, [dispatch, tab, debouncedSearch, roleFilter]);
 
   useAdminRealtimeRefresh(
     [
@@ -51,10 +75,11 @@ function ReportsContent() {
       "client:updated",
       "tier:updated",
     ],
-    () => {
-      loadData(true);
-    }
+    handleRealtimeRefresh
   );
+
+  const isSectionUpdating =
+    tab === "profits" ? profitsRefreshing : auditRefreshing;
 
   return (
     <div className="space-y-5">
@@ -71,7 +96,7 @@ function ReportsContent() {
             onClick={() => setTab("profits")}
             className={`smooth-transition inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold ${
               tab === "profits"
-                ? "bg-slate-900 text-white"
+                ? "bg-[#132243] text-white"
                 : "text-slate-600 hover:bg-white/70"
             }`}
           >
@@ -83,7 +108,7 @@ function ReportsContent() {
             onClick={() => setTab("audit")}
             className={`smooth-transition inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold ${
               tab === "audit"
-                ? "bg-slate-900 text-white"
+                ? "bg-[#132243] text-white"
                 : "text-slate-600 hover:bg-white/70"
             }`}
           >
@@ -93,11 +118,17 @@ function ReportsContent() {
         </div>
 
         <div className="flex items-center gap-2">
+          {isSectionUpdating && (
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#132243]/5 px-2.5 py-1.5 text-[11px] font-medium text-slate-600">
+              <Loader2 className="h-3 w-3 animate-spin" />
+              Updating...
+            </span>
+          )}
           {tab === "audit" && (
             <select
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value)}
-              className="rounded-xl border border-slate-900/12 bg-white/80 px-3 py-2 text-xs text-slate-800"
+              className="rounded-xl border border-[#132243]/12 bg-white/80 px-3 py-2 text-xs text-[#132243]/90"
             >
               <option value="all">All Roles</option>
               <option value="super_admin">SuperAdmin</option>
@@ -117,13 +148,13 @@ function ReportsContent() {
                   ? "Search withdrawal ID, client, UTR..."
                   : "Search action, actor, resource..."
               }
-              className="w-full rounded-xl border border-slate-900/10 bg-white/75 py-2 pl-9 pr-3 text-xs text-slate-900"
+              className="w-full rounded-xl border border-[#132243]/10 bg-white/75 py-2 pl-9 pr-3 text-xs text-[#132243]"
             />
           </div>
         </div>
       </div>
 
-      {loading && !profits && tab === "profits" ? (
+      {profitsLoading && !profits && tab === "profits" ? (
         <>
           <KpiGridSkeleton count={4} />
           <TableSkeleton rows={6} cols={6} />
@@ -157,7 +188,7 @@ function ReportsContent() {
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 Settled Withdrawal Vol.
               </span>
-              <p className="mt-2 font-mono text-xl font-bold text-slate-900">
+              <p className="mt-2 font-mono text-xl font-bold text-[#132243]">
                 {formatINR(profits?.summary.totalSettledVolume)}
               </p>
               <span className="text-[11px] text-slate-500">
@@ -168,7 +199,7 @@ function ReportsContent() {
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 Combined Commission Cut
               </span>
-              <p className="mt-2 font-mono text-xl font-bold text-indigo-700">
+              <p className="mt-2 font-mono text-xl font-bold text-[#2477FB]">
                 {formatINR(profits?.summary.totalCombinedCommission)}
               </p>
               <span className="text-[11px] text-slate-500">
@@ -179,15 +210,15 @@ function ReportsContent() {
           </div>
 
           <div className="glass-panel rounded-2xl overflow-hidden">
-            <div className="border-b border-slate-900/10 px-5 py-3.5">
-              <h3 className="text-sm font-bold text-slate-900">
+            <div className="border-b border-[#132243]/10 px-5 py-3.5">
+              <h3 className="text-sm font-bold text-[#132243]">
                 Itemized Profit & Settlement Ledger
               </h3>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-900/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
+                  <tr className="border-b border-[#132243]/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
                     <th className="px-4 py-3 font-semibold">Withdrawal / UTR</th>
                     <th className="px-4 py-3 font-semibold">Client</th>
                     <th className="px-4 py-3 font-semibold">Requested</th>
@@ -200,7 +231,7 @@ function ReportsContent() {
                   {(profits?.profitLedger || []).map((row) => (
                     <tr key={row.id} className="hover:bg-white/45">
                       <td className="px-4 py-3">
-                        <div className="font-mono font-semibold text-slate-900">
+                        <div className="font-mono font-semibold text-[#132243]">
                           {row.withdrawalId}
                         </div>
                         <div className="font-mono text-[11px] text-slate-500">
@@ -208,7 +239,7 @@ function ReportsContent() {
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <div className="font-semibold text-slate-800">
+                        <div className="font-semibold text-[#132243]/90">
                           {row.client
                             ? `${row.client.firstName} ${row.client.lastName}`
                             : "--"}
@@ -217,14 +248,14 @@ function ReportsContent() {
                           {row.client?.email}
                         </div>
                       </td>
-                      <td className="px-4 py-3 font-mono font-semibold text-slate-900 tabular-nums">
+                      <td className="px-4 py-3 font-mono font-semibold text-[#132243] tabular-nums">
                         {formatINR(row.amount)}
                       </td>
                       <td className="px-4 py-3 font-mono font-bold text-emerald-700 tabular-nums">
                         {formatINR(row.adminProfitAmount)} (
                         {row.adminCommissionPercentage}%)
                       </td>
-                      <td className="px-4 py-3 font-mono text-slate-800 tabular-nums">
+                      <td className="px-4 py-3 font-mono text-[#132243]/90 tabular-nums">
                         {formatINR(row.netPaidAmount)}
                       </td>
                       <td className="px-4 py-3">
@@ -244,14 +275,14 @@ function ReportsContent() {
             </div>
           </div>
         </>
-      ) : loading ? (
+      ) : auditLoading && auditLogs.length === 0 ? (
         <TableSkeleton rows={8} cols={5} />
       ) : (
         <div className="glass-panel rounded-2xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-900/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
+                <tr className="border-b border-[#132243]/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
                   <th className="px-4 py-3.5 font-semibold">Timestamp</th>
                   <th className="px-4 py-3.5 font-semibold">Action</th>
                   <th className="px-4 py-3.5 font-semibold">Actor</th>
@@ -265,11 +296,11 @@ function ReportsContent() {
                     <td className="px-4 py-3 font-mono text-[11px] text-slate-600 whitespace-nowrap">
                       {formatDateTime(log.timestamp || log.createdAt)}
                     </td>
-                    <td className="px-4 py-3 font-mono font-semibold text-slate-900">
+                    <td className="px-4 py-3 font-mono font-semibold text-[#132243]">
                       {log.action}
                     </td>
                     <td className="px-4 py-3">
-                      <div className="font-semibold text-slate-800">
+                      <div className="font-semibold text-[#132243]/90">
                         {log.actorName || log.actorRole}
                       </div>
                       <div className="text-[11px] text-slate-500">

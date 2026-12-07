@@ -1,11 +1,13 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   CheckCircle2,
   ExternalLink,
   Landmark,
+  Loader2,
   Pencil,
   Plus,
   Power,
@@ -15,10 +17,10 @@ import {
   XCircle,
 } from "lucide-react";
 import { DetailDrawerSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
-import { RespondTopUpModal } from "@/components/payments/RespondTopUpModal";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ToastBanner } from "@/components/ui/ToastBanner";
 import { useAdminRealtimeRefresh } from "@/hooks/useAdminRealtimeRefresh";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { formatDateTime, formatINR } from "@/lib/apiClient";
 import type { PaymentDestinationRecord, TopUpRequestRecord } from "@/types/api";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
@@ -40,14 +42,18 @@ import {
   sendVendorWithdrawalPaymentThunk,
   toggleDestinationThunk,
   updateDestinationThunk,
+  type PaymentTabKey,
 } from "@/store/slices/paymentsSlice";
 
-type TabKey =
-  | "topups"
-  | "confirmations"
-  | "client-withdrawals"
-  | "vendor-withdrawals"
-  | "destinations";
+const RespondTopUpModal = dynamic(
+  () =>
+    import("@/components/payments/RespondTopUpModal").then(
+      (m) => m.RespondTopUpModal
+    ),
+  { ssr: false }
+);
+
+type TabKey = PaymentTabKey;
 
 const TABS: Array<{ key: TabKey; label: string }> = [
   { key: "topups", label: "Top-Up Requests" },
@@ -72,14 +78,17 @@ function PaymentsContent() {
     vendorWithdrawals,
     clientWithdrawals,
     selectedClientWithdrawal,
-    loading,
+    tabLoading,
+    tabRefreshing,
     detailLoading,
-    mutating,
+    savingDestination,
+    pendingActionById,
     error,
   } = useAppSelector((state) => state.payments);
 
   const [statusFilter, setStatusFilter] = useState("all");
   const [destSearch, setDestSearch] = useState("");
+  const debouncedDestSearch = useDebouncedValue(destSearch, 300);
   const [toast, setToast] = useState<{ tone: "success" | "error"; message: string } | null>(null);
 
   // Top-up respond modal state
@@ -130,25 +139,56 @@ function PaymentsContent() {
   const [destQrFile, setDestQrFile] = useState<File | null>(null);
 
   const loadTab = useCallback(
-    (silent = false) => {
+    (silent = false, force = false) => {
       if (tab === "topups") {
-        void dispatch(fetchTopUpsThunk({ status: statusFilter, silent }));
-      } else if (tab === "confirmations") {
-        void dispatch(fetchConfirmationsThunk({ status: statusFilter, silent }));
-      } else if (tab === "client-withdrawals") {
-        void dispatch(fetchClientWithdrawalsThunk({ status: statusFilter, silent }));
-      } else if (tab === "vendor-withdrawals") {
-        void dispatch(fetchVendorWithdrawalsThunk({ status: statusFilter, silent }));
-      } else {
-        void dispatch(fetchDestinationsThunk({ search: destSearch, limit: 50, silent }));
+        return dispatch(fetchTopUpsThunk({ status: statusFilter, silent, force }));
       }
+      if (tab === "confirmations") {
+        return dispatch(
+          fetchConfirmationsThunk({ status: statusFilter, silent, force })
+        );
+      }
+      if (tab === "client-withdrawals") {
+        return dispatch(
+          fetchClientWithdrawalsThunk({ status: statusFilter, silent, force })
+        );
+      }
+      if (tab === "vendor-withdrawals") {
+        return dispatch(
+          fetchVendorWithdrawalsThunk({ status: statusFilter, silent, force })
+        );
+      }
+      return dispatch(
+        fetchDestinationsThunk({
+          search: debouncedDestSearch,
+          limit: 50,
+          silent,
+          force,
+        })
+      );
     },
-    [dispatch, tab, statusFilter, destSearch]
+    [dispatch, tab, statusFilter, debouncedDestSearch]
   );
 
   useEffect(() => {
-    loadTab();
+    const promise = loadTab(false, false);
+    return () => {
+      promise.abort();
+    };
   }, [loadTab]);
+
+  const activeClientWithdrawalId = selectedClientWithdrawal?.withdrawal?.id;
+  const handleRealtimeRefresh = useCallback(() => {
+    void loadTab(true, true);
+    if (tab === "client-withdrawals" && activeClientWithdrawalId) {
+      void dispatch(
+        fetchClientWithdrawalDetailThunk({
+          id: activeClientWithdrawalId,
+          silent: true,
+        })
+      );
+    }
+  }, [loadTab, tab, activeClientWithdrawalId, dispatch]);
 
   useAdminRealtimeRefresh(
     [
@@ -157,17 +197,7 @@ function PaymentsContent() {
       "destination:updated",
       "withdrawal:updated",
     ],
-    () => {
-      loadTab(true);
-      if (tab === "client-withdrawals" && selectedClientWithdrawal?.withdrawal?.id) {
-        void dispatch(
-          fetchClientWithdrawalDetailThunk({
-            id: selectedClientWithdrawal.withdrawal.id,
-            silent: true,
-          })
-        );
-      }
-    }
+    handleRealtimeRefresh
   );
 
   const activeToast = toast ?? (error ? { tone: "error" as const, message: error } : null);
@@ -188,7 +218,7 @@ function PaymentsContent() {
           : "Destinations assigned and sent to vendor.",
       });
       setRespondTargetTopUp(null);
-      loadTab();
+      void loadTab(true, true);
     }
   };
 
@@ -199,7 +229,6 @@ function PaymentsContent() {
         tone: "success",
         message: "Payment proof approved. Vendor wallet and monthly tier updated.",
       });
-      loadTab();
     }
   };
 
@@ -212,7 +241,6 @@ function PaymentsContent() {
       setToast({ tone: "success", message: "Payment confirmation rejected." });
       setRejectConfId(null);
       setRejectConfReason("");
-      loadTab();
     }
   };
 
@@ -254,7 +282,6 @@ function PaymentsContent() {
         message: "Payout submitted with commission settlement. Awaiting client confirmation.",
       });
       dispatch(clearSelectedClientWithdrawal());
-      loadTab();
     }
   };
 
@@ -278,7 +305,6 @@ function PaymentsContent() {
       setVwUtr("");
       setVwNotes("");
       setVwFile(null);
-      loadTab();
     }
   };
 
@@ -298,7 +324,6 @@ function PaymentsContent() {
       });
       setVwRejectId(null);
       setVwRejectReason("");
-      loadTab();
     }
   };
 
@@ -384,7 +409,6 @@ function PaymentsContent() {
         setDestModalOpen(false);
         setEditingDest(null);
         setDestQrFile(null);
-        loadTab();
       }
       return;
     }
@@ -394,9 +418,21 @@ function PaymentsContent() {
       setToast({ tone: "success", message: "Company payment destination created." });
       setDestModalOpen(false);
       setDestQrFile(null);
-      loadTab();
     }
   };
+
+  const currentTabEmpty =
+    tab === "topups"
+      ? topUps.length === 0
+      : tab === "confirmations"
+        ? confirmations.length === 0
+        : tab === "client-withdrawals"
+          ? clientWithdrawals.length === 0
+          : tab === "vendor-withdrawals"
+            ? vendorWithdrawals.length === 0
+            : destinations.length === 0;
+  const showTabSkeleton = tabLoading[tab] && currentTabEmpty;
+  const isTabRefreshing = tabRefreshing[tab];
 
   return (
     <div className="space-y-5">
@@ -421,7 +457,7 @@ function PaymentsContent() {
               }}
               className={`smooth-transition rounded-xl px-3.5 py-2 text-xs font-semibold ${
                 tab === t.key
-                  ? "bg-slate-900 text-white shadow-xs"
+                  ? "bg-[#132243] text-white shadow-xs"
                   : "text-slate-600 hover:bg-white/70"
               }`}
             >
@@ -430,36 +466,44 @@ function PaymentsContent() {
           ))}
         </div>
 
-        {tab === "destinations" && (
-          <div className="flex items-center gap-2">
-            <input
-              type="search"
-              value={destSearch}
-              onChange={(e) => setDestSearch(e.target.value)}
-              placeholder="Search bank, wallet, country..."
-              className="rounded-xl border border-slate-900/12 bg-white/75 px-3 py-2 text-xs text-slate-900"
-            />
-            <button
-              type="button"
-              onClick={openCreateDestinationModal}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Add Destination
-            </button>
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          {isTabRefreshing && (
+            <span className="inline-flex items-center gap-1 rounded-lg bg-[#132243]/5 px-2.5 py-1.5 text-[11px] font-medium text-slate-600">
+              <Loader2 className="h-3 w-3 animate-spin" />
+              Updating...
+            </span>
+          )}
+          {tab === "destinations" && (
+            <div className="flex items-center gap-2">
+              <input
+                type="search"
+                value={destSearch}
+                onChange={(e) => setDestSearch(e.target.value)}
+                placeholder="Search bank, wallet, country..."
+                className="rounded-xl border border-[#132243]/12 bg-white/75 px-3 py-2 text-xs text-[#132243]"
+              />
+              <button
+                type="button"
+                onClick={openCreateDestinationModal}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#132243] px-3.5 py-2 text-xs font-semibold text-white cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Destination
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Content Area */}
-      {loading ? (
+      {showTabSkeleton ? (
         <TableSkeleton rows={7} cols={6} />
       ) : tab === "topups" ? (
         <div className="glass-panel rounded-2xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-900/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
+                <tr className="border-b border-[#132243]/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
                   <th className="px-4 py-3.5 font-semibold">Top-Up ID</th>
                   <th className="px-4 py-3.5 font-semibold">Vendor</th>
                   <th className="px-4 py-3.5 font-semibold">Amount / Method</th>
@@ -471,14 +515,14 @@ function PaymentsContent() {
               <tbody className="divide-y divide-slate-900/6">
                 {topUps.map((tu) => (
                   <tr key={tu.id} className="hover:bg-white/45">
-                    <td className="px-4 py-3.5 font-mono font-semibold text-slate-900">
+                    <td className="px-4 py-3.5 font-mono font-semibold text-[#132243]">
                       {tu.topUpId}
                       <div className="font-sans text-[11px] font-normal text-slate-500">
                         {formatDateTime(tu.createdAt)}
                       </div>
                     </td>
                     <td className="px-4 py-3.5">
-                      <div className="font-semibold text-slate-900">
+                      <div className="font-semibold text-[#132243]">
                         {tu.vendor
                           ? `${tu.vendor.firstName} ${tu.vendor.lastName}`
                           : "--"}
@@ -488,7 +532,7 @@ function PaymentsContent() {
                       </div>
                     </td>
                     <td className="px-4 py-3.5 font-mono tabular-nums">
-                      <div className="font-bold text-slate-900">
+                      <div className="font-bold text-[#132243]">
                         {formatINR(tu.requestedAmount)}
                       </div>
                       <div className="font-sans text-[11px] text-slate-500 capitalize">
@@ -507,7 +551,7 @@ function PaymentsContent() {
                         <button
                           type="button"
                           onClick={() => setRespondTargetTopUp(tu)}
-                          className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-800"
+                          className="inline-flex items-center gap-1 rounded-xl bg-[#132243] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#1D3566]"
                         >
                           <Send className="h-3 w-3" />
                           Assign Destinations
@@ -525,7 +569,7 @@ function PaymentsContent() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-900/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
+                <tr className="border-b border-[#132243]/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
                   <th className="px-4 py-3.5 font-semibold">Confirmation / UTR</th>
                   <th className="px-4 py-3.5 font-semibold">Vendor</th>
                   <th className="px-4 py-3.5 font-semibold">Amount Paid</th>
@@ -538,7 +582,7 @@ function PaymentsContent() {
                 {confirmations.map((c) => (
                   <tr key={c.id} className="hover:bg-white/45">
                     <td className="px-4 py-3.5">
-                      <div className="font-mono font-semibold text-slate-900">
+                      <div className="font-mono font-semibold text-[#132243]">
                         {c.confirmationId}
                       </div>
                       <div className="font-mono text-[11px] text-slate-500">
@@ -546,14 +590,14 @@ function PaymentsContent() {
                       </div>
                     </td>
                     <td className="px-4 py-3.5">
-                      <div className="font-semibold text-slate-800">
+                      <div className="font-semibold text-[#132243]/90">
                         {c.vendor ? `${c.vendor.firstName} ${c.vendor.lastName}` : "--"}
                       </div>
                       <div className="text-[11px] text-slate-500">
                         {c.vendor?.email}
                       </div>
                     </td>
-                    <td className="px-4 py-3.5 font-mono font-bold text-slate-900 tabular-nums">
+                    <td className="px-4 py-3.5 font-mono font-bold text-[#132243] tabular-nums">
                       {formatINR(c.amountPaid)}
                     </td>
                     <td className="px-4 py-3.5">
@@ -562,7 +606,7 @@ function PaymentsContent() {
                           href={c.paymentProof}
                           target="_blank"
                           rel="noreferrer"
-                          className="glass-subtle inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-indigo-700"
+                          className="glass-subtle inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-[#2477FB]"
                         >
                           <ExternalLink className="h-3 w-3" />
                           View Proof
@@ -579,18 +623,24 @@ function PaymentsContent() {
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
-                            disabled={mutating}
+                            disabled={Boolean(pendingActionById[c.id])}
                             onClick={() => void handleApproveProof(c.id)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 font-semibold text-white"
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 font-semibold text-white disabled:opacity-65 cursor-pointer"
                           >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            Approve & Credit
+                            {pendingActionById[c.id] === "approve" ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                            )}
+                            {pendingActionById[c.id] === "approve"
+                              ? "Approving..."
+                              : "Approve & Credit"}
                           </button>
                           <button
                             type="button"
-                            disabled={mutating}
+                            disabled={Boolean(pendingActionById[c.id])}
                             onClick={() => setRejectConfId(c.id)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1.5 font-semibold text-white"
+                            className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1.5 font-semibold text-white disabled:opacity-65 cursor-pointer"
                           >
                             <XCircle className="h-3.5 w-3.5" />
                             Reject
@@ -609,7 +659,7 @@ function PaymentsContent() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-900/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
+                <tr className="border-b border-[#132243]/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
                   <th className="px-4 py-3.5 font-semibold">Withdrawal ID</th>
                   <th className="px-4 py-3.5 font-semibold">Client</th>
                   <th className="px-4 py-3.5 font-semibold">Requested Amt</th>
@@ -621,21 +671,21 @@ function PaymentsContent() {
               <tbody className="divide-y divide-slate-900/6">
                 {clientWithdrawals.map((cw) => (
                   <tr key={cw.id} className="hover:bg-white/45">
-                    <td className="px-4 py-3.5 font-mono font-semibold text-slate-900">
+                    <td className="px-4 py-3.5 font-mono font-semibold text-[#132243]">
                       {cw.withdrawalId}
                       <div className="font-sans text-[11px] font-normal text-slate-500">
                         {formatDateTime(cw.createdAt)}
                       </div>
                     </td>
                     <td className="px-4 py-3.5">
-                      <div className="font-semibold text-slate-800">
+                      <div className="font-semibold text-[#132243]/90">
                         {cw.client ? `${cw.client.firstName} ${cw.client.lastName}` : "--"}
                       </div>
                       <div className="text-[11px] text-slate-500">
                         {cw.client?.email}
                       </div>
                     </td>
-                    <td className="px-4 py-3.5 font-mono font-bold text-slate-900 tabular-nums">
+                    <td className="px-4 py-3.5 font-mono font-bold text-[#132243] tabular-nums">
                       {formatINR(cw.amount)}
                     </td>
                     <td className="px-4 py-3.5 text-[11px] text-slate-700 capitalize">
@@ -653,7 +703,7 @@ function PaymentsContent() {
                       <button
                         type="button"
                         onClick={() => void handleOpenClientWithdrawal(cw.id)}
-                        className="rounded-xl bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-800"
+                        className="rounded-xl bg-[#132243] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#1D3566]"
                       >
                         {cw.status === "PENDING_ADMIN_PAYMENT"
                           ? "Process & Deduct Comm."
@@ -671,7 +721,7 @@ function PaymentsContent() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-900/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
+                <tr className="border-b border-[#132243]/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
                   <th className="px-4 py-3.5 font-semibold">Withdrawal / Date</th>
                   <th className="px-4 py-3.5 font-semibold">Vendor & Balance</th>
                   <th className="px-4 py-3.5 font-semibold">Silver V & Eligibility</th>
@@ -727,7 +777,7 @@ function PaymentsContent() {
                   return (
                     <tr key={vw.id} className="hover:bg-white/45">
                       <td className="px-4 py-3.5">
-                        <div className="font-mono font-semibold text-slate-900">
+                        <div className="font-mono font-semibold text-[#132243]">
                           {vw.withdrawalId}
                         </div>
                         <div className="text-[11px] text-slate-500">
@@ -735,7 +785,7 @@ function PaymentsContent() {
                         </div>
                       </td>
                       <td className="px-4 py-3.5">
-                        <div className="font-semibold text-slate-800">
+                        <div className="font-semibold text-[#132243]/90">
                           {vw.vendor ? `${vw.vendor.firstName} ${vw.vendor.lastName}` : "--"}
                         </div>
                         <div className="text-[11px] text-slate-500">
@@ -755,11 +805,11 @@ function PaymentsContent() {
                           </span>
                         </div>
                       </td>
-                      <td className="px-4 py-3.5 font-mono font-bold text-slate-900 tabular-nums">
+                      <td className="px-4 py-3.5 font-mono font-bold text-[#132243] tabular-nums">
                         {formatINR(vw.amount)}
                       </td>
                       <td className="px-4 py-3.5 text-[11px] text-slate-700">
-                        <div className="font-semibold text-slate-800 capitalize">
+                        <div className="font-semibold text-[#132243]/90 capitalize">
                           {vw.destinationType}: {destBank}
                         </div>
                         {destAccount ? (
@@ -783,7 +833,7 @@ function PaymentsContent() {
                             <button
                               type="button"
                               onClick={() => setVwPayId(vw.id)}
-                              className="rounded-xl bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-800"
+                              className="rounded-xl bg-[#132243] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#1D3566]"
                             >
                               Send Payout
                             </button>
@@ -816,7 +866,7 @@ function PaymentsContent() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-900/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
+                <tr className="border-b border-[#132243]/10 bg-white/40 text-[11px] uppercase tracking-wider text-slate-500">
                   <th className="px-4 py-3.5 font-semibold">Destination</th>
                   <th className="px-4 py-3.5 font-semibold">Country</th>
                   <th className="px-4 py-3.5 font-semibold">Account / VPA</th>
@@ -828,8 +878,8 @@ function PaymentsContent() {
                 {destinations.map((d) => (
                   <tr key={d.id} className="hover:bg-white/45">
                     <td className="px-4 py-3.5">
-                      <div className="font-semibold text-slate-900 flex items-center gap-1.5">
-                        <Landmark className="h-3.5 w-3.5 text-indigo-700" />
+                      <div className="font-semibold text-[#132243] flex items-center gap-1.5">
+                        <Landmark className="h-3.5 w-3.5 text-[#2477FB]" />
                         {d.name}
                       </div>
                       <span className="text-[11px] text-slate-500 uppercase">
@@ -859,7 +909,7 @@ function PaymentsContent() {
                         <button
                           type="button"
                           onClick={() => openEditDestinationModal(d)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/12 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-500/20"
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#2477FB]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[#2477FB] hover:bg-[#2477FB]/20"
                           title="Edit bank or wallet details"
                         >
                           <Pencil className="h-3.5 w-3.5" />
@@ -867,25 +917,36 @@ function PaymentsContent() {
                         </button>
                         <button
                           type="button"
+                          disabled={Boolean(pendingActionById[d.id])}
                           onClick={async () => {
                             await dispatch(toggleDestinationThunk(d.id));
-                            loadTab();
                           }}
-                          className="glass-subtle rounded-lg p-1.5 text-slate-700"
+                          className="glass-subtle rounded-lg p-1.5 text-slate-700 disabled:opacity-60 cursor-pointer"
                           title="Toggle active"
                         >
-                          <Power className="h-3.5 w-3.5" />
+                          {pendingActionById[d.id] === "toggle" ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Power className="h-3.5 w-3.5" />
+                          )}
                         </button>
                         <button
                           type="button"
+                          disabled={Boolean(pendingActionById[d.id])}
                           onClick={async () => {
-                            await dispatch(deleteDestinationThunk(d.id));
-                            loadTab();
+                            const res = await dispatch(deleteDestinationThunk(d.id));
+                            if (deleteDestinationThunk.fulfilled.match(res)) {
+                              setToast({ tone: "success", message: "Destination deleted." });
+                            }
                           }}
-                          className="rounded-lg bg-rose-500/12 p-1.5 text-rose-700"
+                          className="rounded-lg bg-rose-500/12 p-1.5 text-rose-700 disabled:opacity-60 cursor-pointer"
                           title="Delete destination"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          {pendingActionById[d.id] === "delete" ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
                         </button>
                       </div>
                     </td>
@@ -902,7 +963,7 @@ function PaymentsContent() {
         <RespondTopUpModal
           key={respondTargetTopUp.id}
           topUp={respondTargetTopUp}
-          mutating={mutating}
+          mutating={pendingActionById[respondTargetTopUp.id] === "respond"}
           onClose={() => setRespondTargetTopUp(null)}
           onSubmit={handleRespondTopUp}
         />
@@ -910,9 +971,9 @@ function PaymentsContent() {
 
       {/* Modal: Reject Proof */}
       {rejectConfId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#132243]/40 p-4 backdrop-blur-xs">
           <div className="glass-panel-elevated max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl p-5 sm:p-6 space-y-4 text-xs">
-            <h3 className="text-sm font-bold text-slate-900">
+            <h3 className="text-sm font-bold text-[#132243]">
               Reject Top-Up Confirmation Proof
             </h3>
             <textarea
@@ -920,7 +981,7 @@ function PaymentsContent() {
               value={rejectConfReason}
               onChange={(e) => setRejectConfReason(e.target.value)}
               placeholder="Rejection reason (e.g., UTR mismatch / unclear slip)..."
-              className="w-full rounded-xl border border-slate-900/12 bg-white p-3 text-slate-900"
+              className="w-full rounded-xl border border-[#132243]/12 bg-white p-3 text-[#132243]"
             />
             <div className="flex justify-end gap-2">
               <button
@@ -932,11 +993,19 @@ function PaymentsContent() {
               </button>
               <button
                 type="button"
-                disabled={mutating || !rejectConfReason.trim()}
+                disabled={
+                  pendingActionById[rejectConfId] === "reject" ||
+                  !rejectConfReason.trim()
+                }
                 onClick={() => void handleRejectProof()}
-                className="rounded-xl bg-rose-600 px-4 py-2 font-semibold text-white"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 font-semibold text-white disabled:opacity-50 cursor-pointer"
               >
-                Confirm Rejection
+                {pendingActionById[rejectConfId] === "reject" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : null}
+                {pendingActionById[rejectConfId] === "reject"
+                  ? "Rejecting..."
+                  : "Confirm Rejection"}
               </button>
             </div>
           </div>
@@ -945,12 +1014,12 @@ function PaymentsContent() {
 
       {/* Modal: Send Vendor Withdrawal Payment */}
       {vwPayId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#132243]/40 p-4 backdrop-blur-xs">
           <form
             onSubmit={(e) => void handleSendVendorWithdrawal(e)}
             className="glass-panel-elevated max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl p-5 sm:p-6 space-y-4 text-xs"
           >
-            <h3 className="text-sm font-bold text-slate-900">
+            <h3 className="text-sm font-bold text-[#132243]">
               Submit Vendor Withdrawal Payout Proof
             </h3>
             <input
@@ -958,13 +1027,13 @@ function PaymentsContent() {
               value={vwUtr}
               onChange={(e) => setVwUtr(e.target.value)}
               placeholder="Bank UTR / Transaction Reference ID"
-              className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 font-mono text-slate-900"
+              className="w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2 font-mono text-[#132243]"
             />
             <input
               value={vwNotes}
               onChange={(e) => setVwNotes(e.target.value)}
               placeholder="Admin notes (optional)"
-              className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-slate-900"
+              className="w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2 text-[#132243]"
             />
             <div>
               <label className="font-semibold text-slate-700 block mb-1">
@@ -987,10 +1056,15 @@ function PaymentsContent() {
               </button>
               <button
                 type="submit"
-                disabled={mutating}
-                className="rounded-xl bg-slate-900 px-4 py-2 font-semibold text-white"
+                disabled={pendingActionById[vwPayId] === "payout"}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#132243] px-4 py-2 font-semibold text-white disabled:opacity-60 cursor-pointer"
               >
-                {mutating ? "Submitting..." : "Submit Payout"}
+                {pendingActionById[vwPayId] === "payout" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : null}
+                {pendingActionById[vwPayId] === "payout"
+                  ? "Submitting..."
+                  : "Submit Payout"}
               </button>
             </div>
           </form>
@@ -999,12 +1073,12 @@ function PaymentsContent() {
 
       {/* Modal: Reject Vendor Withdrawal */}
       {vwRejectId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#132243]/40 p-4 backdrop-blur-xs">
           <form
             onSubmit={(e) => void handleRejectVendorWithdrawal(e)}
             className="glass-panel-elevated max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl p-5 sm:p-6 space-y-4 text-xs"
           >
-            <h3 className="text-sm font-bold text-slate-900">
+            <h3 className="text-sm font-bold text-[#132243]">
               Reject Vendor Withdrawal Request
             </h3>
             <textarea
@@ -1013,7 +1087,7 @@ function PaymentsContent() {
               value={vwRejectReason}
               onChange={(e) => setVwRejectReason(e.target.value)}
               placeholder="Provide reason for rejecting withdrawal..."
-              className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-slate-900"
+              className="w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2 text-[#132243]"
             />
             <div className="flex justify-end gap-2">
               <button
@@ -1028,10 +1102,18 @@ function PaymentsContent() {
               </button>
               <button
                 type="submit"
-                disabled={mutating || !vwRejectReason.trim()}
-                className="rounded-xl bg-rose-600 px-4 py-2 font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                disabled={
+                  pendingActionById[vwRejectId] === "reject" ||
+                  !vwRejectReason.trim()
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 font-semibold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
               >
-                {mutating ? "Rejecting..." : "Confirm Rejection"}
+                {pendingActionById[vwRejectId] === "reject" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : null}
+                {pendingActionById[vwRejectId] === "reject"
+                  ? "Rejecting..."
+                  : "Confirm Rejection"}
               </button>
             </div>
           </form>
@@ -1040,13 +1122,13 @@ function PaymentsContent() {
 
       {/* Modal: Create / Edit Company Payment Destination */}
       {destModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#132243]/40 p-4 backdrop-blur-xs">
           <form
             onSubmit={(e) => void handleSaveDestination(e)}
             className="glass-panel-elevated max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl p-6 space-y-4 text-xs"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900">
+              <h3 className="text-sm font-bold text-[#132243]">
                 {editingDest
                   ? `Edit Company Destination · ${editingDest.name}`
                   : "Create Company Payment Destination"}
@@ -1071,7 +1153,7 @@ function PaymentsContent() {
                 <select
                   value={destForm.type}
                   onChange={(e) => setDestForm({ ...destForm, type: e.target.value })}
-                  className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2"
+                  className="w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2"
                 >
                   <option value="bank">Bank Account</option>
                   <option value="wallet">Wallet / UPI</option>
@@ -1086,7 +1168,7 @@ function PaymentsContent() {
                   placeholder="Display Name"
                   value={destForm.name}
                   onChange={(e) => setDestForm({ ...destForm, name: e.target.value })}
-                  className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2"
+                  className="w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2"
                 />
               </div>
 
@@ -1103,7 +1185,7 @@ function PaymentsContent() {
                       onChange={(e) =>
                         setDestForm({ ...destForm, bankName: e.target.value })
                       }
-                      className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2"
+                      className="w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2"
                     />
                   </div>
                   <div>
@@ -1120,7 +1202,7 @@ function PaymentsContent() {
                           accountHolderName: e.target.value,
                         })
                       }
-                      className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2"
+                      className="w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2"
                     />
                   </div>
                   <div>
@@ -1134,7 +1216,7 @@ function PaymentsContent() {
                       onChange={(e) =>
                         setDestForm({ ...destForm, accountNumber: e.target.value })
                       }
-                      className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 font-mono"
+                      className="w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2 font-mono"
                     />
                   </div>
                   <div>
@@ -1151,7 +1233,7 @@ function PaymentsContent() {
                           ifscCode: e.target.value.toUpperCase(),
                         })
                       }
-                      className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 font-mono"
+                      className="w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2 font-mono"
                     />
                   </div>
                   <div>
@@ -1164,7 +1246,7 @@ function PaymentsContent() {
                       onChange={(e) =>
                         setDestForm({ ...destForm, branchName: e.target.value })
                       }
-                      className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2"
+                      className="w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2"
                     />
                   </div>
                 </>
@@ -1181,7 +1263,7 @@ function PaymentsContent() {
                       onChange={(e) =>
                         setDestForm({ ...destForm, walletName: e.target.value })
                       }
-                      className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2"
+                      className="w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2"
                     />
                   </div>
                   <div>
@@ -1195,7 +1277,7 @@ function PaymentsContent() {
                       onChange={(e) =>
                         setDestForm({ ...destForm, walletId: e.target.value })
                       }
-                      className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 font-mono"
+                      className="w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2 font-mono"
                     />
                   </div>
                 </>
@@ -1211,7 +1293,7 @@ function PaymentsContent() {
                   onChange={(e) =>
                     setDestForm({ ...destForm, countryName: e.target.value })
                   }
-                  className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2"
+                  className="w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2"
                 />
               </div>
               <div>
@@ -1227,7 +1309,7 @@ function PaymentsContent() {
                       countryIso: e.target.value.toUpperCase(),
                     })
                   }
-                  className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 font-mono"
+                  className="w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2 font-mono"
                 />
               </div>
 
@@ -1242,7 +1324,7 @@ function PaymentsContent() {
                   onChange={(e) =>
                     setDestForm({ ...destForm, minAmount: e.target.value })
                   }
-                  className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 font-mono"
+                  className="w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2 font-mono"
                 />
               </div>
               <div>
@@ -1256,7 +1338,7 @@ function PaymentsContent() {
                   onChange={(e) =>
                     setDestForm({ ...destForm, maxAmount: e.target.value })
                   }
-                  className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 font-mono"
+                  className="w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2 font-mono"
                 />
               </div>
               <div>
@@ -1270,7 +1352,7 @@ function PaymentsContent() {
                   onChange={(e) =>
                     setDestForm({ ...destForm, dailyLimit: e.target.value })
                   }
-                  className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 font-mono"
+                  className="w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2 font-mono"
                 />
               </div>
               <div className="sm:col-span-2">
@@ -1284,7 +1366,7 @@ function PaymentsContent() {
                   onChange={(e) =>
                     setDestForm({ ...destForm, instructions: e.target.value })
                   }
-                  className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2"
+                  className="w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2"
                 />
               </div>
             </div>
@@ -1300,7 +1382,7 @@ function PaymentsContent() {
                       href={editingDest.qrCode}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 font-semibold text-indigo-700 hover:underline"
+                      className="inline-flex items-center gap-1 font-semibold text-[#2477FB] hover:underline"
                     >
                       <ExternalLink className="h-3 w-3" /> View Current QR
                     </a>
@@ -1328,10 +1410,13 @@ function PaymentsContent() {
               </button>
               <button
                 type="submit"
-                disabled={mutating}
-                className="rounded-xl bg-slate-900 px-4 py-2 font-semibold text-white"
+                disabled={savingDestination}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#132243] px-4 py-2 font-semibold text-white disabled:opacity-60 cursor-pointer"
               >
-                {mutating
+                {savingDestination ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : null}
+                {savingDestination
                   ? editingDest
                     ? "Saving..."
                     : "Creating..."
@@ -1346,16 +1431,16 @@ function PaymentsContent() {
 
       {/* Client Withdrawal Settlement & Commission Drawer */}
       {(selectedClientWithdrawal || detailLoading) && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/35 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex justify-end bg-[#132243]/35 backdrop-blur-xs">
           <div className="glass-panel-elevated h-full w-full max-w-2xl overflow-y-auto p-6 space-y-5 text-xs">
-            <div className="flex items-center justify-between border-b border-slate-900/10 pb-4">
-              <h2 className="text-base font-bold text-slate-900">
+            <div className="flex items-center justify-between border-b border-[#132243]/10 pb-4">
+              <h2 className="text-base font-bold text-[#132243]">
                 Client Withdrawal Settlement
               </h2>
               <button
                 type="button"
                 onClick={() => dispatch(clearSelectedClientWithdrawal())}
-                className="rounded-xl p-2 text-slate-500 hover:bg-slate-900/5"
+                className="rounded-xl p-2 text-slate-500 hover:bg-[#76AFF7]/12"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1367,7 +1452,7 @@ function PaymentsContent() {
               <div className="space-y-5">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="font-mono text-sm font-bold text-slate-900">
+                    <p className="font-mono text-sm font-bold text-[#132243]">
                       {selectedClientWithdrawal.withdrawal.withdrawalId}
                     </p>
                     <p className="text-slate-600">
@@ -1382,7 +1467,7 @@ function PaymentsContent() {
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   <div className="glass-subtle rounded-xl p-3">
                     <span className="text-[11px] text-slate-500">Requested Amt</span>
-                    <p className="mt-1 font-mono text-sm font-bold text-slate-900">
+                    <p className="mt-1 font-mono text-sm font-bold text-[#132243]">
                       {formatINR(selectedClientWithdrawal.withdrawal.amount)}
                     </p>
                   </div>
@@ -1390,7 +1475,7 @@ function PaymentsContent() {
                     <span className="text-[11px] text-slate-500">
                       Vendor Comm. Generated
                     </span>
-                    <p className="mt-1 font-mono text-sm font-bold text-indigo-700">
+                    <p className="mt-1 font-mono text-sm font-bold text-[#2477FB]">
                       {formatINR(
                         selectedClientWithdrawal.clientFinancials
                           .totalVendorCommission
@@ -1412,7 +1497,7 @@ function PaymentsContent() {
                     onSubmit={(e) => void handleSendClientWithdrawal(e)}
                     className="glass-subtle rounded-2xl p-4 space-y-3"
                   >
-                    <h4 className="font-bold text-slate-900">
+                    <h4 className="font-bold text-[#132243]">
                       Commission Deduction & Payout Proof
                     </h4>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1425,7 +1510,7 @@ function PaymentsContent() {
                           step="0.1"
                           value={cwAdminCommPct}
                           onChange={(e) => setCwAdminCommPct(e.target.value)}
-                          className="mt-1 w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 font-mono"
+                          className="mt-1 w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2 font-mono"
                         />
                       </div>
                       <div>
@@ -1437,7 +1522,7 @@ function PaymentsContent() {
                           step="0.01"
                           value={cwVendorCommOverride}
                           onChange={(e) => setCwVendorCommOverride(e.target.value)}
-                          className="mt-1 w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 font-mono"
+                          className="mt-1 w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2 font-mono"
                         />
                       </div>
                     </div>
@@ -1465,13 +1550,13 @@ function PaymentsContent() {
                       value={cwUtr}
                       onChange={(e) => setCwUtr(e.target.value)}
                       placeholder="Bank Reference / UTR Number"
-                      className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 font-mono"
+                      className="w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2 font-mono"
                     />
                     <input
                       value={cwNotes}
                       onChange={(e) => setCwNotes(e.target.value)}
                       placeholder="Admin payout remarks"
-                      className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2"
+                      className="w-full rounded-xl border border-[#132243]/12 bg-white px-3 py-2"
                     />
                     <input
                       type="file"
@@ -1481,10 +1566,23 @@ function PaymentsContent() {
                     />
                     <button
                       type="submit"
-                      disabled={mutating}
-                      className="w-full rounded-xl bg-slate-900 px-4 py-2.5 font-semibold text-white hover:bg-slate-800"
+                      disabled={
+                        pendingActionById[
+                          selectedClientWithdrawal.withdrawal.id
+                        ] === "payout"
+                      }
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#132243] px-4 py-2.5 font-semibold text-white hover:bg-[#1D3566] disabled:opacity-60 cursor-pointer"
                     >
-                      {mutating ? "Submitting Settlement..." : "Send Payout Proof"}
+                      {pendingActionById[
+                        selectedClientWithdrawal.withdrawal.id
+                      ] === "payout" ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : null}
+                      {pendingActionById[
+                        selectedClientWithdrawal.withdrawal.id
+                      ] === "payout"
+                        ? "Submitting Settlement..."
+                        : "Send Payout Proof"}
                     </button>
                   </form>
                 )}

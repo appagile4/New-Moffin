@@ -1,7 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from "react";
 import {
   CheckCircle2,
   Copy,
@@ -11,10 +18,12 @@ import {
   Globe,
   KeyRound,
   Link2,
+  Loader2,
   Mail,
   MessageSquareQuote,
   PenSquare,
   Plus,
+  RefreshCw,
   Search,
   Share2,
   Smartphone,
@@ -36,6 +45,7 @@ import {
 } from "@/lib/apiClient";
 import { downloadInquiriesPdf } from "@/lib/inquiryPdf";
 import { getPublicAppDownloadUrl } from "@/lib/publicWebsiteApi";
+import { DEFAULT_STALE_TIME_MS, isCacheFresh } from "@/lib/queryCache";
 import type {
   BloggerAccountRecord,
   InquiryStatus,
@@ -50,6 +60,9 @@ type WebsiteTab = "inquiries" | "social" | "bloggers" | "reviews";
 const MAX_APP_BUILD_BYTES = 250 * 1024 * 1024;
 const APP_BUILD_CHUNK_BYTES = 4 * 1024 * 1024;
 
+let cachedWebsiteOverview: WebsiteOverviewResponse | null = null;
+let cachedWebsiteOverviewAt: number | null = null;
+
 const INQUIRY_STATUS_OPTIONS: InquiryStatus[] = [
   "new",
   "contacted",
@@ -59,9 +72,19 @@ const INQUIRY_STATUS_OPTIONS: InquiryStatus[] = [
 
 export default function HandleWebsitePage() {
   const [tab, setTab] = useState<WebsiteTab>("inquiries");
-  const [overview, setOverview] = useState<WebsiteOverviewResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [overview, setOverview] = useState<WebsiteOverviewResponse | null>(
+    () => cachedWebsiteOverview
+  );
+  const [loading, setLoading] = useState(() => !cachedWebsiteOverview);
+  const [refreshingOverview, setRefreshingOverview] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [deletingAppBuild, setDeletingAppBuild] = useState(false);
+  const [creatingBlogger, setCreatingBlogger] = useState(false);
+  const [savingInquiryModal, setSavingInquiryModal] = useState(false);
+  const [savingResetPassword, setSavingResetPassword] = useState(false);
+  const [pendingInquiryId, setPendingInquiryId] = useState<string | null>(null);
+  const [pendingBloggerId, setPendingBloggerId] = useState<string | null>(null);
+  const [pendingReviewId, setPendingReviewId] = useState<string | null>(null);
   const [toast, setToast] = useState<{
     tone: "success" | "error";
     message: string;
@@ -69,6 +92,7 @@ export default function HandleWebsitePage() {
 
   // Filters
   const [inquirySearch, setInquirySearch] = useState("");
+  const deferredInquirySearch = useDeferredValue(inquirySearch);
   const [inquiryStatusFilter, setInquiryStatusFilter] = useState<string>("all");
   const [inquirySourceFilter, setInquirySourceFilter] = useState<string>("all");
 
@@ -79,15 +103,31 @@ export default function HandleWebsitePage() {
   const [inquiryNextStatus, setInquiryNextStatus] =
     useState<InquiryStatus>("new");
 
-  // Social Media & Contact Form
-  const [instagramUrl, setInstagramUrl] = useState("");
-  const [threadsUrl, setThreadsUrl] = useState("");
-  const [linkedinUrl, setLinkedinUrl] = useState("");
-  const [facebookUrl, setFacebookUrl] = useState("");
-  const [twitterUrl, setTwitterUrl] = useState("");
-  const [supportPhone, setSupportPhone] = useState("");
-  const [supportEmail, setSupportEmail] = useState("");
-  const [officeLocation, setOfficeLocation] = useState("");
+  // Social Media & Contact Form (seeded immediately from cached settings when revisiting)
+  const [instagramUrl, setInstagramUrl] = useState(
+    () => cachedWebsiteOverview?.settings?.instagramUrl || ""
+  );
+  const [threadsUrl, setThreadsUrl] = useState(
+    () => cachedWebsiteOverview?.settings?.threadsUrl || ""
+  );
+  const [linkedinUrl, setLinkedinUrl] = useState(
+    () => cachedWebsiteOverview?.settings?.linkedinUrl || ""
+  );
+  const [facebookUrl, setFacebookUrl] = useState(
+    () => cachedWebsiteOverview?.settings?.facebookUrl || ""
+  );
+  const [twitterUrl, setTwitterUrl] = useState(
+    () => cachedWebsiteOverview?.settings?.twitterUrl || ""
+  );
+  const [supportPhone, setSupportPhone] = useState(
+    () => cachedWebsiteOverview?.settings?.supportPhone || ""
+  );
+  const [supportEmail, setSupportEmail] = useState(
+    () => cachedWebsiteOverview?.settings?.supportEmail || ""
+  );
+  const [officeLocation, setOfficeLocation] = useState(
+    () => cachedWebsiteOverview?.settings?.officeLocation || ""
+  );
 
   // Mobile App Build Upload (Footer Download)
   const [appBuildFile, setAppBuildFile] = useState<File | null>(null);
@@ -128,17 +168,52 @@ export default function HandleWebsitePage() {
     []
   );
 
+  const applyOverviewUpdate = useCallback(
+    (updater: (prev: WebsiteOverviewResponse) => WebsiteOverviewResponse) => {
+      setOverview((prev) => {
+        if (!prev) return prev;
+        const next = updater(prev);
+        cachedWebsiteOverview = next;
+        cachedWebsiteOverviewAt = Date.now();
+        return next;
+      });
+    },
+    []
+  );
+
   const loadOverview = useCallback(
-    async (silent = false) => {
+    async (options: { silent?: boolean; force?: boolean; signal?: AbortSignal } = {}) => {
+      const silent = Boolean(options.silent);
+      if (
+        !options.force &&
+        !silent &&
+        cachedWebsiteOverview &&
+        isCacheFresh(cachedWebsiteOverviewAt, DEFAULT_STALE_TIME_MS)
+      ) {
+        return;
+      }
+
+      if (!silent) {
+        if (cachedWebsiteOverview) {
+          setRefreshingOverview(true);
+        } else {
+          setLoading(true);
+        }
+      }
+
       try {
         const data = await apiRequest<WebsiteOverviewResponse>(
-          "/admin/website/overview"
+          "/admin/website/overview",
+          { signal: options.signal }
         );
+        cachedWebsiteOverview = data;
+        cachedWebsiteOverviewAt = Date.now();
         setOverview(data);
         if (!silent) {
           syncSettingsToForm(data);
         }
       } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") return;
         if (!silent) {
           setToast({
             tone: "error",
@@ -149,22 +224,34 @@ export default function HandleWebsitePage() {
           });
         }
       } finally {
-        if (!silent) setLoading(false);
+        if (!silent) {
+          setLoading(false);
+          setRefreshingOverview(false);
+        }
       }
     },
     [syncSettingsToForm]
   );
 
   useEffect(() => {
-    let active = true;
-    apiRequest<WebsiteOverviewResponse>("/admin/website/overview")
+    if (
+      cachedWebsiteOverview &&
+      isCacheFresh(cachedWebsiteOverviewAt, DEFAULT_STALE_TIME_MS)
+    ) {
+      return;
+    }
+    const controller = new AbortController();
+    apiRequest<WebsiteOverviewResponse>("/admin/website/overview", {
+      signal: controller.signal,
+    })
       .then((data) => {
-        if (!active) return;
+        cachedWebsiteOverview = data;
+        cachedWebsiteOverviewAt = Date.now();
         setOverview(data);
         syncSettingsToForm(data);
       })
       .catch((err) => {
-        if (!active) return;
+        if (err instanceof Error && err.name === "AbortError") return;
         setToast({
           tone: "error",
           message:
@@ -174,10 +261,11 @@ export default function HandleWebsitePage() {
         });
       })
       .finally(() => {
-        if (active) setLoading(false);
+        setLoading(false);
+        setRefreshingOverview(false);
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [syncSettingsToForm]);
 
@@ -190,13 +278,13 @@ export default function HandleWebsitePage() {
       "website:blogger_updated",
     ],
     () => {
-      void loadOverview(true);
+      void loadOverview({ silent: true, force: true });
     }
   );
 
   const filteredInquiries = useMemo(() => {
     const rows = overview?.inquiries ?? [];
-    const q = inquirySearch.trim().toLowerCase();
+    const q = deferredInquirySearch.trim().toLowerCase();
     return rows.filter((row) => {
       if (
         inquiryStatusFilter !== "all" &&
@@ -220,7 +308,7 @@ export default function HandleWebsitePage() {
         row.selectedProducts.join(" ").toLowerCase().includes(q)
       );
     });
-  }, [overview?.inquiries, inquirySearch, inquiryStatusFilter, inquirySourceFilter]);
+  }, [overview?.inquiries, deferredInquirySearch, inquiryStatusFilter, inquirySourceFilter]);
 
   const handleExportInquiryPdf = () => {
     const parts: string[] = [];
@@ -242,12 +330,28 @@ export default function HandleWebsitePage() {
     inquiryId: string,
     status: InquiryStatus
   ) => {
+    setPendingInquiryId(inquiryId);
     try {
-      await apiRequest(`/admin/website/inquiries/${inquiryId}`, {
-        method: "PATCH",
-        body: { status },
+      const res = await apiRequest<{ inquiry?: WebsiteInquiryRecord }>(
+        `/admin/website/inquiries/${inquiryId}`,
+        {
+          method: "PATCH",
+          body: { status },
+        }
+      );
+      applyOverviewUpdate((prev) => {
+        const nextInquiries = prev.inquiries.map((row) =>
+          row.id === inquiryId ? res.inquiry || { ...row, status } : row
+        );
+        return {
+          ...prev,
+          inquiries: nextInquiries,
+          summary: {
+            ...prev.summary,
+            newInquiries: nextInquiries.filter((i) => i.status === "new").length,
+          },
+        };
       });
-      await loadOverview(true);
       setToast({
         tone: "success",
         message: `Inquiry status updated to "${status}".`,
@@ -257,23 +361,47 @@ export default function HandleWebsitePage() {
         tone: "error",
         message: err instanceof Error ? err.message : "Failed to update inquiry.",
       });
+    } finally {
+      setPendingInquiryId(null);
     }
   };
 
   const handleSaveInquiryModal = async (e: FormEvent) => {
     e.preventDefault();
     if (!editingInquiry) return;
-    setSaving(true);
+    const targetId = editingInquiry.id;
+    setSavingInquiryModal(true);
     try {
-      await apiRequest(`/admin/website/inquiries/${editingInquiry.id}`, {
-        method: "PATCH",
-        body: {
-          status: inquiryNextStatus,
-          adminNotes: inquiryAdminNotes,
-        },
-      });
+      const res = await apiRequest<{ inquiry?: WebsiteInquiryRecord }>(
+        `/admin/website/inquiries/${targetId}`,
+        {
+          method: "PATCH",
+          body: {
+            status: inquiryNextStatus,
+            adminNotes: inquiryAdminNotes,
+          },
+        }
+      );
       setEditingInquiry(null);
-      await loadOverview(true);
+      applyOverviewUpdate((prev) => {
+        const nextInquiries = prev.inquiries.map((row) =>
+          row.id === targetId
+            ? res.inquiry || {
+                ...row,
+                status: inquiryNextStatus,
+                adminNotes: inquiryAdminNotes,
+              }
+            : row
+        );
+        return {
+          ...prev,
+          inquiries: nextInquiries,
+          summary: {
+            ...prev.summary,
+            newInquiries: nextInquiries.filter((i) => i.status === "new").length,
+          },
+        };
+      });
       setToast({ tone: "success", message: "Inquiry record saved." });
     } catch (err) {
       setToast({
@@ -281,28 +409,42 @@ export default function HandleWebsitePage() {
         message: err instanceof Error ? err.message : "Could not save inquiry.",
       });
     } finally {
-      setSaving(false);
+      setSavingInquiryModal(false);
     }
   };
 
   const handleDeleteInquiry = async (inquiryId: string) => {
+    setPendingInquiryId(inquiryId);
     try {
       await apiRequest(`/admin/website/inquiries/${inquiryId}`, {
         method: "DELETE",
       });
-      await loadOverview(true);
+      applyOverviewUpdate((prev) => {
+        const nextInquiries = prev.inquiries.filter((row) => row.id !== inquiryId);
+        return {
+          ...prev,
+          inquiries: nextInquiries,
+          summary: {
+            ...prev.summary,
+            totalInquiries: nextInquiries.length,
+            newInquiries: nextInquiries.filter((i) => i.status === "new").length,
+          },
+        };
+      });
       setToast({ tone: "success", message: "Inquiry deleted." });
     } catch (err) {
       setToast({
         tone: "error",
         message: err instanceof Error ? err.message : "Could not delete inquiry.",
       });
+    } finally {
+      setPendingInquiryId(null);
     }
   };
 
   const handleSaveSettings = async (e: FormEvent) => {
     e.preventDefault();
-    setSaving(true);
+    setSavingSettings(true);
     try {
       const res = await apiRequest<{ settings: WebsiteOverviewResponse["settings"] }>(
         "/admin/website/settings",
@@ -320,9 +462,7 @@ export default function HandleWebsitePage() {
           },
         }
       );
-      setOverview((prev) =>
-        prev ? { ...prev, settings: res.settings } : prev
-      );
+      applyOverviewUpdate((prev) => ({ ...prev, settings: res.settings }));
       setToast({
         tone: "success",
         message:
@@ -337,7 +477,7 @@ export default function HandleWebsitePage() {
             : "Could not save website settings.",
       });
     } finally {
-      setSaving(false);
+      setSavingSettings(false);
     }
   };
 
@@ -482,16 +622,14 @@ export default function HandleWebsitePage() {
   };
 
   const handleDeleteAppBuild = async () => {
-    setUploadingAppBuild(true);
+    setDeletingAppBuild(true);
     try {
       const res = await apiRequest<{
         settings: WebsiteOverviewResponse["settings"];
       }>("/admin/website/app-build", {
         method: "DELETE",
       });
-      setOverview((prev) =>
-        prev ? { ...prev, settings: res.settings } : prev
-      );
+      applyOverviewUpdate((prev) => ({ ...prev, settings: res.settings }));
       setToast({
         tone: "success",
         message: "App build deleted from server and removed from footer download.",
@@ -503,28 +641,47 @@ export default function HandleWebsitePage() {
           err instanceof Error ? err.message : "Could not delete app build.",
       });
     } finally {
-      setUploadingAppBuild(false);
+      setDeletingAppBuild(false);
     }
   };
 
   const handleCreateBlogger = async (e: FormEvent) => {
     e.preventDefault();
-    setSaving(true);
+    setCreatingBlogger(true);
     try {
-      await apiRequest("/admin/website/bloggers", {
-        method: "POST",
-        body: {
-          name: bloggerName.trim(),
-          email: bloggerEmail.trim(),
-          password: bloggerPassword,
-          bio: bloggerBio.trim(),
-        },
-      });
+      const res = await apiRequest<{ blogger?: BloggerAccountRecord }>(
+        "/admin/website/bloggers",
+        {
+          method: "POST",
+          body: {
+            name: bloggerName.trim(),
+            email: bloggerEmail.trim(),
+            password: bloggerPassword,
+            bio: bloggerBio.trim(),
+          },
+        }
+      );
       setBloggerName("");
       setBloggerEmail("");
       setBloggerPassword("");
       setBloggerBio("");
-      await loadOverview(true);
+      if (res.blogger) {
+        const createdBlogger = res.blogger;
+        applyOverviewUpdate((prev) => {
+          const nextBloggers = [createdBlogger, ...prev.bloggers];
+          return {
+            ...prev,
+            bloggers: nextBloggers,
+            summary: {
+              ...prev.summary,
+              totalBloggers: nextBloggers.length,
+              activeBloggers: nextBloggers.filter((b) => b.isActive).length,
+            },
+          };
+        });
+      } else {
+        void loadOverview({ silent: true, force: true });
+      }
       setToast({
         tone: "success",
         message: "Blogger account created! They can now sign in at /blogger-login.",
@@ -536,17 +693,35 @@ export default function HandleWebsitePage() {
           err instanceof Error ? err.message : "Could not create blogger.",
       });
     } finally {
-      setSaving(false);
+      setCreatingBlogger(false);
     }
   };
 
   const handleToggleBlogger = async (blogger: BloggerAccountRecord) => {
+    setPendingBloggerId(blogger.id);
     try {
-      await apiRequest(`/admin/website/bloggers/${blogger.id}/status`, {
-        method: "PATCH",
-        body: { isActive: !blogger.isActive },
+      const res = await apiRequest<{ blogger?: BloggerAccountRecord }>(
+        `/admin/website/bloggers/${blogger.id}/status`,
+        {
+          method: "PATCH",
+          body: { isActive: !blogger.isActive },
+        }
+      );
+      applyOverviewUpdate((prev) => {
+        const nextBloggers = prev.bloggers.map((row) =>
+          row.id === blogger.id
+            ? res.blogger || { ...row, isActive: !blogger.isActive }
+            : row
+        );
+        return {
+          ...prev,
+          bloggers: nextBloggers,
+          summary: {
+            ...prev.summary,
+            activeBloggers: nextBloggers.filter((b) => b.isActive).length,
+          },
+        };
       });
-      await loadOverview(true);
       setToast({
         tone: "success",
         message: `Blogger account ${!blogger.isActive ? "activated" : "suspended"}.`,
@@ -556,13 +731,15 @@ export default function HandleWebsitePage() {
         tone: "error",
         message: err instanceof Error ? err.message : "Action failed.",
       });
+    } finally {
+      setPendingBloggerId(null);
     }
   };
 
   const handleResetBloggerPassword = async (e: FormEvent) => {
     e.preventDefault();
     if (!resetTarget) return;
-    setSaving(true);
+    setSavingResetPassword(true);
     try {
       await apiRequest(`/admin/website/bloggers/${resetTarget.id}/password`, {
         method: "PATCH",
@@ -578,7 +755,7 @@ export default function HandleWebsitePage() {
           err instanceof Error ? err.message : "Could not reset password.",
       });
     } finally {
-      setSaving(false);
+      setSavingResetPassword(false);
     }
   };
 
@@ -586,12 +763,28 @@ export default function HandleWebsitePage() {
     review: WebsiteReviewRecord,
     status: ReviewStatus
   ) => {
+    setPendingReviewId(review.id);
     try {
-      await apiRequest(`/admin/website/reviews/${review.id}`, {
-        method: "PATCH",
-        body: { status },
+      const res = await apiRequest<{ review?: WebsiteReviewRecord }>(
+        `/admin/website/reviews/${review.id}`,
+        {
+          method: "PATCH",
+          body: { status },
+        }
+      );
+      applyOverviewUpdate((prev) => {
+        const nextReviews = prev.reviews.map((row) =>
+          row.id === review.id ? res.review || { ...row, status } : row
+        );
+        return {
+          ...prev,
+          reviews: nextReviews,
+          summary: {
+            ...prev.summary,
+            pendingReviews: nextReviews.filter((r) => r.status === "pending").length,
+          },
+        };
       });
-      await loadOverview(true);
       setToast({
         tone: "success",
         message: `Review marked as "${status}".`,
@@ -601,21 +794,36 @@ export default function HandleWebsitePage() {
         tone: "error",
         message: err instanceof Error ? err.message : "Failed to update review.",
       });
+    } finally {
+      setPendingReviewId(null);
     }
   };
 
   const handleDeleteReview = async (reviewId: string) => {
+    setPendingReviewId(reviewId);
     try {
       await apiRequest(`/admin/website/reviews/${reviewId}`, {
         method: "DELETE",
       });
-      await loadOverview(true);
+      applyOverviewUpdate((prev) => {
+        const nextReviews = prev.reviews.filter((row) => row.id !== reviewId);
+        return {
+          ...prev,
+          reviews: nextReviews,
+          summary: {
+            ...prev.summary,
+            pendingReviews: nextReviews.filter((r) => r.status === "pending").length,
+          },
+        };
+      });
       setToast({ tone: "success", message: "Review deleted." });
     } catch (err) {
       setToast({
         tone: "error",
         message: err instanceof Error ? err.message : "Failed to delete review.",
       });
+    } finally {
+      setPendingReviewId(null);
     }
   };
 
@@ -653,10 +861,10 @@ export default function HandleWebsitePage() {
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             Total Inquiries
           </p>
-          <p className="mt-1.5 text-2xl font-bold text-slate-900">
+          <p className="mt-1.5 text-2xl font-bold text-[#132243]">
             {summary?.totalInquiries ?? 0}
           </p>
-          <p className="mt-1 text-[11px] text-indigo-700 font-medium">
+          <p className="mt-1 text-[11px] text-[#2477FB] font-medium">
             {summary?.newInquiries ?? 0} unread new
           </p>
         </div>
@@ -665,7 +873,7 @@ export default function HandleWebsitePage() {
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             Blogger Accounts
           </p>
-          <p className="mt-1.5 text-2xl font-bold text-slate-900">
+          <p className="mt-1.5 text-2xl font-bold text-[#132243]">
             {summary?.totalBloggers ?? 0}
           </p>
           <p className="mt-1 text-[11px] text-emerald-700 font-medium">
@@ -677,10 +885,10 @@ export default function HandleWebsitePage() {
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             Blog Articles
           </p>
-          <p className="mt-1.5 text-2xl font-bold text-slate-900">
+          <p className="mt-1.5 text-2xl font-bold text-[#132243]">
             {summary?.totalBlogs ?? 0}
           </p>
-          <p className="mt-1 text-[11px] text-cyan-700 font-medium">
+          <p className="mt-1 text-[11px] text-[#0E7490] font-medium">
             {summary?.publishedBlogs ?? 0} live on website
           </p>
         </div>
@@ -689,7 +897,7 @@ export default function HandleWebsitePage() {
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             Pending Reviews
           </p>
-          <p className="mt-1.5 text-2xl font-bold text-slate-900">
+          <p className="mt-1.5 text-2xl font-bold text-[#132243]">
             {summary?.pendingReviews ?? 0}
           </p>
           <p className="mt-1 text-[11px] text-amber-700 font-medium">
@@ -705,7 +913,7 @@ export default function HandleWebsitePage() {
             <Link
               href="/blogger-login"
               target="_blank"
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#2477FB] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1B66E0]"
             >
               <ExternalLink className="h-3.5 w-3.5" />
               /blogger-login
@@ -714,7 +922,7 @@ export default function HandleWebsitePage() {
               type="button"
               onClick={copyBloggerLoginUrl}
               title="Copy Blogger Portal URL"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-900/15 bg-white/80 text-slate-700 hover:bg-white cursor-pointer"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#132243]/15 bg-white/80 text-slate-700 hover:bg-white cursor-pointer"
             >
               <Copy className="h-3.5 w-3.5" />
             </button>
@@ -758,8 +966,8 @@ export default function HandleWebsitePage() {
                 onClick={() => setTab(item.id)}
                 className={`smooth-transition inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer ${
                   active
-                    ? "bg-slate-900 text-white shadow-sm"
-                    : "text-slate-600 hover:bg-white/75 hover:text-slate-900"
+                    ? "bg-[#132243] text-white shadow-sm"
+                    : "text-slate-600 hover:bg-white/75 hover:text-[#132243]"
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -769,14 +977,26 @@ export default function HandleWebsitePage() {
           })}
         </div>
 
-        <Link
-          href="/"
-          target="_blank"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-900/10 bg-white/75 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-white"
-        >
-          <Globe className="h-3.5 w-3.5 text-indigo-600" />
-          Open Live Website
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void loadOverview({ force: true })}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#132243]/10 bg-white/75 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-white cursor-pointer"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${refreshingOverview ? "animate-spin text-[#2477FB]" : "text-slate-600"}`}
+            />
+            {refreshingOverview ? "Refreshing..." : "Refresh"}
+          </button>
+          <Link
+            href="/"
+            target="_blank"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#132243]/10 bg-white/75 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-white"
+          >
+            <Globe className="h-3.5 w-3.5 text-[#2477FB]" />
+            Open Live Website
+          </Link>
+        </div>
       </div>
 
       {/* TAB 1: INQUIRIES + PDF EXPORT */}
@@ -791,14 +1011,14 @@ export default function HandleWebsitePage() {
                   value={inquirySearch}
                   onChange={(e) => setInquirySearch(e.target.value)}
                   placeholder="Search name, email, company, product..."
-                  className="w-full rounded-xl border border-slate-900/10 bg-white/80 py-2 pl-9 pr-3 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-xl border border-[#132243]/10 bg-white/80 py-2 pl-9 pr-3 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
                 />
               </div>
 
               <select
                 value={inquiryStatusFilter}
                 onChange={(e) => setInquiryStatusFilter(e.target.value)}
-                className="rounded-xl border border-slate-900/10 bg-white/80 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+                className="rounded-xl border border-[#132243]/10 bg-white/80 px-3 py-2 text-xs font-medium text-slate-700 focus:border-[#2477FB] focus:outline-none"
               >
                 <option value="all">All Statuses</option>
                 {INQUIRY_STATUS_OPTIONS.map((s) => (
@@ -811,7 +1031,7 @@ export default function HandleWebsitePage() {
               <select
                 value={inquirySourceFilter}
                 onChange={(e) => setInquirySourceFilter(e.target.value)}
-                className="rounded-xl border border-slate-900/10 bg-white/80 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+                className="rounded-xl border border-[#132243]/10 bg-white/80 px-3 py-2 text-xs font-medium text-slate-700 focus:border-[#2477FB] focus:outline-none"
               >
                 <option value="all">All Sources</option>
                 <option value="landing">Landing Page</option>
@@ -826,7 +1046,7 @@ export default function HandleWebsitePage() {
             <button
               type="button"
               onClick={handleExportInquiryPdf}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-indigo-700 cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#2477FB] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#1B66E0] cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" />
               Create PDF ({filteredInquiries.length})
@@ -836,7 +1056,7 @@ export default function HandleWebsitePage() {
           <div className="glass-panel overflow-hidden rounded-2xl">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-900/10 bg-slate-900/[0.03] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <thead className="border-b border-[#132243]/10 bg-[#132243]/[0.03] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   <tr>
                     <th className="px-4 py-3.5">Contact &amp; Company</th>
                     <th className="px-4 py-3.5">Industry &amp; Country</th>
@@ -860,10 +1080,10 @@ export default function HandleWebsitePage() {
                     filteredInquiries.map((inq) => (
                       <tr key={inq.id} className="hover:bg-white/60">
                         <td className="px-4 py-3.5 align-top">
-                          <p className="font-semibold text-slate-900">
+                          <p className="font-semibold text-[#132243]">
                             {inq.fullName}
                           </p>
-                          <p className="text-[11px] text-indigo-700">{inq.email}</p>
+                          <p className="text-[11px] text-[#2477FB]">{inq.email}</p>
                           {inq.phone && (
                             <p className="text-[11px] text-slate-500">
                               {inq.phone}
@@ -877,7 +1097,7 @@ export default function HandleWebsitePage() {
                         </td>
 
                         <td className="px-4 py-3.5 align-top">
-                          <p className="font-medium text-slate-800">
+                          <p className="font-medium text-[#132243]/90">
                             {inq.industry || "General"}
                           </p>
                           <p className="text-[11px] text-slate-500">
@@ -894,7 +1114,7 @@ export default function HandleWebsitePage() {
                               inq.selectedProducts.map((p) => (
                                 <span
                                   key={p}
-                                  className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700"
+                                  className="rounded-md bg-[#76AFF7]/15 px-2 py-0.5 text-[10px] font-semibold text-[#2477FB]"
                                 >
                                   {p}
                                 </span>
@@ -928,22 +1148,28 @@ export default function HandleWebsitePage() {
                         </td>
 
                         <td className="px-4 py-3.5 align-top">
-                          <select
-                            value={inq.status}
-                            onChange={(e) =>
-                              void handleQuickStatusChange(
-                                inq.id,
-                                e.target.value as InquiryStatus
-                              )
-                            }
-                            className="rounded-lg border border-slate-900/15 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
-                          >
-                            {INQUIRY_STATUS_OPTIONS.map((opt) => (
-                              <option key={opt} value={opt}>
-                                {opt.toUpperCase()}
-                              </option>
-                            ))}
-                          </select>
+                          <div className="inline-flex items-center gap-1.5">
+                            <select
+                              value={inq.status}
+                              disabled={pendingInquiryId === inq.id}
+                              onChange={(e) =>
+                                void handleQuickStatusChange(
+                                  inq.id,
+                                  e.target.value as InquiryStatus
+                                )
+                              }
+                              className="rounded-lg border border-[#132243]/15 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#132243]/90 focus:border-[#2477FB] focus:outline-none disabled:opacity-60"
+                            >
+                              {INQUIRY_STATUS_OPTIONS.map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {opt.toUpperCase()}
+                                </option>
+                              ))}
+                            </select>
+                            {pendingInquiryId === inq.id && (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2477FB]" />
+                            )}
+                          </div>
                         </td>
 
                         <td className="px-4 py-3.5 align-top text-right whitespace-nowrap">
@@ -954,18 +1180,23 @@ export default function HandleWebsitePage() {
                               setInquiryNextStatus(inq.status);
                               setInquiryAdminNotes(inq.adminNotes || "");
                             }}
-                            className="mr-1.5 inline-flex items-center gap-1 rounded-lg border border-slate-900/15 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                            className="mr-1.5 inline-flex items-center gap-1 rounded-lg border border-[#132243]/15 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-[#76AFF7]/10 cursor-pointer"
                           >
                             <FileText className="h-3 w-3" />
                             Notes
                           </button>
                           <button
                             type="button"
+                            disabled={pendingInquiryId === inq.id}
                             onClick={() => void handleDeleteInquiry(inq.id)}
                             aria-label="Delete inquiry"
-                            className="inline-flex items-center rounded-lg border border-rose-200 bg-rose-50 px-2 py-1.5 text-rose-700 hover:bg-rose-100 cursor-pointer"
+                            className="inline-flex items-center rounded-lg border border-rose-200 bg-rose-50 px-2 py-1.5 text-rose-700 hover:bg-rose-100 disabled:opacity-60 cursor-pointer"
                           >
-                            <Trash2 className="h-3 w-3" />
+                            {pendingInquiryId === inq.id ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3 w-3" />
+                            )}
                           </button>
                         </td>
                       </tr>
@@ -985,8 +1216,8 @@ export default function HandleWebsitePage() {
             onSubmit={(e) => void handleSaveSettings(e)}
             className="glass-panel rounded-2xl p-6 space-y-6"
           >
-          <div className="border-b border-slate-900/10 pb-4">
-            <h2 className="text-base font-bold text-slate-900">
+          <div className="border-b border-[#132243]/10 pb-4">
+            <h2 className="text-base font-bold text-[#132243]">
               Website Social Media Links &amp; Footer Contact Info
             </h2>
             <p className="mt-1 text-xs text-slate-600">
@@ -1053,7 +1284,7 @@ export default function HandleWebsitePage() {
                     value={field.value}
                     onChange={(e) => field.onChange(e.target.value)}
                     placeholder={field.placeholder}
-                    className="w-full rounded-xl border border-slate-900/15 bg-white py-2.5 pl-9 pr-3 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-xl border border-[#132243]/15 bg-white py-2.5 pl-9 pr-3 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
                   />
                 </div>
               </div>
@@ -1068,7 +1299,7 @@ export default function HandleWebsitePage() {
                 value={officeLocation}
                 onChange={(e) => setOfficeLocation(e.target.value)}
                 placeholder="Mofinn Global Payments HQ · Dubai - UAE"
-                className="w-full rounded-xl border border-slate-900/15 bg-white px-3.5 py-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-[#132243]/15 bg-white px-3.5 py-2.5 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
               />
             </div>
           </div>
@@ -1076,11 +1307,15 @@ export default function HandleWebsitePage() {
           <div className="flex items-center justify-end gap-3 pt-2">
             <button
               type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+              disabled={savingSettings}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#132243] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#1D3566] disabled:opacity-60 cursor-pointer"
             >
-              <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-              {saving ? "Saving..." : "Save & Sync Website Settings"}
+              {savingSettings ? (
+                <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+              )}
+              {savingSettings ? "Saving..." : "Save & Sync Website Settings"}
             </button>
           </div>
         </form>
@@ -1090,13 +1325,13 @@ export default function HandleWebsitePage() {
           onSubmit={(e) => void handleUploadAppBuild(e)}
           className="glass-panel rounded-2xl p-6 space-y-5"
         >
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-900/10 pb-4">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#132243]/10 pb-4">
             <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#76AFF7]/15 text-[#2477FB]">
                 <Smartphone className="h-4 w-4" />
               </span>
               <div>
-                <h2 className="text-base font-bold text-slate-900">
+                <h2 className="text-base font-bold text-[#132243]">
                   Mofinn Mobile App Build (Footer Download)
                 </h2>
                 <p className="text-xs text-slate-500">
@@ -1117,11 +1352,11 @@ export default function HandleWebsitePage() {
           </div>
 
           {overview?.settings?.appBuildAvailable && (
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-indigo-200/70 bg-indigo-50/50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#76AFF7]/70 bg-[#76AFF7]/12 p-4">
               <div className="space-y-1 text-xs">
-                <p className="font-bold text-slate-900">
+                <p className="font-bold text-[#132243]">
                   Active Build:{" "}
-                  <span className="text-indigo-700">
+                  <span className="text-[#2477FB]">
                     {overview.settings.appBuildOriginalName ||
                       overview.settings.appBuildFileName}
                   </span>
@@ -1160,19 +1395,23 @@ export default function HandleWebsitePage() {
                       overview.settings.appBuildFileName
                   )}
                   download={overview.settings.appBuildOriginalName || undefined}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-white px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#76AFF7]/60 bg-white px-3.5 py-2 text-xs font-semibold text-[#2477FB] hover:bg-[#76AFF7]/15"
                 >
                   <Download className="h-3.5 w-3.5" />
                   Test Download
                 </a>
                 <button
                   type="button"
-                  disabled={uploadingAppBuild}
+                  disabled={uploadingAppBuild || deletingAppBuild}
                   onClick={() => void handleDeleteAppBuild()}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-60 cursor-pointer"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Delete Build
+                  {deletingAppBuild ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" />
+                  )}
+                  {deletingAppBuild ? "Deleting..." : "Delete Build"}
                 </button>
               </div>
             </div>
@@ -1191,10 +1430,10 @@ export default function HandleWebsitePage() {
                   const chosen = e.target.files?.[0] ?? null;
                   setAppBuildFile(chosen);
                 }}
-                className="w-full rounded-xl border border-slate-900/15 bg-white px-3.5 py-2 text-xs text-slate-800 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer"
+                className="w-full rounded-xl border border-[#132243]/15 bg-white px-3.5 py-2 text-xs text-[#132243]/90 file:mr-3 file:rounded-lg file:border-0 file:bg-[#76AFF7]/18 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#2477FB] hover:file:bg-[#76AFF7]/28 cursor-pointer"
               />
               {appBuildFile && (
-                <p className="mt-1.5 text-[11px] font-medium text-indigo-700">
+                <p className="mt-1.5 text-[11px] font-medium text-[#2477FB]">
                   Ready to upload: {appBuildFile.name} (
                   {appBuildFile.size < 1024 * 1024
                     ? `${Math.max(1, Math.round(appBuildFile.size / 1024))} KB`
@@ -1214,7 +1453,7 @@ export default function HandleWebsitePage() {
                 onChange={(e) => setAppBuildVersion(e.target.value)}
                 placeholder="e.g. 1.0.4"
                 maxLength={40}
-                className="w-full rounded-xl border border-slate-900/15 bg-white px-3.5 py-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-[#132243]/15 bg-white px-3.5 py-2.5 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
               />
             </div>
 
@@ -1228,14 +1467,14 @@ export default function HandleWebsitePage() {
                 onChange={(e) => setAppBuildNotes(e.target.value)}
                 placeholder="e.g. Production release with push notifications"
                 maxLength={500}
-                className="w-full rounded-xl border border-slate-900/15 bg-white px-3.5 py-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-[#132243]/15 bg-white px-3.5 py-2.5 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
               />
             </div>
           </div>
 
           {uploadingAppBuild && appBuildUploadProgress && (
-            <div className="space-y-1.5 rounded-xl border border-indigo-200/70 bg-indigo-50/60 px-3.5 py-2.5">
-              <div className="flex items-center justify-between text-[11px] font-semibold text-indigo-800">
+            <div className="space-y-1.5 rounded-xl border border-[#76AFF7]/70 bg-[#76AFF7]/18 px-3.5 py-2.5">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-[#2477FB]">
                 <span>
                   Uploading chunk {appBuildUploadProgress.uploadedChunks} of{" "}
                   {appBuildUploadProgress.totalChunks}
@@ -1243,9 +1482,9 @@ export default function HandleWebsitePage() {
                 </span>
                 <span>{appBuildUploadProgress.percent}%</span>
               </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-indigo-100">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#76AFF7]/25">
                 <div
-                  className="h-full rounded-full bg-indigo-600 transition-all duration-200"
+                  className="h-full rounded-full bg-[#2477FB] transition-all duration-200"
                   style={{ width: `${appBuildUploadProgress.percent}%` }}
                 />
               </div>
@@ -1259,7 +1498,7 @@ export default function HandleWebsitePage() {
             <button
               type="submit"
               disabled={uploadingAppBuild || !appBuildFile}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#2477FB] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#1B66E0] disabled:opacity-60 cursor-pointer"
             >
               <Upload className="h-4 w-4" />
               {uploadingAppBuild
@@ -1283,12 +1522,12 @@ export default function HandleWebsitePage() {
             className="glass-panel rounded-2xl p-6 space-y-4 lg:col-span-4 h-fit"
           >
             <div>
-              <h2 className="text-base font-bold text-slate-900">
+              <h2 className="text-base font-bold text-[#132243]">
                 Create Blogger Account
               </h2>
               <p className="mt-1 text-xs text-slate-600">
                 Provision editorial credentials for{" "}
-                <span className="font-semibold text-indigo-700">
+                <span className="font-semibold text-[#2477FB]">
                   /blogger-login
                 </span>
                 .
@@ -1305,7 +1544,7 @@ export default function HandleWebsitePage() {
                 value={bloggerName}
                 onChange={(e) => setBloggerName(e.target.value)}
                 placeholder="Alex Rivera"
-                className="w-full rounded-xl border border-slate-900/15 bg-white px-3.5 py-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-[#132243]/15 bg-white px-3.5 py-2.5 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
               />
             </div>
 
@@ -1319,7 +1558,7 @@ export default function HandleWebsitePage() {
                 value={bloggerEmail}
                 onChange={(e) => setBloggerEmail(e.target.value)}
                 placeholder="editor@mofinn.com"
-                className="w-full rounded-xl border border-slate-900/15 bg-white px-3.5 py-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-[#132243]/15 bg-white px-3.5 py-2.5 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
               />
             </div>
 
@@ -1334,7 +1573,7 @@ export default function HandleWebsitePage() {
                 value={bloggerPassword}
                 onChange={(e) => setBloggerPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full rounded-xl border border-slate-900/15 bg-white px-3.5 py-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-[#132243]/15 bg-white px-3.5 py-2.5 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
               />
             </div>
 
@@ -1347,24 +1586,28 @@ export default function HandleWebsitePage() {
                 value={bloggerBio}
                 onChange={(e) => setBloggerBio(e.target.value)}
                 placeholder="Senior Payments Strategist"
-                className="w-full rounded-xl border border-slate-900/15 bg-white px-3.5 py-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-[#132243]/15 bg-white px-3.5 py-2.5 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
               />
             </div>
 
             <button
               type="submit"
-              disabled={saving}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
+              disabled={creatingBlogger}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#2477FB] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#1B66E0] disabled:opacity-60 cursor-pointer"
             >
-              <Plus className="h-4 w-4" />
-              {saving ? "Creating..." : "Create Blogger Account"}
+              {creatingBlogger ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Plus className="h-4 w-4" />
+              )}
+              {creatingBlogger ? "Creating..." : "Create Blogger Account"}
             </button>
           </form>
 
           <div className="glass-panel overflow-hidden rounded-2xl lg:col-span-8">
-            <div className="border-b border-slate-900/10 px-5 py-4 flex items-center justify-between">
+            <div className="border-b border-[#132243]/10 px-5 py-4 flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">
+                <h3 className="text-sm font-bold text-[#132243]">
                   Registered Editorial Bloggers
                 </h3>
                 <p className="text-[11px] text-slate-500">
@@ -1375,7 +1618,7 @@ export default function HandleWebsitePage() {
               <Link
                 href="/blogger-login"
                 target="_blank"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-800"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#132243] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#1D3566]"
               >
                 <ExternalLink className="h-3 w-3" />
                 Open Blogger Panel
@@ -1384,7 +1627,7 @@ export default function HandleWebsitePage() {
 
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-900/10 bg-slate-900/[0.03] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <thead className="border-b border-[#132243]/10 bg-[#132243]/[0.03] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   <tr>
                     <th className="px-4 py-3">Writer</th>
                     <th className="px-4 py-3">Posts</th>
@@ -1408,13 +1651,13 @@ export default function HandleWebsitePage() {
                     (overview?.bloggers ?? []).map((b) => (
                       <tr key={b.id} className="hover:bg-white/60">
                         <td className="px-4 py-3.5">
-                          <p className="font-semibold text-slate-900">{b.name}</p>
-                          <p className="text-[11px] text-indigo-700">{b.email}</p>
+                          <p className="font-semibold text-[#132243]">{b.name}</p>
+                          <p className="text-[11px] text-[#2477FB]">{b.email}</p>
                           {b.bio && (
                             <p className="text-[10px] text-slate-500">{b.bio}</p>
                           )}
                         </td>
-                        <td className="px-4 py-3.5 font-semibold text-slate-800">
+                        <td className="px-4 py-3.5 font-semibold text-[#132243]/90">
                           {b.postCount ?? 0}
                         </td>
                         <td className="px-4 py-3.5">
@@ -1430,14 +1673,20 @@ export default function HandleWebsitePage() {
                         <td className="px-4 py-3.5 text-right whitespace-nowrap space-x-1.5">
                           <button
                             type="button"
+                            disabled={pendingBloggerId === b.id}
                             onClick={() => void handleToggleBlogger(b)}
-                            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer ${
+                            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold disabled:opacity-60 cursor-pointer ${
                               b.isActive
                                 ? "border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
                                 : "border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
                             }`}
                           >
-                            {b.isActive ? (
+                            {pendingBloggerId === b.id ? (
+                              <>
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                                {b.isActive ? "Suspending..." : "Activating..."}
+                              </>
+                            ) : b.isActive ? (
                               <>
                                 <UserX className="h-3 w-3" /> Suspend
                               </>
@@ -1454,7 +1703,7 @@ export default function HandleWebsitePage() {
                               setResetTarget(b);
                               setResetPasswordValue("");
                             }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-900/15 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#132243]/15 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-[#76AFF7]/10 cursor-pointer"
                           >
                             <KeyRound className="h-3 w-3" />
                             Reset PW
@@ -1474,8 +1723,8 @@ export default function HandleWebsitePage() {
       {tab === "reviews" && (
         <div className="space-y-5">
           <div className="glass-panel overflow-hidden rounded-2xl">
-            <div className="border-b border-slate-900/10 px-5 py-4">
-              <h3 className="text-sm font-bold text-slate-900">
+            <div className="border-b border-[#132243]/10 px-5 py-4">
+              <h3 className="text-sm font-bold text-[#132243]">
                 Customer Stories &amp; Reader Reviews Queue
               </h3>
               <p className="text-[11px] text-slate-500">
@@ -1486,7 +1735,7 @@ export default function HandleWebsitePage() {
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-900/10 bg-slate-900/[0.03] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <thead className="border-b border-[#132243]/10 bg-[#132243]/[0.03] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   <tr>
                     <th className="px-4 py-3">Reviewer &amp; Brand</th>
                     <th className="px-4 py-3">Type / Context</th>
@@ -1499,7 +1748,7 @@ export default function HandleWebsitePage() {
                   {(overview?.reviews ?? []).map((rev) => (
                     <tr key={rev.id} className="hover:bg-white/60">
                       <td className="px-4 py-3.5 align-top">
-                        <p className="font-semibold text-slate-900">
+                        <p className="font-semibold text-[#132243]">
                           {rev.companyName || rev.reviewerName}
                         </p>
                         <p className="text-[11px] text-slate-500">
@@ -1515,7 +1764,7 @@ export default function HandleWebsitePage() {
                           {rev.reviewType}
                         </span>
                         {rev.blogPost && (
-                          <p className="mt-1 text-[11px] text-indigo-700 line-clamp-1">
+                          <p className="mt-1 text-[11px] text-[#2477FB] line-clamp-1">
                             Post: {rev.blogPost.title}
                           </p>
                         )}
@@ -1536,32 +1785,45 @@ export default function HandleWebsitePage() {
                         {rev.status !== "approved" && (
                           <button
                             type="button"
+                            disabled={pendingReviewId === rev.id}
                             onClick={() =>
                               void handleModerateReview(rev, "approved")
                             }
-                            className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
                           >
+                            {pendingReviewId === rev.id && (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            )}
                             Approve
                           </button>
                         )}
                         {rev.status !== "rejected" && (
                           <button
                             type="button"
+                            disabled={pendingReviewId === rev.id}
                             onClick={() =>
                               void handleModerateReview(rev, "rejected")
                             }
-                            className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-60 cursor-pointer"
                           >
+                            {pendingReviewId === rev.id && (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            )}
                             Reject
                           </button>
                         )}
                         <button
                           type="button"
+                          disabled={pendingReviewId === rev.id}
                           onClick={() => void handleDeleteReview(rev.id)}
                           aria-label="Delete review"
-                          className="inline-flex items-center rounded-lg border border-rose-200 bg-rose-50 px-2 py-1.5 text-rose-700 hover:bg-rose-100 cursor-pointer"
+                          className="inline-flex items-center rounded-lg border border-rose-200 bg-rose-50 px-2 py-1.5 text-rose-700 hover:bg-rose-100 disabled:opacity-60 cursor-pointer"
                         >
-                          <Trash2 className="h-3 w-3" />
+                          {pendingReviewId === rev.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3 w-3" />
+                          )}
                         </button>
                       </td>
                     </tr>
@@ -1572,14 +1834,14 @@ export default function HandleWebsitePage() {
           </div>
 
           <div className="glass-panel overflow-hidden rounded-2xl">
-            <div className="border-b border-slate-900/10 px-5 py-4">
-              <h3 className="text-sm font-bold text-slate-900">
+            <div className="border-b border-[#132243]/10 px-5 py-4">
+              <h3 className="text-sm font-bold text-[#132243]">
                 Editorial Blog Posts Overview
               </h3>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-900/10 bg-slate-900/[0.03] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <thead className="border-b border-[#132243]/10 bg-[#132243]/[0.03] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   <tr>
                     <th className="px-4 py-3">Title &amp; Slug</th>
                     <th className="px-4 py-3">Author &amp; Category</th>
@@ -1592,7 +1854,7 @@ export default function HandleWebsitePage() {
                   {(overview?.blogs ?? []).map((post) => (
                     <tr key={post.id} className="hover:bg-white/60">
                       <td className="px-4 py-3">
-                        <p className="font-semibold text-slate-900">
+                        <p className="font-semibold text-[#132243]">
                           {post.title}
                         </p>
                         <p className="text-[11px] text-slate-500">
@@ -1600,10 +1862,10 @@ export default function HandleWebsitePage() {
                         </p>
                       </td>
                       <td className="px-4 py-3">
-                        <p className="font-medium text-slate-800">
+                        <p className="font-medium text-[#132243]/90">
                           {post.authorName}
                         </p>
-                        <p className="text-[11px] text-indigo-700">
+                        <p className="text-[11px] text-[#2477FB]">
                           {post.category}
                         </p>
                       </td>
@@ -1618,7 +1880,7 @@ export default function HandleWebsitePage() {
                           <Link
                             href={`/news-insights/${post.slug}`}
                             target="_blank"
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-900/15 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#132243]/15 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-[#76AFF7]/10"
                           >
                             <ExternalLink className="h-3 w-3" />
                             View
@@ -1647,7 +1909,7 @@ export default function HandleWebsitePage() {
           >
             <div className="flex items-start justify-between">
               <div>
-                <h3 className="text-base font-bold text-slate-900">
+                <h3 className="text-base font-bold text-[#132243]">
                   Inquiry Details: {editingInquiry.fullName}
                 </h3>
                 <p className="text-xs text-slate-500">
@@ -1664,8 +1926,8 @@ export default function HandleWebsitePage() {
             </div>
 
             {editingInquiry.notes && (
-              <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
-                <p className="font-semibold text-slate-900 mb-1">
+              <div className="rounded-xl bg-[#132243]/[0.03] p-3 text-xs text-slate-700">
+                <p className="font-semibold text-[#132243] mb-1">
                   Prospect Message:
                 </p>
                 {editingInquiry.notes}
@@ -1681,7 +1943,7 @@ export default function HandleWebsitePage() {
                 onChange={(e) =>
                   setInquiryNextStatus(e.target.value as InquiryStatus)
                 }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-[#132243]"
               >
                 {INQUIRY_STATUS_OPTIONS.map((opt) => (
                   <option key={opt} value={opt}>
@@ -1700,7 +1962,7 @@ export default function HandleWebsitePage() {
                 value={inquiryAdminNotes}
                 onChange={(e) => setInquiryAdminNotes(e.target.value)}
                 placeholder="Record call outcomes, KYC status, or follow-up dates..."
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
               />
             </div>
 
@@ -1714,10 +1976,13 @@ export default function HandleWebsitePage() {
               </button>
               <button
                 type="submit"
-                disabled={saving}
-                className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
+                disabled={savingInquiryModal}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#2477FB] px-4 py-2 text-xs font-bold text-white hover:bg-[#1B66E0] disabled:opacity-60 cursor-pointer"
               >
-                {saving ? "Saving..." : "Save Notes"}
+                {savingInquiryModal && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                )}
+                {savingInquiryModal ? "Saving..." : "Save Notes"}
               </button>
             </div>
           </form>
@@ -1733,7 +1998,7 @@ export default function HandleWebsitePage() {
           >
             <div className="flex items-start justify-between">
               <div>
-                <h3 className="text-base font-bold text-slate-900">
+                <h3 className="text-base font-bold text-[#132243]">
                   Reset Password: {resetTarget.name}
                 </h3>
                 <p className="text-xs text-slate-500">{resetTarget.email}</p>
@@ -1758,7 +2023,7 @@ export default function HandleWebsitePage() {
                 value={resetPasswordValue}
                 onChange={(e) => setResetPasswordValue(e.target.value)}
                 placeholder="Enter new password"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
               />
             </div>
 
@@ -1772,10 +2037,13 @@ export default function HandleWebsitePage() {
               </button>
               <button
                 type="submit"
-                disabled={saving}
-                className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+                disabled={savingResetPassword}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#132243] px-4 py-2 text-xs font-bold text-white hover:bg-[#1D3566] disabled:opacity-60 cursor-pointer"
               >
-                {saving ? "Updating..." : "Update Password"}
+                {savingResetPassword && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                )}
+                {savingResetPassword ? "Updating..." : "Update Password"}
               </button>
             </div>
           </form>
