@@ -28,7 +28,9 @@ import {
 import { uploadAssetToCloudinary } from "../utils/cloudinaryUpload.js";
 import { logAction } from "./audit.service.js";
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const PHONE_ALLOWED_REGEX = /^[+]?[\d\s().-]{7,20}$/;
+const NAME_LETTER_REGEX = /[a-zA-Z\u00C0-\u024F]/;
 const VALID_INQUIRY_STATUSES = new Set(["new", "contacted", "qualified", "closed"]);
 const VALID_POST_STATUSES = new Set(["draft", "published", "archived"]);
 const VALID_REVIEW_STATUSES = new Set(["pending", "approved", "rejected"]);
@@ -461,11 +463,29 @@ export const submitPublicInquiry = async (payload: {
       ? payload.sourcePage.trim()
       : "landing";
 
-  if (!fullName || fullName.length < 2) {
-    throw new AppError("Full name is required.", 400);
+  if (!fullName || fullName.length < 2 || fullName.length > 80 || !NAME_LETTER_REGEX.test(fullName)) {
+    throw new AppError("Please enter a valid full name (2–80 characters).", 400);
   }
-  if (!email || !EMAIL_REGEX.test(email)) {
+  if (!email || email.length > 160 || !EMAIL_REGEX.test(email)) {
     throw new AppError("A valid email address is required.", 400);
+  }
+  if (phone) {
+    const digits = phone.replace(/\D/g, "");
+    if (!PHONE_ALLOWED_REGEX.test(phone) || digits.length < 7 || digits.length > 15) {
+      throw new AppError("Please enter a valid phone number (7–15 digits).", 400);
+    }
+  }
+  if (company.length > 100) {
+    throw new AppError("Company or merchant ID must not exceed 100 characters.", 400);
+  }
+  if (country.length > 80) {
+    throw new AppError("Country must not exceed 80 characters.", 400);
+  }
+  if (sourcePage === "support" && notes.length < 10) {
+    throw new AppError("Please describe your issue in at least 10 characters.", 400);
+  }
+  if (notes.length > 2000) {
+    throw new AppError("Message or notes must not exceed 2000 characters.", 400);
   }
 
   const selectedProducts = Array.isArray(payload.selectedProducts)
@@ -540,11 +560,19 @@ export const submitPublicReview = async (payload: {
       ? payload.blogPostId.trim()
       : null;
 
-  if (!reviewerName) {
-    throw new AppError("Your name is required to submit a review.", 400);
+  if (
+    !reviewerName ||
+    reviewerName.length < 2 ||
+    reviewerName.length > 80 ||
+    !NAME_LETTER_REGEX.test(reviewerName)
+  ) {
+    throw new AppError("Please enter a valid name (2–80 characters).", 400);
   }
-  if (!quote || quote.length < 10) {
-    throw new AppError("Review comment must be at least 10 characters.", 400);
+  if (companyName.length > 100 || roleOrLocation.length > 100) {
+    throw new AppError("Company and role fields must not exceed 100 characters.", 400);
+  }
+  if (!quote || quote.length < 10 || quote.length > 800) {
+    throw new AppError("Review comment must be between 10 and 800 characters.", 400);
   }
 
   const displayDate = new Date().toLocaleDateString("en-GB", {
@@ -725,28 +753,73 @@ export const adminUpdateWebsiteSettings = async (
 ) => {
   await seedWebsiteCmsDefaults();
 
-  const instagramUrl = sanitizeSocialUrl(payload.instagramUrl, "Instagram");
-  const threadsUrl = sanitizeSocialUrl(payload.threadsUrl, "Threads");
-  const linkedinUrl = sanitizeSocialUrl(payload.linkedinUrl, "LinkedIn");
-  const facebookUrl = sanitizeSocialUrl(payload.facebookUrl, "Facebook");
-  const twitterUrl = sanitizeSocialUrl(payload.twitterUrl, "X / Twitter");
+  const existing = await prisma.websiteSettings.findUnique({
+    where: { id: "default" },
+  });
 
-  const supportPhone =
-    typeof payload.supportPhone === "string" && payload.supportPhone.trim()
-      ? payload.supportPhone.trim()
-      : "+971 58 191 0073";
-  const supportEmail =
-    typeof payload.supportEmail === "string" && payload.supportEmail.trim()
-      ? payload.supportEmail.trim()
-      : "sales@mofinn.com";
-  if (!EMAIL_REGEX.test(supportEmail)) {
+  const instagramUrl =
+    payload.instagramUrl !== undefined
+      ? sanitizeSocialUrl(payload.instagramUrl, "Instagram")
+      : existing?.instagramUrl ?? "";
+  const threadsUrl =
+    payload.threadsUrl !== undefined
+      ? sanitizeSocialUrl(payload.threadsUrl, "Threads")
+      : existing?.threadsUrl ?? "";
+  const linkedinUrl =
+    payload.linkedinUrl !== undefined
+      ? sanitizeSocialUrl(payload.linkedinUrl, "LinkedIn")
+      : existing?.linkedinUrl ?? "";
+  const facebookUrl =
+    payload.facebookUrl !== undefined
+      ? sanitizeSocialUrl(payload.facebookUrl, "Facebook")
+      : existing?.facebookUrl ?? "";
+  const twitterUrl =
+    payload.twitterUrl !== undefined
+      ? sanitizeSocialUrl(payload.twitterUrl, "X / Twitter")
+      : existing?.twitterUrl ?? "";
+
+  const rawPhone =
+    payload.supportPhone !== undefined
+      ? typeof payload.supportPhone === "string"
+        ? payload.supportPhone.trim()
+        : ""
+      : existing?.supportPhone ?? "+971 58 191 0073";
+
+  if (!rawPhone) {
+    throw new AppError("Support phone number is required.", 400);
+  }
+  const phoneDigits = rawPhone.replace(/\D/g, "");
+  if (
+    rawPhone.length > 32 ||
+    !PHONE_ALLOWED_REGEX.test(rawPhone) ||
+    phoneDigits.length < 7 ||
+    phoneDigits.length > 15
+  ) {
+    throw new AppError("Please provide a valid support phone number (7–15 digits).", 400);
+  }
+
+  const rawEmail =
+    payload.supportEmail !== undefined
+      ? typeof payload.supportEmail === "string"
+        ? payload.supportEmail.trim().toLowerCase()
+        : ""
+      : existing?.supportEmail ?? "sales@mofinn.com";
+
+  if (!rawEmail || rawEmail.length > 160 || !EMAIL_REGEX.test(rawEmail)) {
     throw new AppError("Please provide a valid support email address.", 400);
   }
 
-  const officeLocation =
-    typeof payload.officeLocation === "string" && payload.officeLocation.trim()
-      ? payload.officeLocation.trim()
-      : "Mofinn Global Payments HQ · Bin Dasmal Building 1, Office 80 Al Quoz Industrial First, Dubai - UAE";
+  const rawLocation =
+    payload.officeLocation !== undefined
+      ? typeof payload.officeLocation === "string"
+        ? payload.officeLocation.trim()
+        : ""
+      : existing?.officeLocation ??
+        "Mofinn Global Payments HQ · Bin Dasmal Building 1, Office 80 Al Quoz Industrial First, Dubai - UAE";
+
+  if (!rawLocation || rawLocation.length < 5 || rawLocation.length > 240) {
+    throw new AppError("Office address must be between 5 and 240 characters.", 400);
+  }
 
   const settings = await prisma.websiteSettings.upsert({
     where: { id: "default" },
@@ -756,9 +829,9 @@ export const adminUpdateWebsiteSettings = async (
       linkedinUrl,
       facebookUrl,
       twitterUrl,
-      supportPhone,
-      supportEmail,
-      officeLocation,
+      supportPhone: rawPhone,
+      supportEmail: rawEmail,
+      officeLocation: rawLocation,
       updatedBy: adminId,
     },
     create: {
@@ -768,9 +841,9 @@ export const adminUpdateWebsiteSettings = async (
       linkedinUrl,
       facebookUrl,
       twitterUrl,
-      supportPhone,
-      supportEmail,
-      officeLocation,
+      supportPhone: rawPhone,
+      supportEmail: rawEmail,
+      officeLocation: rawLocation,
       updatedBy: adminId,
     },
   });
