@@ -3,8 +3,19 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { CheckCircle2, LifeBuoy, Search, Send } from "lucide-react";
 import { PublicPageShell } from "@/components/landing/PublicPageShell";
-import { RequesterSupportPortal } from "@/components/support/RequesterSupportPortal";
+import { FieldErrorText } from "@/components/ui/FieldErrorText";
 import { SUPPORT_FAQS } from "@/data/footerPagesData";
+import {
+  FORM_LIMITS,
+  hasErrors,
+  validateEmail,
+  validateName,
+  validateOptionalText,
+  validateRequiredText,
+  validateSupportTicketForm,
+  type FieldErrors,
+  type SupportTicketField,
+} from "@/lib/formValidation";
 import { submitWebsiteInquiry } from "@/lib/publicWebsiteApi";
 
 export default function SupportPage() {
@@ -20,6 +31,37 @@ export default function SupportPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<SupportTicketField>>({});
+
+  const clearFieldError = (field: SupportTicketField) => {
+    setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
+  };
+
+  const validateSingleField = (field: SupportTicketField) => {
+    let err: string | undefined;
+    if (field === "topic") {
+      err = topic.trim() ? undefined : "Please select a support topic.";
+    } else if (field === "fullName") {
+      err = validateName(fullName, "Full name");
+    } else if (field === "email") {
+      err = validateEmail(email);
+    } else if (field === "company") {
+      err = validateOptionalText(
+        company,
+        "Merchant ID / Company",
+        FORM_LIMITS.companyMin,
+        FORM_LIMITS.companyMax
+      );
+    } else if (field === "notes") {
+      err = validateRequiredText(
+        notes,
+        "Ticket description",
+        FORM_LIMITS.supportNotesMin,
+        FORM_LIMITS.notesMax
+      );
+    }
+    setFieldErrors((prev) => ({ ...prev, [field]: err }));
+  };
 
   const categories = useMemo(
     () => ["All", ...Array.from(new Set(SUPPORT_FAQS.map((f) => f.category)))],
@@ -42,12 +84,26 @@ export default function SupportPage() {
 
   const handleSubmitTicket = async (e: FormEvent) => {
     e.preventDefault();
+    const errors = validateSupportTicketForm({
+      topic,
+      fullName,
+      email,
+      company,
+      notes,
+    });
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      setErrorMsg("Please correct the highlighted fields below.");
+      return;
+    }
+
+    setFieldErrors({});
     setErrorMsg(null);
     setSubmitting(true);
     try {
       await submitWebsiteInquiry({
         fullName: fullName.trim(),
-        email: email.trim(),
+        email: email.trim().toLowerCase(),
         company: company.trim(),
         industry: "Merchant Support",
         selectedProducts: [topic],
@@ -87,9 +143,6 @@ export default function SupportPage() {
             99.99% Uptime · Average Response &lt;15 mins
           </span>
         </div>
-
-        {/* Signed-In Customer & Vendor Support Desk */}
-        <RequesterSupportPortal />
 
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-10">
           {/* Left 7 Cols: Searchable FAQs */}
@@ -180,23 +233,39 @@ export default function SupportPage() {
                 </div>
               ) : (
                 <form
+                  noValidate
                   onSubmit={(e) => void handleSubmitTicket(e)}
                   className="mt-5 space-y-4"
                 >
                   {errorMsg && (
-                    <p className="rounded-xl bg-rose-50 px-3.5 py-2 text-xs text-rose-700">
+                    <p
+                      role="alert"
+                      className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-700"
+                    >
                       {errorMsg}
                     </p>
                   )}
 
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Support Topic
+                    <label
+                      htmlFor="support-topic"
+                      className="mb-1 block text-xs font-semibold text-slate-700"
+                    >
+                      Support Topic *
                     </label>
                     <select
+                      id="support-topic"
                       value={topic}
-                      onChange={(e) => setTopic(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900"
+                      onChange={(e) => {
+                        setTopic(e.target.value);
+                        clearFieldError("topic");
+                      }}
+                      aria-invalid={Boolean(fieldErrors.topic)}
+                      className={`w-full rounded-xl border bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 focus:outline-none ${
+                        fieldErrors.topic
+                          ? "border-rose-400 focus:border-rose-500"
+                          : "border-slate-200 focus:border-[#3529FF]"
+                      }`}
                     >
                       <option value="Technical Integration / API">
                         Technical Integration / API
@@ -211,43 +280,127 @@ export default function SupportPage() {
                         Chargeback &amp; Dispute Help
                       </option>
                     </select>
+                    <FieldErrorText message={fieldErrors.topic} />
                   </div>
 
-                  <input
-                    type="text"
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Your Full Name *"
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 focus:border-[#3529FF] focus:outline-none"
-                  />
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <input
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="Registered Email *"
-                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 focus:border-[#3529FF] focus:outline-none"
-                    />
+                  <div>
                     <input
                       type="text"
-                      value={company}
-                      onChange={(e) => setCompany(e.target.value)}
-                      placeholder="Merchant ID / Company"
-                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 focus:border-[#3529FF] focus:outline-none"
+                      required
+                      maxLength={FORM_LIMITS.nameMax}
+                      value={fullName}
+                      onChange={(e) => {
+                        setFullName(e.target.value);
+                        clearFieldError("fullName");
+                      }}
+                      onBlur={() => validateSingleField("fullName")}
+                      aria-invalid={Boolean(fieldErrors.fullName)}
+                      aria-describedby={
+                        fieldErrors.fullName ? "support-fullname-err" : undefined
+                      }
+                      placeholder="Your Full Name *"
+                      className={`w-full rounded-xl border px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none ${
+                        fieldErrors.fullName
+                          ? "border-rose-400 focus:border-rose-500"
+                          : "border-slate-200 focus:border-[#3529FF]"
+                      }`}
+                    />
+                    <FieldErrorText
+                      id="support-fullname-err"
+                      message={fieldErrors.fullName}
                     />
                   </div>
 
-                  <textarea
-                    rows={4}
-                    required
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Describe your transaction ID, error code, or integration question..."
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 focus:border-[#3529FF] focus:outline-none"
-                  />
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <input
+                        type="email"
+                        required
+                        maxLength={FORM_LIMITS.emailMax}
+                        value={email}
+                        onChange={(e) => {
+                          setEmail(e.target.value);
+                          clearFieldError("email");
+                        }}
+                        onBlur={() => validateSingleField("email")}
+                        aria-invalid={Boolean(fieldErrors.email)}
+                        aria-describedby={
+                          fieldErrors.email ? "support-email-err" : undefined
+                        }
+                        placeholder="Registered Email *"
+                        className={`w-full rounded-xl border px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none ${
+                          fieldErrors.email
+                            ? "border-rose-400 focus:border-rose-500"
+                            : "border-slate-200 focus:border-[#3529FF]"
+                        }`}
+                      />
+                      <FieldErrorText
+                        id="support-email-err"
+                        message={fieldErrors.email}
+                      />
+                    </div>
+                    <div>
+                      <input
+                        type="text"
+                        maxLength={FORM_LIMITS.companyMax}
+                        value={company}
+                        onChange={(e) => {
+                          setCompany(e.target.value);
+                          clearFieldError("company");
+                        }}
+                        onBlur={() => validateSingleField("company")}
+                        aria-invalid={Boolean(fieldErrors.company)}
+                        aria-describedby={
+                          fieldErrors.company ? "support-company-err" : undefined
+                        }
+                        placeholder="Merchant ID / Company"
+                        className={`w-full rounded-xl border px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none ${
+                          fieldErrors.company
+                            ? "border-rose-400 focus:border-rose-500"
+                            : "border-slate-200 focus:border-[#3529FF]"
+                        }`}
+                      />
+                      <FieldErrorText
+                        id="support-company-err"
+                        message={fieldErrors.company}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <textarea
+                      rows={4}
+                      required
+                      maxLength={FORM_LIMITS.notesMax}
+                      value={notes}
+                      onChange={(e) => {
+                        setNotes(e.target.value);
+                        clearFieldError("notes");
+                      }}
+                      onBlur={() => validateSingleField("notes")}
+                      aria-invalid={Boolean(fieldErrors.notes)}
+                      aria-describedby={
+                        fieldErrors.notes ? "support-notes-err" : undefined
+                      }
+                      placeholder="Describe your transaction ID, error code, or integration question (min 10 characters)..."
+                      className={`w-full rounded-xl border px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none ${
+                        fieldErrors.notes
+                          ? "border-rose-400 focus:border-rose-500"
+                          : "border-slate-200 focus:border-[#3529FF]"
+                      }`}
+                    />
+                    <div className="mt-1 flex items-center justify-between gap-2">
+                      <div className="min-h-[16px] flex-1">
+                        <FieldErrorText
+                          id="support-notes-err"
+                          message={fieldErrors.notes}
+                        />
+                      </div>
+                      <span className="text-[10px] text-slate-400 tabular-nums">
+                        {notes.trim().length}/{FORM_LIMITS.notesMax}
+                      </span>
+                    </div>
+                  </div>
 
                   <button
                     type="submit"

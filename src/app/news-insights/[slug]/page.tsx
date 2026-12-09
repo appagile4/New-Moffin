@@ -5,6 +5,17 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, Calendar, CheckCircle2, Clock, Star, Tag } from "lucide-react";
 import { PublicPageShell } from "@/components/landing/PublicPageShell";
+import { FieldErrorText } from "@/components/ui/FieldErrorText";
+import {
+  FORM_LIMITS,
+  hasErrors,
+  validateName,
+  validateOptionalText,
+  validateRequiredText,
+  validateReviewForm,
+  type FieldErrors,
+  type ReviewField,
+} from "@/lib/formValidation";
 import {
   fetchPublicBlogBySlug,
   submitWebsiteReview,
@@ -26,7 +37,26 @@ export default function BlogDetailPage() {
   const [rating, setRating] = useState(5);
   const [quote, setQuote] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [reviewNotice, setReviewNotice] = useState<string | null>(null);
+  const [reviewNotice, setReviewNotice] = useState<{
+    tone: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<ReviewField>>({});
+
+  const clearFieldError = (field: ReviewField) => {
+    setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
+  };
+
+  const validateSingleField = (field: ReviewField) => {
+    let err: string | undefined;
+    if (field === "reviewerName") err = validateName(reviewerName, "Your name");
+    else if (field === "companyName") {
+      err = validateOptionalText(companyName, "Organization", FORM_LIMITS.companyMin, FORM_LIMITS.companyMax);
+    } else if (field === "quote") {
+      err = validateRequiredText(quote, "Review comment", FORM_LIMITS.quoteMin, FORM_LIMITS.quoteMax);
+    }
+    setFieldErrors((prev) => ({ ...prev, [field]: err }));
+  };
 
   const loadArticle = useCallback(() => {
     if (!slug) return;
@@ -59,6 +89,22 @@ export default function BlogDetailPage() {
   const handleSubmitArticleReview = async (e: FormEvent) => {
     e.preventDefault();
     if (!post) return;
+    const errors = validateReviewForm({
+      reviewerName,
+      companyName,
+      rating,
+      quote,
+    });
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      setReviewNotice({
+        tone: "error",
+        text: "Please correct the highlighted fields below.",
+      });
+      return;
+    }
+
+    setFieldErrors({});
     setSubmitting(true);
     setReviewNotice(null);
     try {
@@ -73,13 +119,15 @@ export default function BlogDetailPage() {
       setReviewerName("");
       setCompanyName("");
       setQuote("");
-      setReviewNotice(
-        "Review submitted! Our editorial team checks and approves reader reviews from the Blogger & SuperAdmin console."
-      );
+      setReviewNotice({
+        tone: "success",
+        text: "Review submitted! Our editorial team checks and approves reader reviews from the Blogger & SuperAdmin console.",
+      });
     } catch (err) {
-      setReviewNotice(
-        err instanceof Error ? err.message : "Could not submit review."
-      );
+      setReviewNotice({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Could not submit review.",
+      });
     } finally {
       setSubmitting(false);
     }
@@ -196,6 +244,7 @@ export default function BlogDetailPage() {
             {/* Right Sidebar: Article Review Submission & CTA */}
             <aside className="space-y-6 lg:col-span-4">
               <form
+                noValidate
                 onSubmit={(e) => void handleSubmitArticleReview(e)}
                 className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4"
               >
@@ -208,9 +257,18 @@ export default function BlogDetailPage() {
                 </p>
 
                 {reviewNotice && (
-                  <div className="flex items-start gap-2 rounded-xl bg-indigo-50 px-3.5 py-2.5 text-xs font-medium text-indigo-900">
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-indigo-600 mt-0.5" />
-                    <span>{reviewNotice}</span>
+                  <div
+                    role={reviewNotice.tone === "error" ? "alert" : "status"}
+                    className={`flex items-start gap-2 rounded-xl px-3.5 py-2.5 text-xs font-medium ${
+                      reviewNotice.tone === "error"
+                        ? "border border-rose-200 bg-rose-50 text-rose-700"
+                        : "bg-indigo-50 text-indigo-900"
+                    }`}
+                  >
+                    {reviewNotice.tone === "success" && (
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-indigo-600 mt-0.5" />
+                    )}
+                    <span>{reviewNotice.text}</span>
                   </div>
                 )}
 
@@ -221,11 +279,22 @@ export default function BlogDetailPage() {
                   <input
                     type="text"
                     required
+                    maxLength={FORM_LIMITS.nameMax}
                     value={reviewerName}
-                    onChange={(e) => setReviewerName(e.target.value)}
+                    onChange={(e) => {
+                      setReviewerName(e.target.value);
+                      clearFieldError("reviewerName");
+                    }}
+                    onBlur={() => validateSingleField("reviewerName")}
+                    aria-invalid={Boolean(fieldErrors.reviewerName)}
                     placeholder="Alex Morgan"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-[#3529FF] focus:outline-none"
+                    className={`w-full rounded-xl border px-3 py-2 text-xs text-slate-900 focus:outline-none ${
+                      fieldErrors.reviewerName
+                        ? "border-rose-400 focus:border-rose-500"
+                        : "border-slate-200 focus:border-[#3529FF]"
+                    }`}
                   />
+                  <FieldErrorText message={fieldErrors.reviewerName} />
                 </div>
 
                 <div>
@@ -234,11 +303,22 @@ export default function BlogDetailPage() {
                   </label>
                   <input
                     type="text"
+                    maxLength={FORM_LIMITS.companyMax}
                     value={companyName}
-                    onChange={(e) => setCompanyName(e.target.value)}
+                    onChange={(e) => {
+                      setCompanyName(e.target.value);
+                      clearFieldError("companyName");
+                    }}
+                    onBlur={() => validateSingleField("companyName")}
+                    aria-invalid={Boolean(fieldErrors.companyName)}
                     placeholder="PayGrid Corp"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-[#3529FF] focus:outline-none"
+                    className={`w-full rounded-xl border px-3 py-2 text-xs text-slate-900 focus:outline-none ${
+                      fieldErrors.companyName
+                        ? "border-rose-400 focus:border-rose-500"
+                        : "border-slate-200 focus:border-[#3529FF]"
+                    }`}
                   />
+                  <FieldErrorText message={fieldErrors.companyName} />
                 </div>
 
                 <div>
@@ -264,12 +344,30 @@ export default function BlogDetailPage() {
                   <textarea
                     rows={3}
                     required
-                    minLength={10}
+                    minLength={FORM_LIMITS.quoteMin}
+                    maxLength={FORM_LIMITS.quoteMax}
                     value={quote}
-                    onChange={(e) => setQuote(e.target.value)}
-                    placeholder="Share your takeaway..."
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-[#3529FF] focus:outline-none"
+                    onChange={(e) => {
+                      setQuote(e.target.value);
+                      clearFieldError("quote");
+                    }}
+                    onBlur={() => validateSingleField("quote")}
+                    aria-invalid={Boolean(fieldErrors.quote)}
+                    placeholder="Share your takeaway (min 10 characters)..."
+                    className={`w-full rounded-xl border px-3 py-2 text-xs text-slate-900 focus:outline-none ${
+                      fieldErrors.quote
+                        ? "border-rose-400 focus:border-rose-500"
+                        : "border-slate-200 focus:border-[#3529FF]"
+                    }`}
                   />
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <div className="min-h-[16px] flex-1">
+                      <FieldErrorText message={fieldErrors.quote} />
+                    </div>
+                    <span className="text-[10px] text-slate-400 tabular-nums">
+                      {quote.trim().length}/{FORM_LIMITS.quoteMax}
+                    </span>
+                  </div>
                 </div>
 
                 <button

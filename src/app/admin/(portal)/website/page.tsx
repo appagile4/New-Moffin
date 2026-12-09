@@ -20,8 +20,10 @@ import {
   Link2,
   Loader2,
   Mail,
+  MapPin,
   MessageSquareQuote,
   PenSquare,
+  Phone,
   Plus,
   RefreshCw,
   Search,
@@ -34,6 +36,7 @@ import {
   UserX,
   X,
 } from "lucide-react";
+import { FieldErrorText } from "@/components/ui/FieldErrorText";
 import { KpiGridSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ToastBanner } from "@/components/ui/ToastBanner";
@@ -43,6 +46,16 @@ import {
   ensureAdminAccessToken,
   formatDateTime,
 } from "@/lib/apiClient";
+import {
+  hasErrors,
+  validateEmail,
+  validateOptionalUrl,
+  validateRequiredPhone,
+  validateRequiredText,
+  validateWebsiteContactSettings,
+  type FieldErrors,
+  type WebsiteContactField,
+} from "@/lib/formValidation";
 import { downloadInquiriesPdf } from "@/lib/inquiryPdf";
 import { getPublicAppDownloadUrl } from "@/lib/publicWebsiteApi";
 import { DEFAULT_STALE_TIME_MS, isCacheFresh } from "@/lib/queryCache";
@@ -128,6 +141,22 @@ export default function HandleWebsitePage() {
   const [officeLocation, setOfficeLocation] = useState(
     () => cachedWebsiteOverview?.settings?.officeLocation || ""
   );
+  type SettingsField =
+    | WebsiteContactField
+    | "instagramUrl"
+    | "threadsUrl"
+    | "linkedinUrl"
+    | "facebookUrl"
+    | "twitterUrl";
+  const [settingsFieldErrors, setSettingsFieldErrors] = useState<
+    FieldErrors<SettingsField>
+  >({});
+
+  const clearSettingsFieldError = (field: SettingsField) => {
+    setSettingsFieldErrors((prev) =>
+      prev[field] ? { ...prev, [field]: undefined } : prev
+    );
+  };
 
   // Mobile App Build Upload (Footer Download)
   const [appBuildFile, setAppBuildFile] = useState<File | null>(null);
@@ -182,7 +211,14 @@ export default function HandleWebsitePage() {
   );
 
   const loadOverview = useCallback(
-    async (options: { silent?: boolean; force?: boolean; signal?: AbortSignal } = {}) => {
+    async (
+      options: {
+        silent?: boolean;
+        force?: boolean;
+        syncSettings?: boolean;
+        signal?: AbortSignal;
+      } = {}
+    ) => {
       const silent = Boolean(options.silent);
       if (
         !options.force &&
@@ -209,7 +245,7 @@ export default function HandleWebsitePage() {
         cachedWebsiteOverview = data;
         cachedWebsiteOverviewAt = Date.now();
         setOverview(data);
-        if (!silent) {
+        if (!silent || options.syncSettings) {
           syncSettingsToForm(data);
         }
       } catch (err) {
@@ -272,7 +308,6 @@ export default function HandleWebsitePage() {
   useAdminRealtimeRefresh(
     [
       "website:inquiry_updated",
-      "website:settings_updated",
       "website:blog_updated",
       "website:review_updated",
       "website:blogger_updated",
@@ -281,6 +316,10 @@ export default function HandleWebsitePage() {
       void loadOverview({ silent: true, force: true });
     }
   );
+
+  useAdminRealtimeRefresh(["website:settings_updated"], () => {
+    void loadOverview({ silent: true, force: true, syncSettings: true });
+  });
 
   const filteredInquiries = useMemo(() => {
     const rows = overview?.inquiries ?? [];
@@ -444,6 +483,32 @@ export default function HandleWebsitePage() {
 
   const handleSaveSettings = async (e: FormEvent) => {
     e.preventDefault();
+    const contactErrors = validateWebsiteContactSettings({
+      supportPhone,
+      supportEmail,
+      officeLocation,
+    });
+    const urlErrors: FieldErrors<SettingsField> = {
+      instagramUrl: validateOptionalUrl(instagramUrl, "Instagram"),
+      threadsUrl: validateOptionalUrl(threadsUrl, "Threads"),
+      linkedinUrl: validateOptionalUrl(linkedinUrl, "LinkedIn"),
+      facebookUrl: validateOptionalUrl(facebookUrl, "Facebook"),
+      twitterUrl: validateOptionalUrl(twitterUrl, "X (Twitter)"),
+    };
+    const combinedErrors: FieldErrors<SettingsField> = {
+      ...contactErrors,
+      ...urlErrors,
+    };
+    if (hasErrors(combinedErrors)) {
+      setSettingsFieldErrors(combinedErrors);
+      setToast({
+        tone: "error",
+        message: "Please fix the highlighted footer/social settings fields.",
+      });
+      return;
+    }
+
+    setSettingsFieldErrors({});
     setSavingSettings(true);
     try {
       const res = await apiRequest<{ settings: WebsiteOverviewResponse["settings"] }>(
@@ -451,22 +516,27 @@ export default function HandleWebsitePage() {
         {
           method: "PUT",
           body: {
-            instagramUrl,
-            threadsUrl,
-            linkedinUrl,
-            facebookUrl,
-            twitterUrl,
-            supportPhone,
-            supportEmail,
-            officeLocation,
+            instagramUrl: instagramUrl.trim(),
+            threadsUrl: threadsUrl.trim(),
+            linkedinUrl: linkedinUrl.trim(),
+            facebookUrl: facebookUrl.trim(),
+            twitterUrl: twitterUrl.trim(),
+            supportPhone: supportPhone.trim(),
+            supportEmail: supportEmail.trim().toLowerCase(),
+            officeLocation: officeLocation.trim(),
           },
         }
       );
       applyOverviewUpdate((prev) => ({ ...prev, settings: res.settings }));
+      if (res.settings) {
+        setSupportPhone(res.settings.supportPhone || "");
+        setSupportEmail(res.settings.supportEmail || "");
+        setOfficeLocation(res.settings.officeLocation || "");
+      }
       setToast({
         tone: "success",
         message:
-          "Social media links and footer contact settings synced live to Website.",
+          "Social links and footer email, phone & address synced live to Website.",
       });
     } catch (err) {
       setToast({
@@ -1213,94 +1283,212 @@ export default function HandleWebsitePage() {
       {tab === "social" && (
         <div className="space-y-6 max-w-4xl">
           <form
+            noValidate
             onSubmit={(e) => void handleSaveSettings(e)}
             className="glass-panel rounded-2xl p-6 space-y-6"
           >
           <div className="border-b border-[#132243]/10 pb-4">
             <h2 className="text-base font-bold text-[#132243]">
-              Website Social Media Links &amp; Footer Contact Info
+              Footer Contact Details &amp; Social Media Links
             </h2>
             <p className="mt-1 text-xs text-slate-600">
               Updates here sync directly to PostgreSQL and broadcast live to the
-              public website footer social icons and contact blocks.
+              public website footer and Contact page.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {(
-              [
-                {
-                  label: "Instagram URL",
-                  value: instagramUrl,
-                  onChange: setInstagramUrl,
-                  placeholder: "https://instagram.com/mofinn",
-                },
-                {
-                  label: "Threads URL",
-                  value: threadsUrl,
-                  onChange: setThreadsUrl,
-                  placeholder: "https://threads.net/@mofinn",
-                },
-                {
-                  label: "LinkedIn URL",
-                  value: linkedinUrl,
-                  onChange: setLinkedinUrl,
-                  placeholder: "https://linkedin.com/company/mofinn",
-                },
-                {
-                  label: "Facebook URL",
-                  value: facebookUrl,
-                  onChange: setFacebookUrl,
-                  placeholder: "https://facebook.com/mofinn",
-                },
-                {
-                  label: "X (Twitter) URL",
-                  value: twitterUrl,
-                  onChange: setTwitterUrl,
-                  placeholder: "https://x.com/mofinn",
-                },
-                {
-                  label: "Support Phone Number",
-                  value: supportPhone,
-                  onChange: setSupportPhone,
-                  placeholder: "+971 58 191 0073",
-                },
-                {
-                  label: "Support Email Address",
-                  value: supportEmail,
-                  onChange: setSupportEmail,
-                  placeholder: "sales@mofinn.com",
-                },
-              ] as const
-            ).map((field) => (
-              <div key={field.label}>
+          <div className="rounded-xl border border-[#76AFF7]/40 bg-[#76AFF7]/8 p-4 space-y-4">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#132243]">
+                Footer &amp; Contact Us Details (Email, Phone &amp; Address)
+              </h3>
+              <p className="mt-0.5 text-[11px] text-slate-600">
+                Displayed in the public website footer and Contact page (`mailto:` and `tel:` links update immediately).
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
                 <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                  {field.label}
+                  Support Email Address *
                 </label>
                 <div className="relative">
-                  <Link2 className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <Mail className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#2477FB]" />
                   <input
-                    type="text"
-                    value={field.value}
-                    onChange={(e) => field.onChange(e.target.value)}
-                    placeholder={field.placeholder}
-                    className="w-full rounded-xl border border-[#132243]/15 bg-white py-2.5 pl-9 pr-3 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
+                    type="email"
+                    required
+                    maxLength={160}
+                    value={supportEmail}
+                    onChange={(e) => {
+                      setSupportEmail(e.target.value);
+                      clearSettingsFieldError("supportEmail");
+                    }}
+                    onBlur={() =>
+                      setSettingsFieldErrors((prev) => ({
+                        ...prev,
+                        supportEmail: validateEmail(supportEmail),
+                      }))
+                    }
+                    aria-invalid={Boolean(settingsFieldErrors.supportEmail)}
+                    placeholder="sales@mofinn.com"
+                    className={`w-full rounded-xl border bg-white py-2.5 pl-9 pr-3 text-xs text-[#132243] focus:outline-none ${
+                      settingsFieldErrors.supportEmail
+                        ? "border-rose-400 focus:border-rose-500"
+                        : "border-[#132243]/15 focus:border-[#2477FB]"
+                    }`}
                   />
                 </div>
+                <FieldErrorText message={settingsFieldErrors.supportEmail} />
               </div>
-            ))}
 
-            <div className="sm:col-span-2">
-              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                Office Location Line
-              </label>
-              <input
-                type="text"
-                value={officeLocation}
-                onChange={(e) => setOfficeLocation(e.target.value)}
-                placeholder="Mofinn Global Payments HQ · Dubai - UAE"
-                className="w-full rounded-xl border border-[#132243]/15 bg-white px-3.5 py-2.5 text-xs text-[#132243] focus:border-[#2477FB] focus:outline-none"
-              />
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  Support Phone Number *
+                </label>
+                <div className="relative">
+                  <Phone className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#2477FB]" />
+                  <input
+                    type="tel"
+                    required
+                    maxLength={32}
+                    value={supportPhone}
+                    onChange={(e) => {
+                      setSupportPhone(e.target.value);
+                      clearSettingsFieldError("supportPhone");
+                    }}
+                    onBlur={() =>
+                      setSettingsFieldErrors((prev) => ({
+                        ...prev,
+                        supportPhone: validateRequiredPhone(supportPhone),
+                      }))
+                    }
+                    aria-invalid={Boolean(settingsFieldErrors.supportPhone)}
+                    placeholder="+971 58 191 0073"
+                    className={`w-full rounded-xl border bg-white py-2.5 pl-9 pr-3 text-xs text-[#132243] focus:outline-none ${
+                      settingsFieldErrors.supportPhone
+                        ? "border-rose-400 focus:border-rose-500"
+                        : "border-[#132243]/15 focus:border-[#2477FB]"
+                    }`}
+                  />
+                </div>
+                <FieldErrorText message={settingsFieldErrors.supportPhone} />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  Office Address *
+                </label>
+                <div className="relative">
+                  <MapPin className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#2477FB]" />
+                  <input
+                    type="text"
+                    required
+                    maxLength={240}
+                    value={officeLocation}
+                    onChange={(e) => {
+                      setOfficeLocation(e.target.value);
+                      clearSettingsFieldError("officeLocation");
+                    }}
+                    onBlur={() =>
+                      setSettingsFieldErrors((prev) => ({
+                        ...prev,
+                        officeLocation: validateRequiredText(
+                          officeLocation,
+                          "Office address",
+                          5,
+                          240
+                        ),
+                      }))
+                    }
+                    aria-invalid={Boolean(settingsFieldErrors.officeLocation)}
+                    placeholder="Mofinn Global Payments HQ · Dubai - UAE"
+                    className={`w-full rounded-xl border bg-white py-2.5 pl-9 pr-3 text-xs text-[#132243] focus:outline-none ${
+                      settingsFieldErrors.officeLocation
+                        ? "border-rose-400 focus:border-rose-500"
+                        : "border-[#132243]/15 focus:border-[#2477FB]"
+                    }`}
+                  />
+                </div>
+                <FieldErrorText message={settingsFieldErrors.officeLocation} />
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Social Media Profiles
+            </h3>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {(
+                [
+                  {
+                    key: "instagramUrl",
+                    label: "Instagram URL",
+                    value: instagramUrl,
+                    onChange: setInstagramUrl,
+                    placeholder: "https://instagram.com/mofinn",
+                  },
+                  {
+                    key: "threadsUrl",
+                    label: "Threads URL",
+                    value: threadsUrl,
+                    onChange: setThreadsUrl,
+                    placeholder: "https://threads.net/@mofinn",
+                  },
+                  {
+                    key: "linkedinUrl",
+                    label: "LinkedIn URL",
+                    value: linkedinUrl,
+                    onChange: setLinkedinUrl,
+                    placeholder: "https://linkedin.com/company/mofinn",
+                  },
+                  {
+                    key: "facebookUrl",
+                    label: "Facebook URL",
+                    value: facebookUrl,
+                    onChange: setFacebookUrl,
+                    placeholder: "https://facebook.com/mofinn",
+                  },
+                  {
+                    key: "twitterUrl",
+                    label: "X (Twitter) URL",
+                    value: twitterUrl,
+                    onChange: setTwitterUrl,
+                    placeholder: "https://x.com/mofinn",
+                  },
+                ] as const
+              ).map((field) => (
+                <div key={field.key}>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                    {field.label}
+                  </label>
+                  <div className="relative">
+                    <Link2 className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="url"
+                      value={field.value}
+                      onChange={(e) => {
+                        field.onChange(e.target.value);
+                        clearSettingsFieldError(field.key);
+                      }}
+                      onBlur={() =>
+                        setSettingsFieldErrors((prev) => ({
+                          ...prev,
+                          [field.key]: validateOptionalUrl(field.value, field.label),
+                        }))
+                      }
+                      aria-invalid={Boolean(settingsFieldErrors[field.key])}
+                      placeholder={field.placeholder}
+                      className={`w-full rounded-xl border bg-white py-2.5 pl-9 pr-3 text-xs text-[#132243] focus:outline-none ${
+                        settingsFieldErrors[field.key]
+                          ? "border-rose-400 focus:border-rose-500"
+                          : "border-[#132243]/15 focus:border-[#2477FB]"
+                      }`}
+                    />
+                  </div>
+                  <FieldErrorText message={settingsFieldErrors[field.key]} />
+                </div>
+              ))}
             </div>
           </div>
 

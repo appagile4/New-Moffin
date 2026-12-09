@@ -2,12 +2,16 @@
 
 import {
   AtSign,
+  Check,
+  Copy,
   Download,
+  ExternalLink,
   Instagram,
   Mail,
   MapPin,
   Phone,
   Smartphone,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -83,6 +87,8 @@ export function LandingFooter(_props: LandingFooterProps = {}) {
   void _props;
   const [settings, setSettings] =
     useState<WebsiteSettingsRecord>(DEFAULT_SETTINGS);
+  const [emailHelperOpen, setEmailHelperOpen] = useState(false);
+  const [emailCopied, setEmailCopied] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -143,7 +149,25 @@ export function LandingFooter(_props: LandingFooterProps = {}) {
     },
   ];
 
-  const telHref = `tel:${settings.supportPhone.replace(/[^\d+]/g, "")}`;
+  const cleanPhone = (settings.supportPhone || DEFAULT_SETTINGS.supportPhone).trim();
+  const cleanEmail = (settings.supportEmail || DEFAULT_SETTINGS.supportEmail).trim();
+  const cleanAddress = (
+    settings.officeLocation || DEFAULT_SETTINGS.officeLocation
+  ).trim();
+  const telHref = `tel:${cleanPhone.replace(/[^\d+]/g, "")}`;
+  const mailtoHref = `mailto:${cleanEmail}`;
+  const gmailComposeHref = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
+    cleanEmail
+  )}`;
+
+  const handleCopyEmail = () => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      void navigator.clipboard.writeText(cleanEmail).then(() => {
+        setEmailCopied(true);
+        window.setTimeout(() => setEmailCopied(false), 2000);
+      });
+    }
+  };
 
   return (
     <div className="bg-white pt-4">
@@ -342,7 +366,7 @@ export function LandingFooter(_props: LandingFooterProps = {}) {
                   <span>Location</span>
                 </div>
                 <p className="text-xs leading-relaxed text-slate-500 max-w-md">
-                  {settings.officeLocation}
+                  {cleanAddress}
                 </p>
               </div>
             </div>
@@ -355,19 +379,69 @@ export function LandingFooter(_props: LandingFooterProps = {}) {
                 <div className="mt-3.5 flex flex-wrap items-center gap-x-6 gap-y-3 text-[13px] text-slate-300">
                   <a
                     href={telHref}
+                    title={`Call ${cleanPhone}`}
                     className="inline-flex items-center gap-2 transition-colors hover:text-white"
                   >
                     <Phone className="h-4 w-4 shrink-0 text-[#0CD5EA]" />
-                    <span>{settings.supportPhone}</span>
+                    <span>{cleanPhone}</span>
                   </a>
                   <a
-                    href={`mailto:${settings.supportEmail}`}
-                    className="inline-flex items-center gap-2 break-all transition-colors hover:text-white"
+                    href={mailtoHref}
+                    onClick={() => {
+                      setEmailHelperOpen(true);
+                      setEmailCopied(false);
+                    }}
+                    title={`Open Email client for ${cleanEmail}`}
+                    className="inline-flex items-center gap-2 break-all transition-colors hover:text-white cursor-pointer"
                   >
                     <Mail className="h-4 w-4 shrink-0 text-[#0CD5EA]" />
-                    <span>{settings.supportEmail}</span>
+                    <span className="underline decoration-white/25 underline-offset-4 hover:decoration-[#0CD5EA]">
+                      {cleanEmail}
+                    </span>
                   </a>
                 </div>
+                {emailHelperOpen && (
+                  <div className="mt-2.5 inline-flex flex-wrap items-center gap-2 rounded-lg border border-white/10 bg-[#121318] px-3 py-1.5 text-[11px] text-slate-300">
+                    <span className="text-slate-400">
+                      Didn&apos;t open?
+                    </span>
+                    <a
+                      href={gmailComposeHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-[#0CD5EA] hover:underline"
+                    >
+                      Open in Gmail
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                    <span className="text-slate-600">·</span>
+                    <button
+                      type="button"
+                      onClick={handleCopyEmail}
+                      className="inline-flex items-center gap-1 font-semibold text-slate-200 hover:text-white cursor-pointer"
+                    >
+                      {emailCopied ? (
+                        <>
+                          <Check className="h-3 w-3 text-emerald-400" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" />
+                          Copy
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEmailHelperOpen(false)}
+                      aria-label="Close email options"
+                      className="ml-1 rounded p-0.5 text-slate-500 hover:text-white cursor-pointer"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="mt-6 flex flex-col gap-1.5 md:items-end">

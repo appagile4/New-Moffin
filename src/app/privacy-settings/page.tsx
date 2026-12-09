@@ -3,6 +3,17 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { CheckCircle2, Lock, ShieldCheck } from "lucide-react";
 import { PublicPageShell } from "@/components/landing/PublicPageShell";
+import { FieldErrorText } from "@/components/ui/FieldErrorText";
+import {
+  FORM_LIMITS,
+  hasErrors,
+  validateEmail,
+  validateName,
+  validateOptionalText,
+  validatePublicInquiryForm,
+  type FieldErrors,
+  type InquiryField,
+} from "@/lib/formValidation";
 import { submitWebsiteInquiry } from "@/lib/publicWebsiteApi";
 
 const PREFS_KEY = "moffin_privacy_preferences";
@@ -19,6 +30,22 @@ export default function PrivacySettingsPage() {
   const [details, setDetails] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submittedRequest, setSubmittedRequest] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<InquiryField>>({});
+
+  const clearFieldError = (field: InquiryField) => {
+    setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
+  };
+
+  const validateSingleField = (field: InquiryField) => {
+    let err: string | undefined;
+    if (field === "fullName") err = validateName(fullName, "Full name");
+    else if (field === "email") err = validateEmail(email);
+    else if (field === "notes") {
+      err = validateOptionalText(details, "Verification notes", 1, FORM_LIMITS.notesMax);
+    }
+    setFieldErrors((prev) => ({ ...prev, [field]: err }));
+  };
 
   useEffect(() => {
     let active = true;
@@ -67,11 +94,25 @@ export default function PrivacySettingsPage() {
 
   const handlePrivacyRequest = async (e: FormEvent) => {
     e.preventDefault();
+    const errors = validatePublicInquiryForm({
+      fullName,
+      email,
+      notes: details,
+      notesLabel: "Verification notes",
+    });
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      setErrorMsg("Please correct the highlighted fields below.");
+      return;
+    }
+
+    setFieldErrors({});
+    setErrorMsg(null);
     setSubmitting(true);
     try {
       await submitWebsiteInquiry({
         fullName: fullName.trim(),
-        email: email.trim(),
+        email: email.trim().toLowerCase(),
         industry: "Privacy Center",
         selectedProducts: [requestType],
         notes: details.trim(),
@@ -81,6 +122,10 @@ export default function PrivacySettingsPage() {
       setFullName("");
       setEmail("");
       setDetails("");
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Could not submit privacy request."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -197,9 +242,19 @@ export default function PrivacySettingsPage() {
               </div>
             ) : (
               <form
+                noValidate
                 onSubmit={(e) => void handlePrivacyRequest(e)}
                 className="mt-5 space-y-4"
               >
+                {errorMsg && (
+                  <p
+                    role="alert"
+                    className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-700"
+                  >
+                    {errorMsg}
+                  </p>
+                )}
+
                 <select
                   value={requestType}
                   onChange={(e) => setRequestType(e.target.value)}
@@ -217,31 +272,70 @@ export default function PrivacySettingsPage() {
                 </select>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <input
-                    type="text"
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Full Name *"
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 focus:border-[#3529FF] focus:outline-none"
-                  />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="Email Address *"
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 focus:border-[#3529FF] focus:outline-none"
-                  />
+                  <div>
+                    <input
+                      type="text"
+                      required
+                      maxLength={FORM_LIMITS.nameMax}
+                      value={fullName}
+                      onChange={(e) => {
+                        setFullName(e.target.value);
+                        clearFieldError("fullName");
+                      }}
+                      onBlur={() => validateSingleField("fullName")}
+                      aria-invalid={Boolean(fieldErrors.fullName)}
+                      placeholder="Full Name *"
+                      className={`w-full rounded-xl border px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none ${
+                        fieldErrors.fullName
+                          ? "border-rose-400 focus:border-rose-500"
+                          : "border-slate-200 focus:border-[#3529FF]"
+                      }`}
+                    />
+                    <FieldErrorText message={fieldErrors.fullName} />
+                  </div>
+                  <div>
+                    <input
+                      type="email"
+                      required
+                      maxLength={FORM_LIMITS.emailMax}
+                      value={email}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        clearFieldError("email");
+                      }}
+                      onBlur={() => validateSingleField("email")}
+                      aria-invalid={Boolean(fieldErrors.email)}
+                      placeholder="Email Address *"
+                      className={`w-full rounded-xl border px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none ${
+                        fieldErrors.email
+                          ? "border-rose-400 focus:border-rose-500"
+                          : "border-slate-200 focus:border-[#3529FF]"
+                      }`}
+                    />
+                    <FieldErrorText message={fieldErrors.email} />
+                  </div>
                 </div>
 
-                <textarea
-                  rows={3}
-                  value={details}
-                  onChange={(e) => setDetails(e.target.value)}
-                  placeholder="Provide any reference ID or verification notes..."
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 focus:border-[#3529FF] focus:outline-none"
-                />
+                <div>
+                  <textarea
+                    rows={3}
+                    maxLength={FORM_LIMITS.notesMax}
+                    value={details}
+                    onChange={(e) => {
+                      setDetails(e.target.value);
+                      clearFieldError("notes");
+                    }}
+                    onBlur={() => validateSingleField("notes")}
+                    aria-invalid={Boolean(fieldErrors.notes)}
+                    placeholder="Provide any reference ID or verification notes..."
+                    className={`w-full rounded-xl border px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none ${
+                      fieldErrors.notes
+                        ? "border-rose-400 focus:border-rose-500"
+                        : "border-slate-200 focus:border-[#3529FF]"
+                    }`}
+                  />
+                  <FieldErrorText message={fieldErrors.notes} />
+                </div>
 
                 <button
                   type="submit"

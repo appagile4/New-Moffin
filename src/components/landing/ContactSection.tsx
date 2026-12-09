@@ -4,6 +4,18 @@ import { CheckCircle2, Layers, User } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { INDUSTRIES_LIST, SERVICE_OFFERS } from "@/data/landingData";
 import { OrbitRings } from "@/components/landing/OrbitRings";
+import { FieldErrorText } from "@/components/ui/FieldErrorText";
+import {
+  FORM_LIMITS,
+  hasErrors,
+  validateContactStep1Form,
+  validateEmail,
+  validateName,
+  validateOptionalPhone,
+  validateOptionalText,
+  type ContactStep1Field,
+  type FieldErrors,
+} from "@/lib/formValidation";
 import { submitWebsiteInquiry } from "@/lib/publicWebsiteApi";
 
 interface ContactSectionProps {
@@ -30,6 +42,7 @@ export function ContactSection({
   sourcePage = "landing",
 }: ContactSectionProps) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<ContactStep1Field | "products" | "notes">>({});
   const [submitting, setSubmitting] = useState(false);
 
   const [fullName, setFullName] = useState("");
@@ -41,10 +54,35 @@ export function ContactSection({
   const [monthlyVolume, setMonthlyVolume] = useState("$100K - $1M / month");
   const [notes, setNotes] = useState("");
 
+  const clearFieldError = (field: ContactStep1Field | "products" | "notes") => {
+    setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
+  };
+
+  const validateStep1Field = (field: ContactStep1Field) => {
+    let err: string | undefined;
+    if (field === "fullName") err = validateName(fullName, "Full name");
+    else if (field === "email") err = validateEmail(email);
+    else if (field === "phone") err = validateOptionalPhone(phone);
+    else if (field === "company") {
+      err = validateOptionalText(company, "Company", FORM_LIMITS.companyMin, FORM_LIMITS.companyMax);
+    } else if (field === "country") {
+      err = validateOptionalText(country, "Country", FORM_LIMITS.countryMin, FORM_LIMITS.countryMax);
+    }
+    setFieldErrors((prev) => ({ ...prev, [field]: err }));
+  };
+
   const handleContinueStep1 = (e: FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim() || !email.trim()) {
-      setErrorMsg("Please enter your full name and email to continue.");
+    const errors = validateContactStep1Form({
+      fullName,
+      email,
+      phone,
+      company,
+      country,
+    });
+    if (hasErrors(errors)) {
+      setFieldErrors((prev) => ({ ...prev, ...errors }));
+      setErrorMsg("Please correct the highlighted fields to continue.");
       return;
     }
     setErrorMsg(null);
@@ -53,21 +91,43 @@ export function ContactSection({
 
   const handleSubmitFinal = async (e: FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim() || !email.trim()) {
-      setErrorMsg("Please complete your name and email in Step 1 first.");
+    const step1Errors = validateContactStep1Form({
+      fullName,
+      email,
+      phone,
+      company,
+      country,
+    });
+    if (hasErrors(step1Errors)) {
+      setFieldErrors((prev) => ({ ...prev, ...step1Errors }));
+      setErrorMsg("Please complete valid contact details in Step 1 first.");
       onStepChange(1);
       return;
     }
-    if (selectedProducts.length === 0) {
-      setErrorMsg("Select at least one solution you are interested in.");
+    const notesErr = validateOptionalText(notes, "Additional notes", 1, FORM_LIMITS.notesMax);
+    if (selectedProducts.length === 0 || notesErr) {
+      setFieldErrors((prev) => ({
+        ...prev,
+        products:
+          selectedProducts.length === 0
+            ? "Select at least one solution you are interested in."
+            : undefined,
+        notes: notesErr,
+      }));
+      setErrorMsg(
+        selectedProducts.length === 0
+          ? "Select at least one solution you are interested in."
+          : notesErr ?? null
+      );
       return;
     }
+    setFieldErrors({});
     setErrorMsg(null);
     setSubmitting(true);
     try {
       await submitWebsiteInquiry({
         fullName: fullName.trim(),
-        email: email.trim(),
+        email: email.trim().toLowerCase(),
         phone: phone.trim(),
         company: company.trim(),
         industry: industry.trim(),
@@ -93,6 +153,7 @@ export function ContactSection({
     onSubmittedChange(false);
     onStepChange(1);
     setErrorMsg(null);
+    setFieldErrors({});
   };
 
   return (
@@ -215,6 +276,7 @@ export function ContactSection({
               </div>
             ) : step === 1 ? (
               <form
+                noValidate
                 onSubmit={handleContinueStep1}
                 className="flex flex-1 flex-col justify-between"
               >
@@ -249,29 +311,53 @@ export function ContactSection({
                   <div className="mt-[clamp(1rem,2.5vh,1.5rem)] space-y-[clamp(0.75rem,2vh,1.25rem)]">
                     <div>
                       <label className="mb-1.5 block text-[12.5px] font-bold text-slate-800">
-                        Full Name
+                        Full Name *
                       </label>
                       <input
                         type="text"
+                        required
+                        maxLength={FORM_LIMITS.nameMax}
                         value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
+                        onChange={(e) => {
+                          setFullName(e.target.value);
+                          clearFieldError("fullName");
+                        }}
+                        onBlur={() => validateStep1Field("fullName")}
+                        aria-invalid={Boolean(fieldErrors.fullName)}
                         placeholder="Henry Harvey"
-                        className="w-full rounded-lg border border-slate-200 bg-white px-4 py-[clamp(0.55rem,1.2vh,0.75rem)] text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3529FF] focus:outline-none"
+                        className={`w-full rounded-lg border bg-white px-4 py-[clamp(0.55rem,1.2vh,0.75rem)] text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none ${
+                          fieldErrors.fullName
+                            ? "border-rose-400 focus:border-rose-500"
+                            : "border-slate-200 focus:border-[#3529FF]"
+                        }`}
                       />
+                      <FieldErrorText message={fieldErrors.fullName} />
                     </div>
 
                     <div className="grid grid-cols-1 gap-3.5 sm:gap-4 sm:grid-cols-2">
                       <div>
                         <label className="mb-1.5 block text-[12.5px] font-bold text-slate-800">
-                          Email
+                          Email *
                         </label>
                         <input
                           type="email"
+                          required
+                          maxLength={FORM_LIMITS.emailMax}
                           value={email}
-                          onChange={(e) => setEmail(e.target.value)}
+                          onChange={(e) => {
+                            setEmail(e.target.value);
+                            clearFieldError("email");
+                          }}
+                          onBlur={() => validateStep1Field("email")}
+                          aria-invalid={Boolean(fieldErrors.email)}
                           placeholder="henry@company.com"
-                          className="w-full rounded-lg border border-slate-200 bg-white px-4 py-[clamp(0.55rem,1.2vh,0.75rem)] text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3529FF] focus:outline-none"
+                          className={`w-full rounded-lg border bg-white px-4 py-[clamp(0.55rem,1.2vh,0.75rem)] text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none ${
+                            fieldErrors.email
+                              ? "border-rose-400 focus:border-rose-500"
+                              : "border-slate-200 focus:border-[#3529FF]"
+                          }`}
                         />
+                        <FieldErrorText message={fieldErrors.email} />
                       </div>
 
                       <div>
@@ -280,11 +366,22 @@ export function ContactSection({
                         </label>
                         <input
                           type="tel"
+                          maxLength={20}
                           value={phone}
-                          onChange={(e) => setPhone(e.target.value)}
+                          onChange={(e) => {
+                            setPhone(e.target.value);
+                            clearFieldError("phone");
+                          }}
+                          onBlur={() => validateStep1Field("phone")}
+                          aria-invalid={Boolean(fieldErrors.phone)}
                           placeholder="+1 (555) 234-5678"
-                          className="w-full rounded-lg border border-slate-200 bg-white px-4 py-[clamp(0.55rem,1.2vh,0.75rem)] text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3529FF] focus:outline-none"
+                          className={`w-full rounded-lg border bg-white px-4 py-[clamp(0.55rem,1.2vh,0.75rem)] text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none ${
+                            fieldErrors.phone
+                              ? "border-rose-400 focus:border-rose-500"
+                              : "border-slate-200 focus:border-[#3529FF]"
+                          }`}
                         />
+                        <FieldErrorText message={fieldErrors.phone} />
                       </div>
                     </div>
 
@@ -295,11 +392,22 @@ export function ContactSection({
                         </label>
                         <input
                           type="text"
+                          maxLength={FORM_LIMITS.companyMax}
                           value={company}
-                          onChange={(e) => setCompany(e.target.value)}
+                          onChange={(e) => {
+                            setCompany(e.target.value);
+                            clearFieldError("company");
+                          }}
+                          onBlur={() => validateStep1Field("company")}
+                          aria-invalid={Boolean(fieldErrors.company)}
                           placeholder="Acme Commerce Ltd."
-                          className="w-full rounded-lg border border-slate-200 bg-white px-4 py-[clamp(0.55rem,1.2vh,0.75rem)] text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3529FF] focus:outline-none"
+                          className={`w-full rounded-lg border bg-white px-4 py-[clamp(0.55rem,1.2vh,0.75rem)] text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none ${
+                            fieldErrors.company
+                              ? "border-rose-400 focus:border-rose-500"
+                              : "border-slate-200 focus:border-[#3529FF]"
+                          }`}
                         />
+                        <FieldErrorText message={fieldErrors.company} />
                       </div>
 
                       <div>
@@ -327,11 +435,22 @@ export function ContactSection({
                       </label>
                       <input
                         type="text"
+                        maxLength={FORM_LIMITS.countryMax}
                         value={country}
-                        onChange={(e) => setCountry(e.target.value)}
+                        onChange={(e) => {
+                          setCountry(e.target.value);
+                          clearFieldError("country");
+                        }}
+                        onBlur={() => validateStep1Field("country")}
+                        aria-invalid={Boolean(fieldErrors.country)}
                         placeholder="United Kingdom"
-                        className="w-full rounded-lg border border-slate-200 bg-white px-4 py-[clamp(0.55rem,1.2vh,0.75rem)] text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3529FF] focus:outline-none"
+                        className={`w-full rounded-lg border bg-white px-4 py-[clamp(0.55rem,1.2vh,0.75rem)] text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none ${
+                          fieldErrors.country
+                            ? "border-rose-400 focus:border-rose-500"
+                            : "border-slate-200 focus:border-[#3529FF]"
+                        }`}
                       />
+                      <FieldErrorText message={fieldErrors.country} />
                     </div>
                   </div>
                 </div>
@@ -348,6 +467,7 @@ export function ContactSection({
               </form>
             ) : (
               <form
+                noValidate
                 onSubmit={(e) => void handleSubmitFinal(e)}
                 className="flex flex-1 flex-col justify-between"
               >
@@ -389,7 +509,10 @@ export function ContactSection({
                             <button
                               key={offer.id}
                               type="button"
-                              onClick={() => onToggleProduct(offer.title)}
+                              onClick={() => {
+                                onToggleProduct(offer.title);
+                                clearFieldError("products");
+                              }}
                               className={`rounded-lg border px-3 sm:px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer ${
                                 active
                                   ? "border-[#3529FF] bg-[#3529FF] text-white"
@@ -401,6 +524,7 @@ export function ContactSection({
                           );
                         })}
                       </div>
+                      <FieldErrorText message={fieldErrors.products} />
                     </div>
 
                     <div>
@@ -425,11 +549,21 @@ export function ContactSection({
                       </label>
                       <textarea
                         rows={3}
+                        maxLength={FORM_LIMITS.notesMax}
                         value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
+                        onChange={(e) => {
+                          setNotes(e.target.value);
+                          clearFieldError("notes");
+                        }}
+                        aria-invalid={Boolean(fieldErrors.notes)}
                         placeholder="Share target regions, currencies, or integration timelines..."
-                        className="w-full rounded-lg border border-slate-200 bg-white px-4 py-[clamp(0.55rem,1.2vh,0.75rem)] text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3529FF] focus:outline-none"
+                        className={`w-full rounded-lg border bg-white px-4 py-[clamp(0.55rem,1.2vh,0.75rem)] text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none ${
+                          fieldErrors.notes
+                            ? "border-rose-400 focus:border-rose-500"
+                            : "border-slate-200 focus:border-[#3529FF]"
+                        }`}
                       />
+                      <FieldErrorText message={fieldErrors.notes} />
                     </div>
                   </div>
                 </div>

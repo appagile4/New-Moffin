@@ -4,6 +4,17 @@ import { ChevronLeft, ChevronRight, MessageSquarePlus, Star, X } from "lucide-re
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { CUSTOMER_STORIES, type CustomerStoryItem } from "@/data/landingData";
 import { FourPointStar, OrbitRings } from "@/components/landing/OrbitRings";
+import { FieldErrorText } from "@/components/ui/FieldErrorText";
+import {
+  FORM_LIMITS,
+  hasErrors,
+  validateName,
+  validateOptionalText,
+  validateRequiredText,
+  validateReviewForm,
+  type FieldErrors,
+  type ReviewField,
+} from "@/lib/formValidation";
 import {
   fetchPublicWebsiteBundle,
   submitWebsiteReview,
@@ -29,6 +40,24 @@ export function CustomerStoriesSection() {
     tone: "success" | "error";
     text: string;
   } | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<ReviewField>>({});
+
+  const clearFieldError = (field: ReviewField) => {
+    setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
+  };
+
+  const validateSingleField = (field: ReviewField) => {
+    let err: string | undefined;
+    if (field === "reviewerName") err = validateName(reviewerName, "Your name");
+    else if (field === "companyName") {
+      err = validateOptionalText(companyName, "Company name", FORM_LIMITS.companyMin, FORM_LIMITS.companyMax);
+    } else if (field === "roleOrLocation") {
+      err = validateOptionalText(roleOrLocation, "Role or region", 2, FORM_LIMITS.roleMax);
+    } else if (field === "quote") {
+      err = validateRequiredText(quote, "Review comment", FORM_LIMITS.quoteMin, FORM_LIMITS.quoteMax);
+    }
+    setFieldErrors((prev) => ({ ...prev, [field]: err }));
+  };
 
   const syncReviews = useCallback(() => {
     fetchPublicWebsiteBundle()
@@ -128,6 +157,23 @@ export function CustomerStoriesSection() {
 
   const handleReviewSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    const errors = validateReviewForm({
+      reviewerName,
+      companyName,
+      roleOrLocation,
+      rating,
+      quote,
+    });
+    if (hasErrors(errors)) {
+      setFieldErrors(errors);
+      setReviewFeedback({
+        tone: "error",
+        text: "Please correct the highlighted fields below.",
+      });
+      return;
+    }
+
+    setFieldErrors({});
     setReviewFeedback(null);
     setSubmitting(true);
     try {
@@ -284,6 +330,7 @@ export function CustomerStoriesSection() {
       {reviewOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
           <form
+            noValidate
             onSubmit={(e) => void handleReviewSubmit(e)}
             className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/15 bg-[#0E1018] p-5 sm:p-6 text-white shadow-2xl space-y-4"
           >
@@ -326,11 +373,22 @@ export function CustomerStoriesSection() {
                 <input
                   type="text"
                   required
+                  maxLength={FORM_LIMITS.nameMax}
                   value={reviewerName}
-                  onChange={(e) => setReviewerName(e.target.value)}
+                  onChange={(e) => {
+                    setReviewerName(e.target.value);
+                    clearFieldError("reviewerName");
+                  }}
+                  onBlur={() => validateSingleField("reviewerName")}
+                  aria-invalid={Boolean(fieldErrors.reviewerName)}
                   placeholder="Alex Mercer"
-                  className="w-full rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+                  className={`w-full rounded-xl border bg-white/5 px-3 py-2 text-xs text-white focus:outline-none ${
+                    fieldErrors.reviewerName
+                      ? "border-rose-400 focus:border-rose-400"
+                      : "border-white/15 focus:border-cyan-400"
+                  }`}
                 />
+                <FieldErrorText dark message={fieldErrors.reviewerName} />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-300">
@@ -338,11 +396,22 @@ export function CustomerStoriesSection() {
                 </label>
                 <input
                   type="text"
+                  maxLength={FORM_LIMITS.companyMax}
                   value={companyName}
-                  onChange={(e) => setCompanyName(e.target.value)}
+                  onChange={(e) => {
+                    setCompanyName(e.target.value);
+                    clearFieldError("companyName");
+                  }}
+                  onBlur={() => validateSingleField("companyName")}
+                  aria-invalid={Boolean(fieldErrors.companyName)}
                   placeholder="Acme Commerce"
-                  className="w-full rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+                  className={`w-full rounded-xl border bg-white/5 px-3 py-2 text-xs text-white focus:outline-none ${
+                    fieldErrors.companyName
+                      ? "border-rose-400 focus:border-rose-400"
+                      : "border-white/15 focus:border-cyan-400"
+                  }`}
                 />
+                <FieldErrorText dark message={fieldErrors.companyName} />
               </div>
             </div>
 
@@ -353,11 +422,22 @@ export function CustomerStoriesSection() {
                 </label>
                 <input
                   type="text"
+                  maxLength={FORM_LIMITS.roleMax}
                   value={roleOrLocation}
-                  onChange={(e) => setRoleOrLocation(e.target.value)}
+                  onChange={(e) => {
+                    setRoleOrLocation(e.target.value);
+                    clearFieldError("roleOrLocation");
+                  }}
+                  onBlur={() => validateSingleField("roleOrLocation")}
+                  aria-invalid={Boolean(fieldErrors.roleOrLocation)}
                   placeholder="Head of Treasury, UAE"
-                  className="w-full rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+                  className={`w-full rounded-xl border bg-white/5 px-3 py-2 text-xs text-white focus:outline-none ${
+                    fieldErrors.roleOrLocation
+                      ? "border-rose-400 focus:border-rose-400"
+                      : "border-white/15 focus:border-cyan-400"
+                  }`}
                 />
+                <FieldErrorText dark message={fieldErrors.roleOrLocation} />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-300">
@@ -384,12 +464,30 @@ export function CustomerStoriesSection() {
               <textarea
                 rows={3}
                 required
-                minLength={10}
+                minLength={FORM_LIMITS.quoteMin}
+                maxLength={FORM_LIMITS.quoteMax}
                 value={quote}
-                onChange={(e) => setQuote(e.target.value)}
-                placeholder="Share how Mofinn improved your checkout conversion or settlement speed..."
-                className="w-full rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+                onChange={(e) => {
+                  setQuote(e.target.value);
+                  clearFieldError("quote");
+                }}
+                onBlur={() => validateSingleField("quote")}
+                aria-invalid={Boolean(fieldErrors.quote)}
+                placeholder="Share how Mofinn improved your checkout conversion or settlement speed (min 10 characters)..."
+                className={`w-full rounded-xl border bg-white/5 px-3 py-2 text-xs text-white focus:outline-none ${
+                  fieldErrors.quote
+                    ? "border-rose-400 focus:border-rose-400"
+                    : "border-white/15 focus:border-cyan-400"
+                }`}
               />
+              <div className="mt-1 flex items-center justify-between gap-2">
+                <div className="min-h-[16px] flex-1">
+                  <FieldErrorText dark message={fieldErrors.quote} />
+                </div>
+                <span className="text-[10px] text-slate-400 tabular-nums">
+                  {quote.trim().length}/{FORM_LIMITS.quoteMax}
+                </span>
+              </div>
             </div>
 
             <div className="flex justify-end gap-2.5 pt-2">

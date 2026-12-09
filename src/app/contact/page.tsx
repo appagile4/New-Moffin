@@ -4,7 +4,10 @@ import { useCallback, useEffect, useState } from "react";
 import { Mail, MapPin, Phone } from "lucide-react";
 import { ContactSection } from "@/components/landing/ContactSection";
 import { PublicPageShell } from "@/components/landing/PublicPageShell";
-import { fetchPublicWebsiteBundle } from "@/lib/publicWebsiteApi";
+import {
+  fetchPublicWebsiteBundle,
+  subscribePublicWebsiteRealtime,
+} from "@/lib/publicWebsiteApi";
 import type { WebsiteSettingsRecord } from "@/types/website";
 
 export default function ContactPage() {
@@ -17,12 +20,36 @@ export default function ContactPage() {
   const [settings, setSettings] = useState<WebsiteSettingsRecord | null>(null);
 
   useEffect(() => {
-    fetchPublicWebsiteBundle()
-      .then((res) => {
-        if (res.settings) setSettings(res.settings);
-      })
-      .catch(() => undefined);
+    let active = true;
+
+    const loadSettings = () => {
+      fetchPublicWebsiteBundle()
+        .then((res) => {
+          if (active && res.settings) setSettings(res.settings);
+        })
+        .catch(() => undefined);
+    };
+
+    loadSettings();
+    const unsub = subscribePublicWebsiteRealtime((event) => {
+      if (event === "website:settings_updated") {
+        loadSettings();
+      }
+    });
+
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
+
+  const supportPhone = (settings?.supportPhone || "+971 58 191 0073").trim();
+  const supportEmail = (settings?.supportEmail || "sales@mofinn.com").trim();
+  const officeLocation = (
+    settings?.officeLocation ||
+    "Bin Dasmal Building 1, Office 80 Al Quoz Industrial First, Dubai - UAE"
+  ).trim();
+  const telHref = `tel:${supportPhone.replace(/[^\d+]/g, "")}`;
 
   const toggleProduct = useCallback((productTitle: string) => {
     setSelectedProducts((prev) =>
@@ -46,9 +73,12 @@ export default function ContactPage() {
               <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Global Sales Desk
               </p>
-              <p className="mt-1 text-sm font-semibold text-slate-900 break-words">
-                {settings?.supportPhone || "+971 58 191 0073"}
-              </p>
+              <a
+                href={telHref}
+                className="mt-1 inline-block text-sm font-semibold text-slate-900 hover:text-[#2477FB] break-words"
+              >
+                {supportPhone}
+              </a>
             </div>
           </div>
 
@@ -58,9 +88,12 @@ export default function ContactPage() {
               <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Merchant Support
               </p>
-              <p className="mt-1 text-sm font-semibold text-slate-900 break-all">
-                {settings?.supportEmail || "sales@mofinn.com"}
-              </p>
+              <a
+                href={`mailto:${supportEmail}`}
+                className="mt-1 inline-block text-sm font-semibold text-slate-900 hover:text-[#2477FB] underline decoration-[#2477FB]/30 underline-offset-4 break-all"
+              >
+                {supportEmail}
+              </a>
             </div>
           </div>
 
@@ -71,8 +104,7 @@ export default function ContactPage() {
                 Headquarters
               </p>
               <p className="mt-1 text-xs font-medium text-slate-700 break-words">
-                {settings?.officeLocation ||
-                  "Bin Dasmal Building 1, Office 80 Al Quoz Industrial First, Dubai - UAE"}
+                {officeLocation}
               </p>
             </div>
           </div>
